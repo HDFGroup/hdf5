@@ -64,7 +64,7 @@ static void  *H5FA__test_crt_context(void *udata);
 static herr_t H5FA__test_dst_context(void *ctx);
 static herr_t H5FA__test_fill(void *nat_blk, size_t nelmts);
 static herr_t H5FA__test_encode(void *raw, const void *elmt, size_t nelmts, void *ctx);
-static herr_t H5FA__test_decode(const void *raw, void *elmt, size_t nelmts, void *ctx);
+static herr_t H5FA__test_decode(H5_bcursor_t *raw_byte_cursor, void *elmt, size_t nelmts, void *ctx);
 static herr_t H5FA__test_debug(FILE *stream, int indent, int fwidth, hsize_t idx, const void *elmt);
 static void  *H5FA__test_crt_dbg_context(H5F_t *f, haddr_t obj_addr);
 
@@ -231,18 +231,18 @@ H5FA__test_encode(void *raw, const void *_elmt, size_t nelmts, void H5_ATTR_UNUS
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5FA__test_decode(const void *_raw, void *_elmt, size_t nelmts, void H5_ATTR_UNUSED *_ctx)
+H5FA__test_decode(H5_bcursor_t *raw_byte_cursor, void *_elmt, size_t nelmts, void H5_ATTR_UNUSED *_ctx)
 {
 #ifndef NDEBUG
     H5FA__test_ctx_t *ctx = (H5FA__test_ctx_t *)_ctx; /* Callback context to destroy */
 #endif
-    uint64_t      *elmt = (uint64_t *)_elmt;     /* Convenience pointer to native elements */
-    const uint8_t *raw  = (const uint8_t *)_raw; /* Convenience pointer to raw elements */
+    uint64_t *elmt      = (uint64_t *)_elmt; /* Convenience pointer to native elements */
+    herr_t    ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(raw);
+    assert(raw_byte_cursor);
     assert(elmt);
     assert(nelmts);
     assert(H5FA__TEST_BOGUS_VAL == ctx->bogus);
@@ -250,8 +250,8 @@ H5FA__test_decode(const void *_raw, void *_elmt, size_t nelmts, void H5_ATTR_UNU
     /* Decode raw elements into native elements */
     while (nelmts) {
         /* Decode element */
-        /* (advances 'raw' pointer) */
-        UINT64DECODE(raw, *elmt);
+        if (H5_bcursor_decode_u64(raw_byte_cursor, elmt) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Advance native element pointer */
         elmt++;
@@ -260,7 +260,8 @@ H5FA__test_decode(const void *_raw, void *_elmt, size_t nelmts, void H5_ATTR_UNU
         nelmts--;
     } /* end while */
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5FA__test_decode() */
 
 /*-------------------------------------------------------------------------

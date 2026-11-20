@@ -26,7 +26,7 @@
 /* PRIVATE PROTOTYPES */
 static herr_t H5O__dtype_encode(H5F_t *f, uint8_t *p, const void *mesg);
 static void  *H5O__dtype_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                size_t p_size, const uint8_t *p);
+                                H5_bcursor_t *msg_byte_cursor);
 static void  *H5O__dtype_copy(const void *_mesg, void *_dest);
 static size_t H5O__dtype_size(const H5F_t *f, const void *_mesg);
 static herr_t H5O__dtype_reset(void *_mesg);
@@ -117,36 +117,24 @@ const H5O_msg_class_t H5O_MSG_DTYPE[1] = {{
  *-------------------------------------------------------------------------
  */
 static htri_t
-H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
-                         const uint8_t *p_end)
+H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, H5_bcursor_t *msg_byte_cursor, H5T_t *dt)
 {
     unsigned flags;
     unsigned version;
+    uint32_t tmp_u32;
+    uint16_t tmp_u16;
+    uint8_t  byte;
     htri_t   ret_value = false;
 
     FUNC_ENTER_PACKAGE
 
-    assert(pp && *pp);
+    assert(msg_byte_cursor);
     assert(dt && dt->shared);
 
-    /* XXX NOTE!
-     *
-     * H5Tencode() does not take a buffer size, so normal bounds checking in
-     * that case is impossible.
-     *
-     * Instead of using our normal H5_IS_BUFFER_OVERFLOW macro, use
-     * H5_IS_KNOWN_BUFFER_OVERFLOW, which will skip the check when
-     * we're decoding a buffer from H5Tconvert().
-     *
-     * Even if this is fixed at some point in the future, as long as we
-     * support the old, size-less API call, we will need to use the modified
-     * macros.
-     */
-
     /* Version, class & flags */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    UINT32DECODE(*pp, flags);
+    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    flags   = tmp_u32;
     version = (flags >> 4) & 0x0f;
     if (version < H5O_DTYPE_VERSION_1 || version > H5O_DTYPE_VERSION_LATEST)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTLOAD, FAIL, "bad version number for datatype message");
@@ -155,9 +143,9 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
     flags >>= 8;
 
     /* Size */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    UINT32DECODE(*pp, dt->shared->size);
+    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dt->shared->size = tmp_u32;
 
     /* Check for invalid datatype size */
     if (dt->shared->size == 0)
@@ -172,10 +160,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             dt->shared->u.atomic.lsb_pad  = (flags & 0x2) ? H5T_PAD_ONE : H5T_PAD_ZERO;
             dt->shared->u.atomic.msb_pad  = (flags & 0x4) ? H5T_PAD_ONE : H5T_PAD_ZERO;
             dt->shared->u.atomic.u.i.sign = (flags & 0x8) ? H5T_SGN_2 : H5T_SGN_NONE;
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2 + 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT16DECODE(*pp, dt->shared->u.atomic.offset);
-            UINT16DECODE(*pp, dt->shared->u.atomic.prec);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.offset = tmp_u16;
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.prec = tmp_u16;
 
             /* Sanity checks */
             if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
@@ -223,15 +213,20 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             if (dt->shared->u.atomic.u.f.sign >= (dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit position out of bounds");
 
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2 + 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT16DECODE(*pp, dt->shared->u.atomic.offset);
-            UINT16DECODE(*pp, dt->shared->u.atomic.prec);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.offset = tmp_u16;
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.prec = tmp_u16;
 
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            dt->shared->u.atomic.u.f.epos  = *(*pp)++;
-            dt->shared->u.atomic.u.f.esize = *(*pp)++;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.u.f.epos = byte;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.u.f.esize = byte;
+
             if (dt->shared->u.atomic.u.f.esize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "exponent size can't be zero");
             if (dt->shared->u.atomic.u.f.epos >= (dt->shared->size * 8))
@@ -240,10 +235,13 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 (dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent range out of bounds");
 
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            dt->shared->u.atomic.u.f.mpos  = *(*pp)++;
-            dt->shared->u.atomic.u.f.msize = *(*pp)++;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.u.f.mpos = byte;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.u.f.msize = byte;
+
             if (dt->shared->u.atomic.u.f.msize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "mantissa size can't be zero");
             if (dt->shared->u.atomic.u.f.mpos >= (dt->shared->size * 8))
@@ -252,9 +250,9 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 (dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa range out of bounds");
 
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT32DECODE(*pp, dt->shared->u.atomic.u.f.ebias);
+            if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.u.f.ebias = tmp_u32;
 
             /* Sanity check bits don't overlap */
             if (H5_RANGE_OVERLAP(dt->shared->u.atomic.u.f.sign, dt->shared->u.atomic.u.f.sign,
@@ -277,9 +275,9 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
              * Time datatypes...
              */
             dt->shared->u.atomic.order = (flags & 0x1) ? H5T_ORDER_BE : H5T_ORDER_LE;
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT16DECODE(*pp, dt->shared->u.atomic.prec);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.prec = tmp_u16;
             break;
 
         case H5T_STRING:
@@ -303,10 +301,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             dt->shared->u.atomic.order   = (flags & 0x1) ? H5T_ORDER_BE : H5T_ORDER_LE;
             dt->shared->u.atomic.lsb_pad = (flags & 0x2) ? H5T_PAD_ONE : H5T_PAD_ZERO;
             dt->shared->u.atomic.msb_pad = (flags & 0x4) ? H5T_PAD_ONE : H5T_PAD_ZERO;
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2 + 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT16DECODE(*pp, dt->shared->u.atomic.offset);
-            UINT16DECODE(*pp, dt->shared->u.atomic.prec);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.offset = tmp_u16;
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.atomic.prec = tmp_u16;
 
             /* Sanity checks */
             if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
@@ -333,12 +333,10 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             if (NULL == (dt->shared->u.opaque.tag = (char *)H5MM_malloc(z + 1)))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
 
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, z, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            H5MM_memcpy(dt->shared->u.opaque.tag, *pp, z);
+            if (H5_bcursor_read(msg_byte_cursor, z, dt->shared->u.opaque.tag) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             dt->shared->u.opaque.tag[z] = '\0';
 
-            *pp += z;
             break;
         }
 
@@ -378,82 +376,59 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 unsigned memb_idx;               /* Local index counter */
 
                 /* Get the length of the field name */
-                if (!skip) {
-                    /* There is a realistic buffer end, so check bounds */
-
-                    size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
-
-                    actual_name_length = strnlen((const char *)*pp, max);
-                    if (actual_name_length == max)
-                        HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "field name not null terminated");
-                }
-                else {
-                    /* The buffer end can't be determined when it's an unbounded buffer
-                     * passed via H5Tdecode(), so don't bounds check and hope for
-                     * the best.
-                     */
-                    actual_name_length = strlen((const char *)*pp);
-                }
-
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+                actual_name_length =
+                    H5_bcursor_strnlen(msg_byte_cursor, H5_bcursor_get_num_bytes(msg_byte_cursor));
+                if (actual_name_length == H5_bcursor_get_num_bytes(msg_byte_cursor))
+                    HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "field name not null terminated");
 
                 /* Check for duplicated field name */
                 for (memb_idx = 0; memb_idx < dt->shared->u.compnd.nmembs; memb_idx++)
-                    if (0 == strcmp((const char *)*pp, dt->shared->u.compnd.memb[memb_idx].name))
+                    if (0 == strcmp((const char *)H5_bcursor_get_buf_ptr(msg_byte_cursor),
+                                    dt->shared->u.compnd.memb[memb_idx].name))
                         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
                                     "duplicated compound field name '%s', for fields %u and %u",
-                                    (const char *)*pp, memb_idx, dt->shared->u.compnd.nmembs);
+                                    (const char *)H5_bcursor_get_buf_ptr(msg_byte_cursor), memb_idx,
+                                    dt->shared->u.compnd.nmembs);
 
                 /* Decode the field name */
-                if (NULL == (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                 H5MM_xstrdup((const char *)*pp)))
+                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
+                    H5_bcursor_strndup(msg_byte_cursor, actual_name_length);
+                if (NULL == dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name)
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL,
                                 "can't duplicate compound member name string");
 
                 /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
                 if (version >= H5O_DTYPE_VERSION_3) {
                     /* Advance past name, including null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += actual_name_length + 1;
+                    if (H5_bcursor_skip(msg_byte_cursor, actual_name_length + 1) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
                 else {
                     /* Advance multiple of 8 w/ null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += ((actual_name_length + 8) / 8) * 8;
+                    if (H5_bcursor_skip(msg_byte_cursor, ((actual_name_length + 8) / 8) * 8) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
 
                 /* Decode the field offset */
                 /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
                 if (version >= H5O_DTYPE_VERSION_3) {
-                    H5_WARN_USELESS_COMPARISON_OFF
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, offset_nbytes, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    H5_WARN_USELESS_COMPARISON_ON
-                    UINT32DECODE_VAR(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset,
-                                     offset_nbytes);
+                    if (H5_bcursor_decode_var_u32(msg_byte_cursor, offset_nbytes, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
                 else {
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    UINT32DECODE(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset);
+                    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
+                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset = tmp_u32;
 
                 /* Older versions of the library allowed a field to have
                  * intrinsic 'arrayness'.  Newer versions of the library
                  * use the separate array datatypes. */
                 if (version == H5O_DTYPE_VERSION_1) {
                     /* Decode the number of dimensions */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    ndims = *(*pp)++;
+                    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                    ndims = byte;
 
                     /* Check that ndims is valid */
                     if (ndims > 4) {
@@ -464,29 +439,23 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                     }
 
                     /* Skip reserved bytes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 3, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 3;
+                    if (H5_bcursor_skip(msg_byte_cursor, 3) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                     /* Skip dimension permutation */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 4;
+                    if (H5_bcursor_skip(msg_byte_cursor, 4) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                     /* Skip reserved bytes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 4;
+                    if (H5_bcursor_skip(msg_byte_cursor, 4) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                     /* Decode array dimension sizes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (4 * 4), p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    for (int i = 0; i < 4; i++)
-                        UINT32DECODE(*pp, dim[i]);
+                    for (int i = 0; i < 4; i++) {
+                        if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                        dim[i] = tmp_u32;
+                    }
                 }
 
                 /* Allocate space for the field's datatype */
@@ -497,7 +466,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 }
 
                 /* Decode the field's datatype information */
-                if ((can_upgrade = H5O__dtype_decode_helper(ioflags, pp, temp_type, skip, p_end)) < 0) {
+                if ((can_upgrade = H5O__dtype_decode_helper(ioflags, msg_byte_cursor, temp_type)) < 0) {
                     dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
                         H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
                     if (H5T_close_real(temp_type) < 0)
@@ -680,7 +649,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             nmembs = flags & 0xffff;
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, FAIL, "can't allocate parent datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper(ioflags, msg_byte_cursor, dt->shared->parent) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode parent datatype");
             if (dt->shared->parent->shared->size != dt->shared->size)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "ENUM datatype size does not match parent");
@@ -703,55 +672,37 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 size_t actual_name_length = 0; /* Actual length of name */
 
                 /* Get the length of the enum name */
-                if (!skip) {
-                    /* There is a realistic buffer end, so check bounds */
-
-                    size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
-
-                    actual_name_length = strnlen((const char *)*pp, max);
-                    if (actual_name_length == max)
-                        HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "enum name not null terminated");
-                }
-                else {
-                    /* The buffer end can't be determined when it's an unbounded buffer
-                     * passed via H5Tdecode(), so don't bounds check and hope for
-                     * the best.
-                     */
-                    actual_name_length = strlen((const char *)*pp);
-                }
+                actual_name_length =
+                    H5_bcursor_strnlen(msg_byte_cursor, H5_bcursor_get_num_bytes(msg_byte_cursor));
+                if (actual_name_length == H5_bcursor_get_num_bytes(msg_byte_cursor))
+                    HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "enum name not null terminated");
                 if (0 == actual_name_length)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADSIZE, FAIL, "0 length enum name");
 
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                if (NULL == (dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] =
-                                 H5MM_xstrdup((const char *)*pp)))
+                dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] =
+                    H5_bcursor_strndup(msg_byte_cursor, actual_name_length);
+                if (NULL == dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs])
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate enum name string");
 
                 /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
                 if (version >= H5O_DTYPE_VERSION_3) {
                     /* Advance past name, including null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += actual_name_length + 1;
+                    if (H5_bcursor_skip(msg_byte_cursor, actual_name_length + 1) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
                 else {
                     /* Advance multiple of 8 w/ null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += ((actual_name_length + 8) / 8) * 8;
+                    if (H5_bcursor_skip(msg_byte_cursor, ((actual_name_length + 8) / 8) * 8) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
             }
             if (dt->shared->u.enumer.nmembs != nmembs)
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "incorrect number of enum members decoded");
 
             /* Values */
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, nmembs * dt->shared->parent->shared->size, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            H5MM_memcpy(dt->shared->u.enumer.value, *pp, nmembs * dt->shared->parent->shared->size);
-            *pp += nmembs * dt->shared->parent->shared->size;
+            if (H5_bcursor_read(msg_byte_cursor, nmembs * dt->shared->parent->shared->size,
+                                dt->shared->u.enumer.value) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         } break;
 
         case H5T_VLEN:
@@ -770,7 +721,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             /* Decode base type of VL information */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper(ioflags, msg_byte_cursor, dt->shared->parent) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode VL parent type");
 
             /* Check if the parent of this vlen has a version greater than the
@@ -791,9 +742,9 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
              * Array datatypes...
              */
             /* Decode the number of dimensions */
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            dt->shared->u.array.ndims = *(*pp)++;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            dt->shared->u.array.ndims = byte;
 
             /* Double-check the number of dimensions */
             if (dt->shared->u.array.ndims > H5S_MAX_RANK)
@@ -801,17 +752,17 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
 
             /* Skip reserved bytes, if version has them */
             if (version < H5O_DTYPE_VERSION_3) {
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 3, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                *pp += 3;
+                if (H5_bcursor_skip(msg_byte_cursor, 3) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             }
 
             /* Decode array dimension sizes & compute number of elements */
             dt->shared->u.array.nelem = 1;
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (dt->shared->u.array.ndims * 4), p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
             for (unsigned u = 0; u < dt->shared->u.array.ndims; u++) {
-                UINT32DECODE(*pp, dt->shared->u.array.dim[u]);
+                if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                dt->shared->u.array.dim[u] = tmp_u32;
+
                 if (dt->shared->u.array.dim[u] != 0 &&
                     dt->shared->u.array.nelem > SIZE_MAX / dt->shared->u.array.dim[u])
                     HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "array element count overflows size_t");
@@ -820,15 +771,14 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
 
             /* Skip array dimension permutations, if version has them */
             if (version < H5O_DTYPE_VERSION_3) {
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (dt->shared->u.array.ndims * 4), p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                *pp += dt->shared->u.array.ndims * 4;
+                if (H5_bcursor_skip(msg_byte_cursor, dt->shared->u.array.ndims * 4) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             }
 
             /* Decode base type of array */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper(ioflags, msg_byte_cursor, dt->shared->parent) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode array parent type");
 
             /* Check for multiplication overflow */
@@ -892,7 +842,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL,
                             "unable to allocate complex number base datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper(ioflags, msg_byte_cursor, dt->shared->parent) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
                             "unable to decode complex number base datatype");
 
@@ -1491,32 +1441,19 @@ done:
 --------------------------------------------------------------------------*/
 static void *
 H5O__dtype_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, unsigned *ioflags /*in,out*/,
-                  size_t p_size, const uint8_t *p)
+                  H5_bcursor_t *msg_byte_cursor)
 {
-    bool           skip;
-    H5T_t         *dt        = NULL;
-    const uint8_t *p_end     = NULL;
-    void          *ret_value = NULL;
+    H5T_t *dt        = NULL;
+    void  *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     /* Allocate datatype message */
     if (NULL == (dt = H5T__alloc()))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-
-    /* If we are decoding a buffer from H5Tdecode(), we won't have the size
-     * of the buffer and bounds checking will be impossible. In this case,
-     * the library will have set p_size to SIZE_MAX and we can use that
-     * as a signal to skip bounds checking.
-     */
-    skip = (p_size == SIZE_MAX ? true : false);
-    if (skip)
-        p_end = p;
-    else
-        p_end = p + p_size - 1;
 
     /* Indicate if the object header has a checksum, or if the
      * H5F_RFIC_UNUSUAL_NUM_UNUSED_NUMERIC_BITS flag is set */
@@ -1530,7 +1467,7 @@ H5O__dtype_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, 
         *ioflags |= H5O_DECODEIO_RFIC_UNUBNT;
 
     /* Perform actual decode of message */
-    if (H5O__dtype_decode_helper(ioflags, &p, dt, skip, p_end) < 0)
+    if (H5O__dtype_decode_helper(ioflags, msg_byte_cursor, dt) < 0)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, NULL, "can't decode type");
 
     /* Set return value */

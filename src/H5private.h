@@ -332,39 +332,6 @@
 /* Raise an integer to a power of 2 */
 #define H5_EXP2(n) (1 << (n))
 
-/* Check if a read of size bytes starting at ptr would overflow past
- * the last valid byte, pointed to by buffer_end. Note that 'size'
- * is expected to be of type size_t. Providing values of other
- * datatypes may cause warnings due to the comparison against
- * PTRDIFF_MAX and comparison of < 0 after conversion to ptrdiff_t.
- * For the time being, these can be suppressed with
- * H5_WARN_USELESS_COMPARISON_(OFF|ON).
- */
-/* clang-format off */
-#define H5_IS_BUFFER_OVERFLOW(ptr, size, buffer_end)                                                         \
-    (                                                                                                        \
-      /* Trivial case */                                                                                     \
-      ((size) != 0) &&                                                                                       \
-      (                                                                                                      \
-        /* Bad precondition */                                                                               \
-        ((ptr) > (buffer_end)) ||                                                                            \
-        /* Account for (likely unintentional) negative 'size' */                                             \
-        (((size_t)(size) <= PTRDIFF_MAX) && ((ptrdiff_t)(size) < 0)) ||                                      \
-        /* Typical overflow */                                                                               \
-        ((size_t)(size) > (size_t)((((const uint8_t *)buffer_end) - ((const uint8_t *)ptr)) + 1))            \
-      )                                                                                                      \
-    )
-/* clang-format on */
-
-/* Variant of H5_IS_BUFFER_OVERFLOW, used with functions such as H5Tdecode()
- * that don't take a size parameter, where we need to skip the bounds checks.
- *
- * This is a separate macro since we don't want to inflict that behavior on
- * the entire library.
- */
-#define H5_IS_KNOWN_BUFFER_OVERFLOW(skip, ptr, size, buffer_end)                                             \
-    (skip ? false : H5_IS_BUFFER_OVERFLOW(ptr, size, buffer_end))
-
 /*
  * The max value for ssize_t.
  *

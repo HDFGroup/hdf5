@@ -115,7 +115,7 @@ static void  *H5D__farray_crt_context(void *udata);
 static herr_t H5D__farray_dst_context(void *ctx);
 static herr_t H5D__farray_fill(void *nat_blk, size_t nelmts);
 static herr_t H5D__farray_encode(void *raw, const void *elmt, size_t nelmts, void *ctx);
-static herr_t H5D__farray_decode(const void *raw, void *elmt, size_t nelmts, void *ctx);
+static herr_t H5D__farray_decode(H5_bcursor_t *raw_byte_cursor, void *elmt, size_t nelmts, void *ctx);
 static herr_t H5D__farray_debug(FILE *stream, int indent, int fwidth, hsize_t idx, const void *elmt);
 static void  *H5D__farray_crt_dbg_context(H5F_t *f, haddr_t obj_addr);
 static herr_t H5D__farray_dst_dbg_context(void *dbg_ctx);
@@ -124,7 +124,7 @@ static herr_t H5D__farray_dst_dbg_context(void *dbg_ctx);
 /* (some shared with callbacks for chunks w/o filters) */
 static herr_t H5D__farray_filt_fill(void *nat_blk, size_t nelmts);
 static herr_t H5D__farray_filt_encode(void *raw, const void *elmt, size_t nelmts, void *ctx);
-static herr_t H5D__farray_filt_decode(const void *raw, void *elmt, size_t nelmts, void *ctx);
+static herr_t H5D__farray_filt_decode(H5_bcursor_t *raw_byte_cursor, void *elmt, size_t nelmts, void *ctx);
 static herr_t H5D__farray_filt_debug(FILE *stream, int indent, int fwidth, hsize_t idx, const void *elmt);
 static void  *H5D__farray_filt_crt_dbg_context(H5F_t *f, haddr_t obj_addr);
 
@@ -369,24 +369,24 @@ H5D__farray_encode(void *raw, const void *_elmt, size_t nelmts, void *_ctx)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5D__farray_decode(const void *_raw, void *_elmt, size_t nelmts, void *_ctx)
+H5D__farray_decode(H5_bcursor_t *raw_byte_cursor, void *_elmt, size_t nelmts, void *_ctx)
 {
-    H5D_farray_ctx_t *ctx  = (H5D_farray_ctx_t *)_ctx; /* Fixed array callback context */
-    haddr_t          *elmt = (haddr_t *)_elmt;         /* Convenience pointer to native elements */
-    const uint8_t    *raw  = (const uint8_t *)_raw;    /* Convenience pointer to raw elements */
+    H5D_farray_ctx_t *ctx       = (H5D_farray_ctx_t *)_ctx; /* Fixed array callback context */
+    haddr_t          *elmt      = (haddr_t *)_elmt;         /* Convenience pointer to native elements */
+    herr_t            ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(raw);
+    assert(raw_byte_cursor);
     assert(elmt);
     assert(nelmts);
 
     /* Decode raw elements into native elements */
     while (nelmts) {
         /* Decode element */
-        /* (advances 'raw' pointer) */
-        H5F_addr_decode_len(ctx->file_addr_len, &raw, elmt);
+        if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->file_addr_len, elmt) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Advance native element pointer */
         elmt++;
@@ -395,7 +395,8 @@ H5D__farray_decode(const void *_raw, void *_elmt, size_t nelmts, void *_ctx)
         nelmts--;
     } /* end while */
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5D__farray_decode() */
 
 /*-------------------------------------------------------------------------
@@ -579,27 +580,34 @@ H5D__farray_filt_encode(void *_raw, const void *_elmt, size_t nelmts, void *_ctx
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5D__farray_filt_decode(const void *_raw, void *_elmt, size_t nelmts, void *_ctx)
+H5D__farray_filt_decode(H5_bcursor_t *raw_byte_cursor, void *_elmt, size_t nelmts, void *_ctx)
 {
-    H5D_farray_ctx_t       *ctx = (H5D_farray_ctx_t *)_ctx; /* Fixed array callback context */
     H5D_farray_filt_elmt_t *elmt =
-        (H5D_farray_filt_elmt_t *)_elmt;        /* Convenience pointer to native elements */
-    const uint8_t *raw = (const uint8_t *)_raw; /* Convenience pointer to raw elements */
+        (H5D_farray_filt_elmt_t *)_elmt;                    /* Convenience pointer to native elements */
+    H5D_farray_ctx_t *ctx       = (H5D_farray_ctx_t *)_ctx; /* Fixed array callback context */
+    herr_t            ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(raw);
+    assert(raw_byte_cursor);
     assert(elmt);
     assert(nelmts);
 
     /* Decode raw elements into native elements */
     while (nelmts) {
+        uint64_t tmp_u64;
+
         /* Decode element */
-        /* (advances 'raw' pointer) */
-        H5F_addr_decode_len(ctx->file_addr_len, &raw, &elmt->addr);
-        UINT64DECODE_VAR(raw, elmt->nbytes, ctx->chunk_size_len);
-        UINT32DECODE(raw, elmt->filter_mask);
+        if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->file_addr_len, &elmt->addr) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
+        if (H5_bcursor_decode_var_u64(raw_byte_cursor, ctx->chunk_size_len, &tmp_u64) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        elmt->nbytes = tmp_u64;
+
+        if (H5_bcursor_decode_u32(raw_byte_cursor, &elmt->filter_mask) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Advance native element pointer */
         elmt++;
@@ -608,7 +616,8 @@ H5D__farray_filt_decode(const void *_raw, void *_elmt, size_t nelmts, void *_ctx
         nelmts--;
     } /* end while */
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5D__farray_filt_decode() */
 
 /*-------------------------------------------------------------------------

@@ -18,7 +18,8 @@
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
 #include "H5private.h"   /* Generic Functions    */
-#include "H5Dprivate.h"  /* Datasets                */
+#include "H5bcursor.h"   /* Byte cursor          */
+#include "H5Dprivate.h"  /* Datasets             */
 #include "H5Eprivate.h"  /* Error handling       */
 #include "H5FLprivate.h" /* Free Lists           */
 #include "H5MMprivate.h" /* Memory management    */
@@ -27,11 +28,11 @@
 #include "H5Sprivate.h"  /* Dataspaces           */
 
 static void  *H5O__fill_old_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                   size_t p_size, const uint8_t *p);
+                                   H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__fill_old_encode(H5F_t *f, uint8_t *p, const void *_mesg);
 static size_t H5O__fill_old_size(const H5F_t *f, const void *_mesg);
 static void  *H5O__fill_new_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                   size_t p_size, const uint8_t *p);
+                                   H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__fill_new_encode(H5F_t *f, uint8_t *p, const void *_mesg);
 static size_t H5O__fill_new_size(const H5F_t *f, const void *_mesg);
 static void  *H5O__fill_copy(const void *_mesg, void *_dest);
@@ -187,25 +188,25 @@ H5FL_BLK_EXTERN(type_conv);
  */
 static void *
 H5O__fill_new_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
-                     unsigned H5_ATTR_UNUSED mesg_flags, unsigned H5_ATTR_UNUSED *ioflags, size_t p_size,
-                     const uint8_t *p)
+                     unsigned H5_ATTR_UNUSED mesg_flags, unsigned H5_ATTR_UNUSED *ioflags,
+                     H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_fill_t    *fill      = NULL;
-    const uint8_t *p_end     = p + p_size - 1; /* End of the p buffer */
-    void          *ret_value = NULL;           /* Return value */
+    H5O_fill_t *fill = NULL;
+    uint8_t     byte;
+    void       *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     if (NULL == (fill = H5FL_CALLOC(H5O_fill_t)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed for fill value message");
 
     /* Version */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    fill->version = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fill->version = byte;
     if (fill->version < H5O_FILL_VERSION_1 || fill->version > H5O_FILL_VERSION_LATEST)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad version number for fill value message");
 
@@ -214,35 +215,40 @@ H5O__fill_new_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
 
         /* Versions 1 & 2 */
 
-        /* Buffer size check for the next three bytes */
-        if (H5_IS_BUFFER_OVERFLOW(p, 3, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-
         /* Space allocation time */
-        fill->alloc_time = (H5D_alloc_time_t)*p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fill->alloc_time = (H5D_alloc_time_t)byte;
 
         /* Fill value write time */
-        fill->fill_time = (H5D_fill_time_t)*p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fill->fill_time = (H5D_fill_time_t)byte;
 
         /* Whether fill value is defined */
-        fill->fill_defined = *p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fill->fill_defined = byte;
 
         /* Only decode fill value information if one is defined */
         if (fill->fill_defined) {
+            int32_t tmp_i32;
 
-            if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            INT32DECODE(p, fill->size);
+            if (H5_bcursor_decode_i32(msg_byte_cursor, &tmp_i32) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            fill->size = tmp_i32;
 
             if (fill->size > 0) {
                 H5_CHECK_OVERFLOW(fill->size, ssize_t, size_t);
 
-                if (H5_IS_BUFFER_OVERFLOW(p, fill->size, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+                if (!H5_bcursor_has_num_bytes(msg_byte_cursor, (size_t)fill->size))
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
                 if (NULL == (fill->buf = H5MM_malloc((size_t)fill->size)))
                     HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed for fill value");
-                H5MM_memcpy(fill->buf, p, (size_t)fill->size);
+
+                if (H5_bcursor_read(msg_byte_cursor, (size_t)fill->size, fill->buf) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             }
         }
         else
@@ -255,9 +261,9 @@ H5O__fill_new_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
         unsigned flags; /* Status flags */
 
         /* Flags */
-        if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        flags = *p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        flags = byte;
 
         /* Check for unknown flags */
         if (flags & (unsigned)~H5O_FILL_FLAGS_ALL)
@@ -280,20 +286,24 @@ H5O__fill_new_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
             fill->size = -1;
         }
         else if (flags & H5O_FILL_FLAG_HAVE_VALUE) {
+            uint32_t tmp_u32;
+
             /* Fill value size */
-            if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT32DECODE(p, fill->size);
+            if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            fill->size = tmp_u32;
 
             /* Fill value */
             H5_CHECK_OVERFLOW(fill->size, ssize_t, size_t);
 
-            if (H5_IS_BUFFER_OVERFLOW(p, fill->size, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+            if (!H5_bcursor_has_num_bytes(msg_byte_cursor, (size_t)fill->size))
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
             if (NULL == (fill->buf = H5MM_malloc((size_t)fill->size)))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed for fill value");
-            H5MM_memcpy(fill->buf, p, (size_t)fill->size);
+
+            if (H5_bcursor_read(msg_byte_cursor, (size_t)fill->size, fill->buf) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
             /* Set the "defined" flag */
             fill->fill_defined = true;
@@ -326,18 +336,18 @@ done:
  */
 static void *
 H5O__fill_old_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                     unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                     unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_fill_t    *fill      = NULL; /* Decoded fill value message */
-    htri_t         exists    = false;
-    H5T_t         *dt        = NULL;
-    const uint8_t *p_end     = p + p_size - 1; /* End of the p buffer */
-    void          *ret_value = NULL;           /* Return value */
+    uint32_t    tmp_u32;
+    H5O_fill_t *fill      = NULL; /* Decoded fill value message */
+    htri_t      exists    = false;
+    H5T_t      *dt        = NULL;
+    void       *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     if (NULL == (fill = H5FL_CALLOC(H5O_fill_t)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed for fill value message");
@@ -348,17 +358,17 @@ H5O__fill_old_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flag
     fill->fill_time  = H5D_FILL_TIME_IFSET;
 
     /* Fill value size */
-    if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT32DECODE(p, fill->size);
+    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fill->size = tmp_u32;
 
     /* Only decode the fill value itself if there is one */
     if (fill->size > 0) {
         H5_CHECK_OVERFLOW(fill->size, ssize_t, size_t);
 
         /* Ensure that fill size doesn't exceed buffer size, due to possible data corruption */
-        if (H5_IS_BUFFER_OVERFLOW(p, fill->size, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+        if (!H5_bcursor_has_num_bytes(msg_byte_cursor, (size_t)fill->size))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Get the datatype message  */
         if ((exists = H5O_msg_exists_oh(open_oh, H5O_DTYPE_ID)) < 0)
@@ -367,13 +377,16 @@ H5O__fill_old_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flag
             if (NULL == (dt = (H5T_t *)H5O_msg_read_oh(f, open_oh, H5O_DTYPE_ID, NULL)))
                 HGOTO_ERROR(H5E_SYM, H5E_CANTGET, NULL, "can't read DTYPE message");
             /* Verify size */
-            if (fill->size != (ssize_t)H5T_GET_SIZE(dt))
+            if ((size_t)fill->size != H5T_GET_SIZE(dt))
                 HGOTO_ERROR(H5E_SYM, H5E_CANTGET, NULL, "inconsistent fill value size");
         }
 
         if (NULL == (fill->buf = H5MM_malloc((size_t)fill->size)))
             HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed for fill value");
-        H5MM_memcpy(fill->buf, p, (size_t)fill->size);
+
+        if (H5_bcursor_read(msg_byte_cursor, (size_t)fill->size, fill->buf) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
         fill->fill_defined = true;
     }
     else

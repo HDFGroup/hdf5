@@ -28,15 +28,16 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5ACprivate.h" /* Metadata cache                       */
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5Fprivate.h"  /* File          			*/
-#include "H5FSpkg.h"     /* File free space			*/
-#include "H5MFprivate.h" /* File memory management		*/
-#include "H5MMprivate.h" /* Memory management			*/
-#include "H5SLprivate.h" /* Skip Lists                               */
-#include "H5VMprivate.h" /* Vectors and arrays 			*/
+#include "H5Eprivate.h"  /* Error handling                       */
+#include "H5Fprivate.h"  /* File                                 */
+#include "H5FSpkg.h"     /* File free space                      */
+#include "H5MFprivate.h" /* File memory management               */
+#include "H5MMprivate.h" /* Memory management                    */
+#include "H5SLprivate.h" /* Skip Lists                           */
+#include "H5VMprivate.h" /* Vectors and arrays                   */
 
 /****************/
 /* Local Macros */
@@ -214,20 +215,22 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5FS__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                            bool H5_ATTR_UNUSED *dirty)
+H5FS__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5FS_t              *fspace = NULL;                          /* Free space header info */
     H5FS_hdr_cache_ud_t *udata  = (H5FS_hdr_cache_ud_t *)_udata; /* User data for callback */
-    const uint8_t       *image  = (const uint8_t *)_image;       /* Pointer into raw data buffer */
+    H5_bcursor_t         byte_cursor;                            /* Byte cursor for decoding */
     uint32_t             stored_chksum;                          /* Stored metadata checksum value */
     unsigned             nclasses;                               /* Number of section classes */
-    H5FS_t              *ret_value = NULL;                       /* Return value */
+    uint16_t             tmp_u16;                                /* Temporary for storing values */
+    uint8_t              byte;                                   /* Temporary for storing values */
+    int                  memcmp_ret = 0;
+    H5FS_t              *ret_value  = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(udata);
     assert(udata->f);
 
@@ -238,68 +241,96 @@ H5FS__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len
     /* Set free space manager's internal information */
     fspace->addr = udata->addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5FS_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5FS_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "wrong free space header signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5FS_HDR_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5FS_HDR_VERSION)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "wrong free space header version");
 
     /* Client ID */
-    fspace->client = (H5FS_client_t)*image++;
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fspace->client = (H5FS_client_t)byte;
     if (fspace->client >= H5FS_NUM_CLIENT_ID)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "unknown client ID in free space header");
 
     /* Total space tracked */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->tot_space);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->tot_space) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Total # of free space sections tracked */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->tot_sect_count);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->tot_sect_count) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* # of serializable free space sections tracked */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->serial_sect_count);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->serial_sect_count) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* # of ghost free space sections tracked */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->ghost_sect_count);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->ghost_sect_count) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* # of section classes */
     /* (only check if we actually have some classes) */
-    UINT16DECODE(image, nclasses);
+    if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    nclasses = tmp_u16;
     if (fspace->nclasses > 0 && nclasses > fspace->nclasses)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "section class count mismatch");
 
     /* Shrink percent */
-    UINT16DECODE(image, fspace->shrink_percent);
+    if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fspace->shrink_percent = tmp_u16;
 
     /* Expand percent */
-    UINT16DECODE(image, fspace->expand_percent);
+    if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fspace->expand_percent = tmp_u16;
 
     /* Size of address space free space sections are within
      * (log2 of actual value)
      */
-    UINT16DECODE(image, fspace->max_sect_addr);
+    if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    fspace->max_sect_addr = tmp_u16;
 
     /* Max. size of section to track */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->max_sect_size);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->max_sect_size) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Address of serialized free space sections */
-    H5F_addr_decode(udata->f, &image, &fspace->sect_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &fspace->sect_addr) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Size of serialized free space sections */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->sect_size);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->sect_size) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Allocated size of serialized free space sections */
-    H5F_DECODE_LENGTH(udata->f, image, fspace->alloc_sect_size);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->alloc_sect_size) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) <= len);
+    if (H5_bcursor_get_position(&byte_cursor) > len)
+        HGOTO_ERROR(H5E_FSPACE, H5E_BADVALUE, NULL, "bad decoded free space header size");
 
     /* Set return value */
     ret_value = fspace;
@@ -919,23 +950,23 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                              bool H5_ATTR_NDEBUG_UNUSED *dirty)
+H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_NDEBUG_UNUSED *dirty)
 {
     H5FS_sinfo_cache_ud_t *udata = (H5FS_sinfo_cache_ud_t *)_udata; /* User data for callback */
     H5FS_t                *fspace;                                  /* free space manager */
     H5FS_sinfo_t          *sinfo = NULL;                            /* Free space section info */
+    H5_bcursor_t           byte_cursor;                             /* Byte cursor for decoding */
     haddr_t                fs_addr;                                 /* Free space header address */
     size_t                 old_sect_size;                           /* Old section size */
-    const uint8_t         *image = (const uint8_t *)_image;         /* Pointer into raw data buffer */
-    const uint8_t         *chksum_image;                            /* Points to chksum location */
     uint32_t               stored_chksum;                           /* Stored metadata checksum  */
-    void                  *ret_value = NULL;                        /* Return value */
+    uint8_t                byte;                                    /* Temporary for storing values */
+    int                    memcmp_ret = 0;
+    void                  *ret_value  = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(udata);
     fspace = udata->fspace;
     assert(fspace);
@@ -949,17 +980,26 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
     /* initialize old_sect_size */
     H5_CHECKED_ASSIGN(old_sect_size, size_t, fspace->sect_size, hsize_t);
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5FS_SINFO_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5FS_SINFO_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "wrong free space sections signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5FS_SINFO_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5FS_SINFO_VERSION)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "wrong free space sections version");
 
     /* Address of free space header for these sections */
-    H5F_addr_decode(udata->f, &image, &fs_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &fs_addr) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(fs_addr, fspace->addr))
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "incorrect header address for free space sections");
 
@@ -987,17 +1027,26 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
 
         /* Walk through the image, deserializing sections */
         do {
-            hsize_t sect_size  = 0; /* Current section size */
-            size_t  node_count = 0; /* # of sections of this size */
-            size_t  u;              /* Local index variable */
+            uint64_t tmp_u64;
+            hsize_t  sect_size  = 0; /* Current section size */
+            size_t   node_count = 0; /* # of sections of this size */
+            size_t   u;              /* Local index variable */
 
             /* The number of sections of this node's size */
-            UINT64DECODE_VAR(image, node_count, sect_cnt_size);
-            assert(node_count);
+            if (H5_bcursor_decode_var_u64(&byte_cursor, sect_cnt_size, &tmp_u64) < 0)
+                HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            node_count = tmp_u64;
+
+            if (0 == node_count)
+                HGOTO_ERROR(H5E_FSPACE, H5E_BADVALUE, NULL, "invalid free space section node count");
 
             /* The size of the sections for this node */
-            UINT64DECODE_VAR(image, sect_size, sinfo->sect_len_size);
-            assert(sect_size);
+            if (H5_bcursor_decode_var_u64(&byte_cursor, sinfo->sect_len_size, &tmp_u64) < 0)
+                HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            sect_size = tmp_u64;
+
+            if (0 == sect_size)
+                HGOTO_ERROR(H5E_FSPACE, H5E_BADVALUE, NULL, "invalid free space section size");
 
             /* Loop over nodes of this size */
             for (u = 0; u < node_count; u++) {
@@ -1007,10 +1056,14 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
                 unsigned             des_flags;     /* Flags from deserialize callback */
 
                 /* The address of the section */
-                UINT64DECODE_VAR(image, sect_addr, sinfo->sect_off_size);
+                if (H5_bcursor_decode_var_u64(&byte_cursor, sinfo->sect_off_size, &tmp_u64) < 0)
+                    HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                sect_addr = tmp_u64;
 
                 /* The type of this section */
-                sect_type = *image++;
+                if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+                    HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                sect_type = byte;
 
                 /* Validate the section type before using it to index the class
                  * array, otherwise a corrupted file can drive an out-of-bounds
@@ -1022,12 +1075,10 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
                 /* Call 'deserialize' callback for this section */
                 des_flags = 0;
                 assert(fspace->sect_cls[sect_type].deserialize);
-                if (NULL == (new_sect = (*fspace->sect_cls[sect_type].deserialize)(
-                                 &fspace->sect_cls[sect_type], image, sect_addr, sect_size, &des_flags)))
+                if (NULL ==
+                    (new_sect = (*fspace->sect_cls[sect_type].deserialize)(
+                         &fspace->sect_cls[sect_type], &byte_cursor, sect_addr, sect_size, &des_flags)))
                     HGOTO_ERROR(H5E_FSPACE, H5E_CANTDECODE, NULL, "can't deserialize section");
-
-                /* Update offset in serialization image */
-                image += fspace->sect_cls[sect_type].serial_size;
 
                 /* Insert section in free space manager, unless requested not to */
                 if (!(des_flags & H5FS_DESERIALIZE_NO_ADD))
@@ -1039,10 +1090,11 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
             if (fspace->tot_sect_count == old_tot_sect_count)
                 break;
 
-        } while (image < (((const uint8_t *)_image + old_sect_size) - H5FS_SIZEOF_CHKSUM));
+        } while (H5_bcursor_get_buf_ptr(&byte_cursor) <
+                 (((const uint8_t *)_image + old_sect_size) - H5FS_SIZEOF_CHKSUM));
 
         /* Sanity check */
-        assert((size_t)(image - (const uint8_t *)_image) <= (old_sect_size - H5FS_SIZEOF_CHKSUM));
+        assert(H5_bcursor_get_position(&byte_cursor) <= (old_sect_size - H5FS_SIZEOF_CHKSUM));
         assert(old_sect_size == fspace->sect_size);
         assert(old_tot_sect_count == fspace->tot_sect_count);
         assert(old_serial_sect_count == fspace->serial_sect_count);
@@ -1053,13 +1105,20 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
     /* checksum verification already done in verify_chksum cb */
 
     /* There may be empty space between entries and chksum */
-    chksum_image = (const uint8_t *)(_image) + old_sect_size - H5FS_SIZEOF_CHKSUM;
-    /* Metadata checksum */
-    UINT32DECODE(chksum_image, stored_chksum);
+    if (H5_bcursor_seek(&byte_cursor, old_sect_size - H5FS_SIZEOF_CHKSUM) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-    /* Sanity check */
-    assert((image == chksum_image) ||
-           ((size_t)((image - (const uint8_t *)_image) + (chksum_image - image)) == old_sect_size));
+    /* Metadata checksum */
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+#ifndef NDEBUG
+    { /* Sanity check */
+        const uint8_t *chksum_image = (const uint8_t *)(_image) + old_sect_size - H5FS_SIZEOF_CHKSUM;
+        assert((H5_bcursor_get_buf_ptr(&byte_cursor) == chksum_image) ||
+               (H5_bcursor_get_position(&byte_cursor) == old_sect_size));
+    }
+#endif
 
     /* Set return value */
     ret_value = sinfo;

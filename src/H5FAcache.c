@@ -32,10 +32,11 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5FApkg.h"     /* Fixed Arrays				*/
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5private.h"   /* Generic Functions                */
+#include "H5bcursor.h"   /* Byte cursor                      */
+#include "H5Eprivate.h"  /* Error handling                   */
+#include "H5FApkg.h"     /* Fixed Arrays                     */
+#include "H5MMprivate.h" /* Memory management                */
 
 /****************/
 /* Local Macros */
@@ -222,15 +223,16 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5FA__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                            bool H5_ATTR_UNUSED *dirty)
+H5FA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5FA_cls_id_t        id;           /* ID of fixed array class, as found in file */
     H5FA_hdr_t          *hdr   = NULL; /* Fixed array info */
     H5FA_hdr_cache_ud_t *udata = (H5FA_hdr_cache_ud_t *)_udata;
-    const uint8_t       *image = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    uint32_t             stored_chksum;                   /* Stored metadata checksum value */
-    void                *ret_value = NULL;
+    H5_bcursor_t         byte_cursor;
+    uint32_t             stored_chksum; /* Stored metadata checksum value */
+    uint8_t              byte;
+    int                  memcmp_ret = 0;
+    void                *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -247,32 +249,54 @@ H5FA__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len
     /* Set the fixed array header's address */
     hdr->addr = udata->addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5FA_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5FA_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "wrong fixed array header signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5FA_HDR_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5FA_HDR_VERSION)
         HGOTO_ERROR(H5E_FARRAY, H5E_VERSION, NULL, "wrong fixed array header version");
 
     /* Fixed array class */
-    id = (H5FA_cls_id_t)*image++;
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    id = (H5FA_cls_id_t)byte;
     if (id >= H5FA_NUM_CLS_ID)
         HGOTO_ERROR(H5E_FARRAY, H5E_BADTYPE, NULL, "incorrect fixed array class");
     hdr->cparam.cls = H5FA_client_class_g[id];
 
     /* General array creation/configuration information */
-    hdr->cparam.raw_elmt_size             = *image++; /* Element size in file (in bytes) */
-    hdr->cparam.max_dblk_page_nelmts_bits = *image++; /* Log2(Max. # of elements in data block page) -
-                                                         i.e. # of bits needed to store max. # of
-                                                         elements in data block page. */
+
+    /* Element size in file (in bytes) */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.raw_elmt_size) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Log2(Max. # of elements in data block page) - i.e. # of bits needed to store max. # of
+     * elements in data block page.
+     */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.max_dblk_page_nelmts_bits) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Array statistics */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->cparam.nelmts); /* Number of elements */
+
+    /* Number of elements */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->cparam.nelmts) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Internal information */
-    H5F_addr_decode(udata->f, &image, &hdr->dblk_addr); /* Address of index block */
+
+    /* Address of index block */
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &hdr->dblk_addr) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Check for data block */
     if (H5_addr_defined(hdr->dblk_addr)) {
@@ -295,15 +319,18 @@ H5FA__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5FA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5FA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array header size");
 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == len);
+    if (H5_bcursor_get_position(&byte_cursor) != len)
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array header size");
 
     /* Finish initializing fixed array header */
     if (H5FA__hdr_init(hdr, udata->ctx_udata) < 0)
@@ -607,15 +634,16 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5FA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                               bool H5_ATTR_UNUSED *dirty)
+H5FA__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5FA_dblock_t          *dblock = NULL;                             /* Data block info */
     H5FA_dblock_cache_ud_t *udata  = (H5FA_dblock_cache_ud_t *)_udata; /* User data for loading data block */
-    const uint8_t          *image  = (const uint8_t *)_image;          /* Pointer into raw data buffer */
-    uint32_t                stored_chksum;                             /* Stored metadata checksum value */
-    haddr_t                 arr_addr; /* Address of array header in the file */
-    void                   *ret_value = NULL;
+    H5_bcursor_t            byte_cursor;
+    uint32_t                stored_chksum; /* Stored metadata checksum value */
+    haddr_t                 arr_addr;      /* Address of array header in the file */
+    uint8_t                 byte;
+    int                     memcmp_ret = 0;
+    void                   *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -633,43 +661,54 @@ H5FA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* Set the fixed array data block's information */
     dblock->addr = udata->dblk_addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5FA_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5FA_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "wrong fixed array data block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5FA_DBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5FA_DBLOCK_VERSION)
         HGOTO_ERROR(H5E_FARRAY, H5E_VERSION, NULL, "wrong fixed array data block version");
 
     /* Fixed array type */
-    if (*image++ != (uint8_t)udata->hdr->cparam.cls->id)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if ((H5FA_cls_id_t)byte != udata->hdr->cparam.cls->id)
         HGOTO_ERROR(H5E_FARRAY, H5E_BADTYPE, NULL, "incorrect fixed array class");
 
     /* Address of header for array that owns this block (just for file integrity checks) */
-    H5F_addr_decode(udata->hdr->f, &image, &arr_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->hdr->f, &arr_addr) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(arr_addr, udata->hdr->addr))
         HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "wrong fixed array header address");
 
     /* Page initialization flags */
     if (dblock->npages > 0) {
-        H5MM_memcpy(dblock->dblk_page_init, image, dblock->dblk_page_init_size);
-        image += dblock->dblk_page_init_size;
+        if (H5_bcursor_read(&byte_cursor, dblock->dblk_page_init_size, dblock->dblk_page_init) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     }
 
     /* Only decode elements if the data block is not paged */
     if (!dblock->npages) {
         /* Decode elements in data block */
         /* Convert from raw elements on disk into native elements in memory */
-        if ((udata->hdr->cparam.cls->decode)(image, dblock->elmts, (size_t)udata->hdr->cparam.nelmts,
+        if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblock->elmts, (size_t)udata->hdr->cparam.nelmts,
                                              udata->hdr->cb_ctx) < 0)
             HGOTO_ERROR(H5E_FARRAY, H5E_CANTDECODE, NULL, "can't decode fixed array data elements");
-        image += (udata->hdr->cparam.nelmts * udata->hdr->cparam.raw_elmt_size);
     }
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5FA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5FA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array data block size");
 
     /* Set the data block's size */
     dblock->size = H5FA_DBLOCK_SIZE(dblock);
@@ -677,10 +716,12 @@ H5FA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == len);
+    if (H5_bcursor_get_position(&byte_cursor) != len)
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array data block size");
 
     /* Set return value */
     ret_value = dblock;
@@ -1015,10 +1056,10 @@ H5FA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
 {
     H5FA_dblk_page_t          *dblk_page = NULL; /* Data block page info */
     H5FA_dblk_page_cache_ud_t *udata =
-        (H5FA_dblk_page_cache_ud_t *)_udata;        /* User data for loading data block page */
-    const uint8_t *image = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    uint32_t       stored_chksum;                   /* Stored metadata checksum value */
-    void          *ret_value = NULL;
+        (H5FA_dblk_page_cache_ud_t *)_udata; /* User data for loading data block page */
+    H5_bcursor_t byte_cursor;
+    uint32_t     stored_chksum; /* Stored metadata checksum value */
+    void        *ret_value = NULL;
 
     /* Sanity check */
     FUNC_ENTER_PACKAGE
@@ -1036,17 +1077,21 @@ H5FA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     /* Set the fixed array data block's information */
     dblk_page->addr = udata->dblk_page_addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Internal information */
 
     /* Decode elements in data block page */
     /* Convert from raw elements on disk into native elements in memory */
-    if ((udata->hdr->cparam.cls->decode)(image, dblk_page->elmts, udata->nelmts, udata->hdr->cb_ctx) < 0)
+    if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblk_page->elmts, udata->nelmts, udata->hdr->cb_ctx) <
+        0)
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTDECODE, NULL, "can't decode fixed array data elements");
-    image += (udata->nelmts * udata->hdr->cparam.raw_elmt_size);
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5FA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5FA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array data block page size");
 
     /* Set the data block page's size */
     dblk_page->size = len;
@@ -1054,16 +1099,17 @@ H5FA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == dblk_page->size);
+    if (H5_bcursor_get_position(&byte_cursor) != dblk_page->size)
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "bad decoded fixed array data block page size");
 
     /* Set return value */
     ret_value = dblk_page;
 
 done:
-
     /* Release resources */
     if (!ret_value)
         if (dblk_page && H5FA__dblk_page_dest(dblk_page) < 0)

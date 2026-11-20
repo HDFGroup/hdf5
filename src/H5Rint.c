@@ -20,6 +20,7 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                        */
+#include "H5bcursor.h"   /* Byte cursor                              */
 #include "H5CXprivate.h" /* API Contexts                             */
 #include "H5Eprivate.h"  /* Error handling                           */
 #include "H5HGprivate.h" /* Global Heaps                             */
@@ -1199,12 +1200,12 @@ done:
 static herr_t
 H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr)
 {
-    const uint8_t *p        = (const uint8_t *)buf;
-    const uint8_t *p_end    = p + *nbytes - 1;
-    size_t         buf_size = 0;
-    unsigned       rank;
-    H5S_t         *space     = NULL;
-    herr_t         ret_value = SUCCEED;
+    H5_bcursor_t byte_cursor;
+    uint32_t     tmp_u32;
+    size_t       buf_size = 0;
+    unsigned     rank;
+    H5S_t       *space     = NULL;
+    herr_t       ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -1212,21 +1213,20 @@ H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr)
     assert(nbytes);
     assert(space_ptr);
 
-    /* Don't decode if buffer size isn't big enough */
-    if (*nbytes < (2 * sizeof(uint32_t)))
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Buffer size is too small");
+    if (H5_bcursor_init(buf, *nbytes, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
     /* Decode the selection size */
-    UINT32DECODE(p, buf_size);
+    if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    buf_size = tmp_u32;
     buf_size += sizeof(uint32_t);
 
     /* Decode the extent rank */
-    UINT32DECODE(p, rank);
+    if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    rank = tmp_u32;
     buf_size += sizeof(uint32_t);
-
-    /* Don't decode if buffer size isn't big enough */
-    if (*nbytes < buf_size)
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Buffer size is too small");
 
     /* Deserialize the selection (dataspaces need the extent rank information) */
     if (NULL == (space = H5S_create(H5S_SIMPLE)))
@@ -1234,10 +1234,7 @@ H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr)
     if (H5S_set_extent_simple(space, rank, NULL, NULL) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTSET, FAIL, "can't set extent rank for selection");
 
-    if (p - 1 > p_end)
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Ran off end of buffer while decoding");
-
-    if (H5S_SELECT_DESERIALIZE(&space, &p, (size_t)(p_end - p + 1)) < 0)
+    if (H5S_SELECT_DESERIALIZE(&space, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "can't deserialize selection");
 
     *nbytes    = buf_size;
@@ -1501,11 +1498,10 @@ herr_t
 H5R__decode_token_region_compat(H5F_t *f, const unsigned char *buf, size_t *nbytes, H5O_token_t *obj_token,
                                 size_t token_size, H5S_t **space_ptr)
 {
-    unsigned char *data  = NULL;
+    unsigned char *data = NULL;
+    H5_bcursor_t   byte_cursor;
     H5O_token_t    token = {0};
     size_t         data_size;
-    const uint8_t *p         = NULL;
-    const uint8_t *p_end     = NULL;
     H5S_t         *space     = NULL;
     herr_t         ret_value = SUCCEED;
 
@@ -1520,11 +1516,12 @@ H5R__decode_token_region_compat(H5F_t *f, const unsigned char *buf, size_t *nbyt
     if (H5R__decode_heap(f, buf, nbytes, &data, &data_size) < 0)
         HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "invalid location identifier");
 
+    if (H5_bcursor_init(data, data_size, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Get object address */
-    p     = (const uint8_t *)data;
-    p_end = p + data_size - 1;
-    H5MM_memcpy(&token, p, token_size);
-    p += token_size;
+    if (H5_bcursor_read(&byte_cursor, token_size, &token) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     if (space_ptr) {
         H5O_loc_t oloc; /* Object location */
@@ -1542,11 +1539,7 @@ H5R__decode_token_region_compat(H5F_t *f, const unsigned char *buf, size_t *nbyt
             HGOTO_ERROR(H5E_REFERENCE, H5E_NOTFOUND, FAIL, "not found");
 
         /* Unserialize the selection */
-
-        if (p - 1 >= p_end)
-            HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Ran off end of buffer while deserializing");
-
-        if (H5S_SELECT_DESERIALIZE(&space, &p, (size_t)(p_end - p + 1)) < 0)
+        if (H5S_SELECT_DESERIALIZE(&space, &byte_cursor) < 0)
             HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "can't deserialize selection");
 
         *space_ptr = space;

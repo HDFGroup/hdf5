@@ -12,15 +12,16 @@
 
 #include "H5Zmodule.h" /* This source code file is part of the H5Z module */
 
-#include "H5private.h"   /* Generic Functions            */
-#include "H5Eprivate.h"  /* Error handling              */
-#include "H5Iprivate.h"  /* IDs                      */
-#include "H5MMprivate.h" /* Memory management            */
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5bcursor.h"   /* Byte cursor                          */
+#include "H5Eprivate.h"  /* Error handling                       */
+#include "H5Iprivate.h"  /* IDs                                  */
+#include "H5MMprivate.h" /* Memory management                    */
 #include "H5Pprivate.h"  /* Property lists                       */
 #include "H5Oprivate.h"  /* Object headers                       */
-#include "H5Sprivate.h"  /* Dataspaces                     */
-#include "H5Tprivate.h"  /* Datatypes                     */
-#include "H5Zpkg.h"      /* Data filters                */
+#include "H5Sprivate.h"  /* Dataspaces                           */
+#include "H5Tprivate.h"  /* Datatypes                            */
+#include "H5Zpkg.h"      /* Data filters                         */
 
 /* Struct of parameters needed for compressing/decompressing one atomic datatype */
 typedef struct {
@@ -1227,6 +1228,9 @@ H5Z__filter_scaleoffset(unsigned flags, size_t cd_nelmts, const unsigned cd_valu
 
     /* input; decompress */
     if (flags & H5Z_FLAG_REVERSE) {
+        H5_bcursor_t byte_cursor;
+        uint8_t      byte;
+
         /* retrieve values of minbits and minval from input compressed buffer
          * retrieve them corresponding to how they are stored during compression
          */
@@ -1238,16 +1242,15 @@ H5Z__filter_scaleoffset(unsigned flags, size_t cd_nelmts, const unsigned cd_valu
          * provide a buffer larger than the data it holds, so restrict the read
          * to the valid nbytes.
          */
-        /* The minbits and minval-size fields are the first five bytes of the
-         * stream, so validate that length before deriving an end-of-buffer
-         * pointer from nbytes
-         */
-        if (nbytes < 5)
-            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "buffer too short");
+        if (H5_bcursor_init(*buf, nbytes, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_ARGS, H5E_CANTINIT, 0, "can't initialize byte cursor");
 
         minbits = 0;
         for (i = 0; i < 4; i++) {
-            minbits_mask = ((unsigned char *)*buf)[i];
+            if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "ran off end of buffer");
+
+            minbits_mask = byte;
             minbits_mask <<= i * 8;
             minbits |= minbits_mask;
         }
@@ -1258,13 +1261,17 @@ H5Z__filter_scaleoffset(unsigned flags, size_t cd_nelmts, const unsigned cd_valu
          * unsigned long long (datatype of minval) may change from compression
          * to decompression, only smaller size is used
          */
-        minval_size = sizeof(unsigned long long) <= ((unsigned char *)*buf)[4] ? sizeof(unsigned long long)
-                                                                               : ((unsigned char *)*buf)[4];
+        if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "ran off end of buffer");
+
+        minval_size = sizeof(unsigned long long) <= byte ? sizeof(unsigned long long) : byte;
         minval      = 0;
-        if (H5_IS_BUFFER_OVERFLOW((unsigned char *)*buf, 5 + minval_size, (unsigned char *)*buf + nbytes - 1))
-            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "buffer too short");
+
         for (i = 0; i < minval_size; i++) {
-            minval_mask = ((unsigned char *)*buf)[5 + i];
+            if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "ran off end of buffer");
+
+            minval_mask = byte;
             minval_mask <<= i * 8;
             minval |= minval_mask;
         }
@@ -1295,7 +1302,12 @@ H5Z__filter_scaleoffset(unsigned flags, size_t cd_nelmts, const unsigned cd_valu
 
         /* special case: minbits equal to full precision */
         if (minbits == p.size * 8) {
-            H5MM_memcpy(outbuf, (unsigned char *)(*buf) + buf_offset, size_out);
+            if (H5_bcursor_seek(&byte_cursor, buf_offset) < 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "ran off end of buffer");
+
+            if (H5_bcursor_read(&byte_cursor, size_out, outbuf) < 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, 0, "ran off end of buffer");
+
             /* free the original buffer */
             H5MM_xfree(*buf);
 

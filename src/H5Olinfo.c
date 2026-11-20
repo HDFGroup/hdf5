@@ -23,16 +23,17 @@
 #define H5L_FRIEND     /* Suppress error about including H5Lpkg */
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5bcursor.h"   /* Byte cursor                          */
+#include "H5Eprivate.h"  /* Error handling                       */
 #include "H5FLprivate.h" /* Free lists                           */
-#include "H5Gpkg.h"      /* Groups		  		*/
+#include "H5Gpkg.h"      /* Groups                               */
 #include "H5Lpkg.h"      /* Links                                */
-#include "H5Opkg.h"      /* Object headers			*/
+#include "H5Opkg.h"      /* Object headers                       */
 
 /* PRIVATE PROTOTYPES */
 static void  *H5O__linfo_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                size_t p_size, const uint8_t *p);
+                                H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__linfo_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                 const void *_mesg);
 static void  *H5O__linfo_copy(const void *_mesg, void *_dest);
@@ -100,25 +101,22 @@ H5FL_DEFINE_STATIC(H5O_linfo_t);
  */
 static void *
 H5O__linfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                  unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                  unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    const uint8_t *p_end = p + p_size - 1;         /* End of the p buffer */
-    H5O_linfo_t   *linfo = NULL;                   /* Link info */
-    unsigned char  index_flags;                    /* Flags for encoding link index info */
-    uint8_t        addr_size = H5F_SIZEOF_ADDR(f); /* Temp var */
-    void          *ret_value = NULL;               /* Return value */
+    H5O_linfo_t  *linfo = NULL;     /* Link info */
+    unsigned char index_flags;      /* Flags for encoding link index info */
+    uint8_t       byte;             /* Temp var */
+    void         *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
-
-    /* Check input buffer before decoding version and index flags */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+    assert(msg_byte_cursor);
 
     /* Version of message */
-    if (*p++ != H5O_LINFO_VERSION)
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5O_LINFO_VERSION)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad version number for message");
 
     /* Allocate space for message */
@@ -126,7 +124,9 @@ H5O__linfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUS
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Get the index flags for the group */
-    index_flags = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    index_flags = byte;
     if (index_flags & ~H5O_LINFO_ALL_FLAGS)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad flag value for message");
     linfo->track_corder = (index_flags & H5O_LINFO_TRACK_CORDER) ? true : false;
@@ -137,9 +137,8 @@ H5O__linfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUS
 
     /* Max. link creation order value for the group, if tracked */
     if (linfo->track_corder) {
-        if (H5_IS_BUFFER_OVERFLOW(p, 8, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        INT64DECODE(p, linfo->max_corder);
+        if (H5_bcursor_decode_i64(msg_byte_cursor, &linfo->max_corder) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
         if (linfo->max_corder < 0)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL,
                         "invalid max creation order value for message: %" PRId64, linfo->max_corder);
@@ -147,23 +146,18 @@ H5O__linfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUS
     else
         linfo->max_corder = 0;
 
-    /* Check input buffer before decoding the next two addresses */
-    if (H5_IS_BUFFER_OVERFLOW(p, addr_size + addr_size, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-
     /* Address of fractal heap to store "dense" links */
-    H5F_addr_decode(f, &p, &(linfo->fheap_addr));
+    if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(linfo->fheap_addr)) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Address of v2 B-tree to index names of links (names are always indexed) */
-    H5F_addr_decode(f, &p, &(linfo->name_bt2_addr));
+    if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(linfo->name_bt2_addr)) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Address of v2 B-tree to index creation order of links, if there is one */
     if (linfo->index_corder) {
-        H5_WARN_USELESS_COMPARISON_OFF
-        if (H5_IS_BUFFER_OVERFLOW(p, addr_size, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5_WARN_USELESS_COMPARISON_ON
-        H5F_addr_decode(f, &p, &(linfo->corder_bt2_addr));
+        if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(linfo->corder_bt2_addr)) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     }
     else
         linfo->corder_bt2_addr = HADDR_UNDEF;

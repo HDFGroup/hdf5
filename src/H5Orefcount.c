@@ -21,14 +21,15 @@
 
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5bcursor.h"   /* Byte cursor                          */
+#include "H5Eprivate.h"  /* Error handling                       */
 #include "H5FLprivate.h" /* Free lists                           */
-#include "H5Opkg.h"      /* Object headers			*/
+#include "H5Opkg.h"      /* Object headers                       */
 
 /* PRIVATE PROTOTYPES */
 static void  *H5O__refcount_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                   size_t p_size, const uint8_t *p);
+                                   H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__refcount_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                    const void *_mesg);
 static void  *H5O__refcount_copy(const void *_mesg, void *_dest);
@@ -80,22 +81,23 @@ H5FL_DEFINE_STATIC(H5O_refcount_t);
  */
 static void *
 H5O__refcount_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
-                     unsigned H5_ATTR_UNUSED mesg_flags, unsigned H5_ATTR_UNUSED *ioflags, size_t p_size,
-                     const uint8_t *p)
+                     unsigned H5_ATTR_UNUSED mesg_flags, unsigned H5_ATTR_UNUSED *ioflags,
+                     H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_refcount_t *refcount  = NULL;           /* Reference count */
-    const uint8_t  *p_end     = p + p_size - 1; /* End of the p buffer */
+    H5O_refcount_t *refcount = NULL; /* Reference count */
+    uint32_t        tmp_u32;
+    uint8_t         byte;
     void           *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     /* Version of message */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    if (*p++ != H5O_REFCOUNT_VERSION)
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5O_REFCOUNT_VERSION)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad version number for message");
 
     /* Allocate space for message */
@@ -103,9 +105,9 @@ H5O__refcount_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Get reference count for object */
-    if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT32DECODE(p, *refcount);
+    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    *refcount = tmp_u32;
 
     /* Set return value */
     ret_value = refcount;

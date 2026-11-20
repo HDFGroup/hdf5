@@ -71,9 +71,9 @@ static herr_t H5HF__sect_single_full_dblock(H5HF_hdr_t *hdr, H5HF_free_section_t
 
 /* 'single' section callbacks */
 static herr_t               H5HF__sect_single_add(H5FS_section_info_t **sect, unsigned *flags, void *udata);
-static H5FS_section_info_t *H5HF__sect_single_deserialize(const H5FS_section_class_t *cls, const uint8_t *buf,
-                                                          haddr_t sect_addr, hsize_t sect_size,
-                                                          unsigned *des_flags);
+static H5FS_section_info_t *H5HF__sect_single_deserialize(const H5FS_section_class_t *cls,
+                                                          H5_bcursor_t *buf_cursor, haddr_t sect_addr,
+                                                          hsize_t sect_size, unsigned *des_flags);
 static htri_t H5HF__sect_single_can_merge(const H5FS_section_info_t *sect1, const H5FS_section_info_t *sect2,
                                           void *udata);
 static herr_t H5HF__sect_single_merge(H5FS_section_info_t **sect1, H5FS_section_info_t *sect2, void *udata);
@@ -95,9 +95,9 @@ static herr_t H5HF__sect_row_init_cls(H5FS_section_class_t *cls, void *udata);
 static herr_t H5HF__sect_row_term_cls(H5FS_section_class_t *cls);
 static herr_t H5HF__sect_row_serialize(const H5FS_section_class_t *cls, const H5FS_section_info_t *sect,
                                        uint8_t *buf);
-static H5FS_section_info_t *H5HF__sect_row_deserialize(const H5FS_section_class_t *cls, const uint8_t *buf,
-                                                       haddr_t sect_addr, hsize_t sect_size,
-                                                       unsigned *des_flags);
+static H5FS_section_info_t *H5HF__sect_row_deserialize(const H5FS_section_class_t *cls,
+                                                       H5_bcursor_t *buf_cursor, haddr_t sect_addr,
+                                                       hsize_t sect_size, unsigned *des_flags);
 static htri_t H5HF__sect_row_can_merge(const H5FS_section_info_t *sect1, const H5FS_section_info_t *sect2,
                                        void *udata);
 static herr_t H5HF__sect_row_merge(H5FS_section_info_t **sect1, H5FS_section_info_t *sect2, void *udata);
@@ -134,7 +134,7 @@ static herr_t               H5HF__sect_indirect_merge_row(H5HF_hdr_t *hdr, H5HF_
 static herr_t               H5HF__sect_indirect_build_parent(H5HF_hdr_t *hdr, H5HF_free_section_t *sect);
 static herr_t               H5HF__sect_indirect_shrink(H5HF_hdr_t *hdr, H5HF_free_section_t *sect);
 static herr_t H5HF__sect_indirect_serialize(H5HF_hdr_t *hdr, const H5HF_free_section_t *sect, uint8_t *buf);
-static H5FS_section_info_t *H5HF__sect_indirect_deserialize(H5HF_hdr_t *hdr, const uint8_t *buf,
+static H5FS_section_info_t *H5HF__sect_indirect_deserialize(H5HF_hdr_t *hdr, H5_bcursor_t *buf_cursor,
                                                             haddr_t sect_addr, hsize_t sect_size,
                                                             unsigned *des_flags);
 static herr_t               H5HF__sect_indirect_free(H5HF_free_section_t *sect);
@@ -785,7 +785,7 @@ done:
  */
 static H5FS_section_info_t *
 H5HF__sect_single_deserialize(const H5FS_section_class_t H5_ATTR_UNUSED *cls,
-                              const uint8_t H5_ATTR_UNUSED *buf, haddr_t sect_addr, hsize_t sect_size,
+                              H5_bcursor_t H5_ATTR_UNUSED *buf_cursor, haddr_t sect_addr, hsize_t sect_size,
                               unsigned H5_ATTR_UNUSED *des_flags)
 {
     H5HF_free_section_t *new_sect;         /* New section */
@@ -1587,7 +1587,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static H5FS_section_info_t *
-H5HF__sect_row_deserialize(const H5FS_section_class_t *cls, const uint8_t *buf, haddr_t sect_addr,
+H5HF__sect_row_deserialize(const H5FS_section_class_t *cls, H5_bcursor_t *buf_cursor, haddr_t sect_addr,
                            hsize_t sect_size, unsigned *des_flags)
 {
     H5HF_hdr_t          *hdr;              /* Fractal heap header */
@@ -1597,13 +1597,14 @@ H5HF__sect_row_deserialize(const H5FS_section_class_t *cls, const uint8_t *buf, 
 
     /* Check arguments. */
     assert(cls);
-    assert(buf);
+    assert(buf_cursor);
     assert(H5_addr_defined(sect_addr));
     assert(sect_size);
 
     /* Forward to indirect routine to deserialize underlying section */
     hdr = ((H5HF_sect_private_t *)(cls->cls_private))->hdr;
-    if (NULL == (ret_value = H5HF__sect_indirect_deserialize(hdr, buf, sect_addr, sect_size, des_flags)))
+    if (NULL ==
+        (ret_value = H5HF__sect_indirect_deserialize(hdr, buf_cursor, sect_addr, sect_size, des_flags)))
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, NULL,
                     "can't deserialize row section's underlying indirect section");
 
@@ -3696,8 +3697,8 @@ done:
  *-------------------------------------------------------------------------
  */
 static H5FS_section_info_t *
-H5HF__sect_indirect_deserialize(H5HF_hdr_t *hdr, const uint8_t *buf, haddr_t sect_addr, hsize_t sect_size,
-                                unsigned *des_flags)
+H5HF__sect_indirect_deserialize(H5HF_hdr_t *hdr, H5_bcursor_t *buf_cursor, haddr_t sect_addr,
+                                hsize_t sect_size, unsigned *des_flags)
 {
     H5HF_free_section_t *new_sect;         /* New indirect section */
     hsize_t              iblock_off;       /* Indirect block's offset */
@@ -3708,27 +3709,37 @@ H5HF__sect_indirect_deserialize(H5HF_hdr_t *hdr, const uint8_t *buf, haddr_t sec
     unsigned             end_entry;        /* End entry in indirect block */
     unsigned             end_row;          /* End row in indirect block */
     unsigned             end_col;          /* End column in indirect block */
+    uint64_t             tmp_u64;          /* Temporary for storing values */
+    uint16_t             tmp_u16;          /* Temporary for storing values */
     H5FS_section_info_t *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments. */
     assert(hdr);
-    assert(buf);
+    assert(buf_cursor);
     assert(H5_addr_defined(sect_addr));
     assert(sect_size);
 
     /* Indirect range's indirect block's block offset */
-    UINT64DECODE_VAR(buf, iblock_off, hdr->heap_off_size);
+    if (H5_bcursor_decode_var_u64(buf_cursor, hdr->heap_off_size, &tmp_u64) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    iblock_off = tmp_u64;
 
     /* Indirect section's row */
-    UINT16DECODE(buf, start_row);
+    if (H5_bcursor_decode_u16(buf_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    start_row = tmp_u16;
 
     /* Indirect section's column */
-    UINT16DECODE(buf, start_col);
+    if (H5_bcursor_decode_u16(buf_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    start_col = tmp_u16;
 
     /* Indirect section's # of entries */
-    UINT16DECODE(buf, nentries);
+    if (H5_bcursor_decode_u16(buf_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    nentries = tmp_u16;
 
     /* Create free space section node */
     if (NULL == (new_sect = H5HF__sect_indirect_new(hdr, sect_addr, sect_size, NULL, iblock_off, start_row,

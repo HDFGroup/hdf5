@@ -172,7 +172,7 @@ static htri_t   H5S__hyper_is_valid(const H5S_t *space);
 static hsize_t  H5S__hyper_span_nblocks(H5S_hyper_span_info_t *spans);
 static hssize_t H5S__hyper_serial_size(H5S_t *space);
 static herr_t   H5S__hyper_serialize(H5S_t *space, uint8_t **p);
-static herr_t   H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip);
+static herr_t   H5S__hyper_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor);
 static herr_t   H5S__hyper_bounds(const H5S_t *space, hsize_t *start, hsize_t *end);
 static herr_t   H5S__hyper_offset(const H5S_t *space, hsize_t *offset);
 static int      H5S__hyper_unlim_dim(const H5S_t *space);
@@ -4246,35 +4246,30 @@ done:
  REVISION LOG
 --------------------------------------------------------------------------*/
 static herr_t
-H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip)
+H5S__hyper_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor)
 {
-    H5S_t *tmp_space = NULL;            /* Pointer to actual dataspace to use,
-                                           either *space or a newly allocated one */
-    hsize_t        dims[H5S_MAX_RANK];  /* Dimension sizes */
-    hsize_t        start[H5S_MAX_RANK]; /* hyperslab start information */
-    hsize_t        block[H5S_MAX_RANK]; /* hyperslab block information */
-    uint32_t       version;             /* Version number */
-    uint8_t        flags    = 0;        /* Flags */
-    uint8_t        enc_size = 0;        /* Encoded size of selection info */
-    unsigned       rank;                /* rank of points */
-    const uint8_t *pp;                  /* Local pointer for decoding */
-    unsigned       u;                   /* Local counting variable */
-    herr_t         ret_value = FAIL;    /* return value */
-    const uint8_t *p_end;
+    H5S_t *tmp_space = NULL;      /* Pointer to actual dataspace to use,
+                                     either *space or a newly allocated one */
+    hsize_t  dims[H5S_MAX_RANK];  /* Dimension sizes */
+    hsize_t  start[H5S_MAX_RANK]; /* hyperslab start information */
+    hsize_t  block[H5S_MAX_RANK]; /* hyperslab block information */
+    uint32_t version;             /* Version number */
+    uint64_t tmp_u64;             /* Temporary for storing values */
+    uint32_t tmp_u32;             /* Temporary for storing values */
+    uint16_t tmp_u16;             /* Temporary for storing values */
+    uint8_t  flags    = 0;        /* Flags */
+    uint8_t  enc_size = 0;        /* Encoded size of selection info */
+    unsigned rank;                /* rank of points */
+    unsigned u;                   /* Local counting variable */
+    herr_t   ret_value = FAIL;    /* return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check args */
-    assert(p);
-    pp = (*p);
-    assert(pp);
+    assert(byte_cursor);
 
-    if (skip)
-        p_end = *p;
-    else if (p_size == 0)
+    if (0 == H5_bcursor_get_num_bytes(byte_cursor))
         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "empty hyperslab selection buffer");
-    else
-        p_end = *p + p_size - 1; /* Pointer to last valid byte in buffer */
 
     /* As part of the efforts to push all selection-type specific coding
        to the callbacks, the coding for the allocation of a null dataspace
@@ -4289,32 +4284,26 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         tmp_space = *space;
 
     /* Decode version */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection version");
-    UINT32DECODE(pp, version);
-
+    if (H5_bcursor_decode_u32(byte_cursor, &version) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (version < H5S_HYPER_VERSION_1 || version > H5S_HYPER_VERSION_LATEST)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADVALUE, FAIL, "bad version number for hyperslab selection");
 
     if (version >= (uint32_t)H5S_HYPER_VERSION_2) {
         /* Decode flags */
-        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 1, p_end))
-            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection flags");
-        flags = *(pp)++;
+        if (H5_bcursor_read(byte_cursor, 1, &flags) < 0)
+            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         if (version >= (uint32_t)H5S_HYPER_VERSION_3) {
             /* decode size of offset info */
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 1, p_end))
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                            "buffer overflow while decoding selection encoding size");
-            enc_size = *(pp)++;
+            if (H5_bcursor_read(byte_cursor, 1, &enc_size) < 0)
+                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         }
         else {
             /* Skip over the remainder of the header */
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 4, p_end))
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                            "buffer overflow while decoding selection header");
-            pp += 4;
+            if (H5_bcursor_skip(byte_cursor, 4) < 0)
+                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
             enc_size = H5S_SELECT_INFO_ENC_SIZE_8;
         } /* end else */
 
@@ -4324,9 +4313,9 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
     }
     else {
         /* Skip over the remainder of the header */
-        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 8, p_end))
-            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection header");
-        pp += 8;
+        if (H5_bcursor_skip(byte_cursor, 8) < 0)
+            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
         enc_size = H5S_SELECT_INFO_ENC_SIZE_4;
     } /* end else */
 
@@ -4335,9 +4324,9 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTLOAD, FAIL, "unknown size of point/offset info for selection");
 
     /* Decode the rank of the point selection */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection rank");
-    UINT32DECODE(pp, rank);
+    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    rank = tmp_u32;
     if (0 == rank || rank > H5S_MAX_RANK)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADVALUE, FAIL, "invalid rank (%u) for serialized hyperslab selection",
                     rank);
@@ -4366,18 +4355,27 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         switch (enc_size) {
             case H5S_SELECT_INFO_ENC_SIZE_2:
                 for (u = 0; u < tmp_space->extent.rank; u++) {
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 4 * sizeof(uint16_t), p_end))
+                    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
                         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection ranks");
+                                    "ran off end of buffer while decoding");
+                    start[u] = tmp_u16;
 
-                    UINT16DECODE(pp, start[u]);
-                    UINT16DECODE(pp, stride[u]);
+                    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    stride[u] = tmp_u16;
 
-                    UINT16DECODE(pp, count[u]);
+                    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    count[u] = tmp_u16;
                     if ((uint16_t)count[u] == H5S_UINT16_MAX)
                         count[u] = H5S_UNLIMITED;
 
-                    UINT16DECODE(pp, block[u]);
+                    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    block[u] = tmp_u16;
                     if ((uint16_t)block[u] == H5S_UINT16_MAX)
                         block[u] = H5S_UNLIMITED;
                 } /* end for */
@@ -4385,18 +4383,27 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
 
             case H5S_SELECT_INFO_ENC_SIZE_4:
                 for (u = 0; u < tmp_space->extent.rank; u++) {
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 4 * sizeof(uint32_t), p_end))
+                    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
                         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection ranks");
+                                    "ran off end of buffer while decoding");
+                    start[u] = tmp_u32;
 
-                    UINT32DECODE(pp, start[u]);
-                    UINT32DECODE(pp, stride[u]);
+                    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    stride[u] = tmp_u32;
 
-                    UINT32DECODE(pp, count[u]);
+                    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    count[u] = tmp_u32;
                     if ((uint32_t)count[u] == H5S_UINT32_MAX)
                         count[u] = H5S_UNLIMITED;
 
-                    UINT32DECODE(pp, block[u]);
+                    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    block[u] = tmp_u32;
                     if ((uint32_t)block[u] == H5S_UINT32_MAX)
                         block[u] = H5S_UNLIMITED;
                 } /* end for */
@@ -4404,18 +4411,27 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
 
             case H5S_SELECT_INFO_ENC_SIZE_8:
                 for (u = 0; u < tmp_space->extent.rank; u++) {
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 4 * sizeof(uint64_t), p_end))
+                    if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
                         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection ranks");
+                                    "ran off end of buffer while decoding");
+                    start[u] = tmp_u64;
 
-                    UINT64DECODE(pp, start[u]);
-                    UINT64DECODE(pp, stride[u]);
+                    if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    stride[u] = tmp_u64;
 
-                    UINT64DECODE(pp, count[u]);
+                    if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    count[u] = tmp_u64;
                     if ((uint64_t)count[u] == H5S_UINT64_MAX)
                         count[u] = H5S_UNLIMITED;
 
-                    UINT64DECODE(pp, block[u]);
+                    if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    block[u] = tmp_u64;
                     if ((uint64_t)block[u] == H5S_UINT64_MAX)
                         block[u] = H5S_UNLIMITED;
                 } /* end for */
@@ -4443,24 +4459,21 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         /* Decode the number of blocks */
         switch (enc_size) {
             case H5S_SELECT_INFO_ENC_SIZE_2:
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint16_t), p_end))
-                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                "buffer overflow while decoding number of selection blocks");
-                UINT16DECODE(pp, num_elem);
+                if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                num_elem = tmp_u16;
                 break;
 
             case H5S_SELECT_INFO_ENC_SIZE_4:
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                "buffer overflow while decoding number of selection blocks");
-                UINT32DECODE(pp, num_elem);
+                if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                num_elem = tmp_u32;
                 break;
 
             case H5S_SELECT_INFO_ENC_SIZE_8:
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint64_t), p_end))
-                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                "buffer overflow while decoding number of selection blocks");
-                UINT64DECODE(pp, num_elem);
+                if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                    HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                num_elem = tmp_u64;
                 break;
 
             default:
@@ -4476,36 +4489,48 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
             /* Decode the starting and ending points */
             switch (enc_size) {
                 case H5S_SELECT_INFO_ENC_SIZE_2:
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, rank * 2 * sizeof(uint16_t), p_end))
-                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection coordinates");
-
-                    for (tstart = start, v = 0; v < rank; v++, tstart++)
-                        UINT16DECODE(pp, *tstart);
-                    for (tend = end, v = 0; v < rank; v++, tend++)
-                        UINT16DECODE(pp, *tend);
+                    for (tstart = start, v = 0; v < rank; v++, tstart++) {
+                        if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tstart = tmp_u16;
+                    }
+                    for (tend = end, v = 0; v < rank; v++, tend++) {
+                        if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tend = tmp_u16;
+                    }
                     break;
 
                 case H5S_SELECT_INFO_ENC_SIZE_4:
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, rank * 2 * sizeof(uint32_t), p_end))
-                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection coordinates");
-
-                    for (tstart = start, v = 0; v < rank; v++, tstart++)
-                        UINT32DECODE(pp, *tstart);
-                    for (tend = end, v = 0; v < rank; v++, tend++)
-                        UINT32DECODE(pp, *tend);
+                    for (tstart = start, v = 0; v < rank; v++, tstart++) {
+                        if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tstart = tmp_u32;
+                    }
+                    for (tend = end, v = 0; v < rank; v++, tend++) {
+                        if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tend = tmp_u32;
+                    }
                     break;
 
                 case H5S_SELECT_INFO_ENC_SIZE_8:
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, rank * 2 * sizeof(uint64_t), p_end))
-                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                                    "buffer overflow while decoding selection coordinates");
-
-                    for (tstart = start, v = 0; v < rank; v++, tstart++)
-                        UINT64DECODE(pp, *tstart);
-                    for (tend = end, v = 0; v < rank; v++, tend++)
-                        UINT64DECODE(pp, *tend);
+                    for (tstart = start, v = 0; v < rank; v++, tstart++) {
+                        if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tstart = tmp_u64;
+                    }
+                    for (tend = end, v = 0; v < rank; v++, tend++) {
+                        if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                        "ran off end of buffer while decoding");
+                        *tend = tmp_u64;
+                    }
                     break;
 
                 default:
@@ -4524,9 +4549,6 @@ H5S__hyper_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
                 HGOTO_ERROR(H5E_DATASPACE, H5E_CANTSET, FAIL, "can't change selection");
         } /* end for */
     }     /* end else */
-
-    /* Update decoding pointer */
-    *p = pp;
 
     /* Return space to the caller if allocated */
     if (!*space)

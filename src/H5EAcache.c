@@ -32,10 +32,11 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5EApkg.h"     /* Extensible Arrays			*/
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5private.h"   /* Generic Functions                  */
+#include "H5bcursor.h"   /* Byte cursor                        */
+#include "H5Eprivate.h"  /* Error handling                     */
+#include "H5EApkg.h"     /* Extensible Arrays                  */
+#include "H5MMprivate.h" /* Memory management                  */
 
 /****************/
 /* Local Macros */
@@ -281,14 +282,16 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     H5EA_cls_id_t        id;           /* ID of extensible array class, as found in file */
     H5EA_hdr_t          *hdr   = NULL; /* Extensible array info */
     H5EA_hdr_cache_ud_t *udata = (H5EA_hdr_cache_ud_t *)_udata;
-    const uint8_t       *image = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    uint32_t             stored_chksum;                   /* Stored metadata checksum value */
-    void                *ret_value = NULL;
+    H5_bcursor_t         byte_cursor;
+    uint32_t             stored_chksum; /* Stored metadata checksum value */
+    uint8_t              byte;
+    int                  memcmp_ret = 0;
+    void                *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(udata);
     assert(udata->f);
     assert(H5_addr_defined(udata->addr));
@@ -301,43 +304,92 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     /* Set the extensible array header's address */
     hdr->addr = udata->addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5EA_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5EA_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array header signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5EA_HDR_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5EA_HDR_VERSION)
         HGOTO_ERROR(H5E_EARRAY, H5E_VERSION, NULL, "wrong extensible array header version");
 
     /* Extensible array class */
-    id = (H5EA_cls_id_t)*image++;
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    id = (H5EA_cls_id_t)byte;
     if (id >= H5EA_NUM_CLS_ID)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
     hdr->cparam.cls = H5EA_client_class_g[id];
 
     /* General array creation/configuration information */
-    hdr->cparam.raw_elmt_size = *image++; /* Element size in file (in bytes) */
-    hdr->cparam.max_nelmts_bits =
-        *image++; /* Log2(Max. # of elements in array) - i.e. # of bits needed to store max. # of elements */
-    hdr->cparam.idx_blk_elmts         = *image++; /* # of elements to store in index block */
-    hdr->cparam.data_blk_min_elmts    = *image++; /* Min. # of elements per data block */
-    hdr->cparam.sup_blk_min_data_ptrs = *image++; /* Min. # of data block pointers for a super block */
-    hdr->cparam.max_dblk_page_nelmts_bits =
-        *image++; /* Log2(Max. # of elements in data block page) - i.e. # of bits needed to store max. # of
-                     elements in data block page */
+
+    /* Element size in file (in bytes) */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.raw_elmt_size) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Log2(Max. # of elements in array) - i.e. # of bits needed to store max. # of elements */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.max_nelmts_bits) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* # of elements to store in index block */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.idx_blk_elmts) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Min. # of elements per data block */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.data_blk_min_elmts) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Min. # of data block pointers for a super block */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.sup_blk_min_data_ptrs) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Log2(Max. # of elements in data block page) - i.e. # of bits needed to store max. # of
+       elements in data block page */
+    if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.max_dblk_page_nelmts_bits) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Array statistics */
-    hdr->stats.computed.hdr_size = len;                                   /* Size of header in file */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.nsuper_blks);    /* Number of super blocks created */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.super_blk_size); /* Size of super blocks created */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.ndata_blks);     /* Number of data blocks created */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.data_blk_size);  /* Size of data blocks created */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.max_idx_set);    /* Max. index set (+1) */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->stats.stored.nelmts);         /* Number of elements 'realized' */
+
+    /* Size of header in file */
+    hdr->stats.computed.hdr_size = len;
+
+    /* Number of super blocks created */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.nsuper_blks) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Size of super blocks created */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.super_blk_size) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Number of data blocks created */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.ndata_blks) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Size of data blocks created */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.data_blk_size) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Max. index set (+1) */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.max_idx_set) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Number of elements 'realized' */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.nelmts) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Internal information */
-    H5F_addr_decode(udata->f, &image, &hdr->idx_blk_addr); /* Address of index block */
+
+    /* Address of index block */
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &hdr->idx_blk_addr) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Index block statistics */
     if (H5_addr_defined(hdr->idx_blk_addr)) {
@@ -362,15 +414,18 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5EA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5EA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array header size");
 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == len);
+    if (H5_bcursor_get_position(&byte_cursor) != len)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array header size");
 
     /* Finish initializing extensible array header */
     if (H5EA__hdr_init(hdr, udata->ctx_udata) < 0)
@@ -670,18 +725,20 @@ done:
 static void *
 H5EA__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
-    H5EA_iblock_t *iblock = NULL;                    /* Index block info */
-    H5EA_hdr_t    *hdr    = (H5EA_hdr_t *)_udata;    /* User data for callback */
-    const uint8_t *image  = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    uint32_t       stored_chksum;                    /* Stored metadata checksum value */
-    haddr_t        arr_addr;                         /* Address of array header in the file */
-    size_t         u;                                /* Local index variable */
-    void          *ret_value = NULL;
+    H5EA_iblock_t *iblock = NULL;                 /* Index block info */
+    H5EA_hdr_t    *hdr    = (H5EA_hdr_t *)_udata; /* User data for callback */
+    H5_bcursor_t   byte_cursor;                   /* Byte cursor for decoding */
+    uint32_t       stored_chksum;                 /* Stored metadata checksum value */
+    haddr_t        arr_addr;                      /* Address of array header in the file */
+    uint8_t        byte;                          /* Temporary for storing values */
+    size_t         u;                             /* Local index variable */
+    int            memcmp_ret = 0;
+    void          *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(hdr);
 
     /* Allocate the extensible array index block */
@@ -692,21 +749,32 @@ H5EA__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
     /* Set the extensible array index block's address */
     iblock->addr = hdr->idx_blk_addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5EA_IBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5EA_IBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array index block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5EA_IBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5EA_IBLOCK_VERSION)
         HGOTO_ERROR(H5E_EARRAY, H5E_VERSION, NULL, "wrong extensible array index block version");
 
     /* Extensible array type */
-    if (*image++ != (uint8_t)hdr->cparam.cls->id)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if ((H5EA_cls_id_t)byte != hdr->cparam.cls->id)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
 
     /* Address of header for array that owns this block (just for file integrity checks) */
-    H5F_addr_decode(hdr->f, &image, &arr_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, hdr->f, &arr_addr) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(arr_addr, hdr->addr))
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array header address");
 
@@ -715,29 +783,33 @@ H5EA__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
     /* Decode elements in index block */
     if (hdr->cparam.idx_blk_elmts > 0) {
         /* Convert from raw elements on disk into native elements in memory */
-        if ((hdr->cparam.cls->decode)(image, iblock->elmts, (size_t)hdr->cparam.idx_blk_elmts, hdr->cb_ctx) <
-            0)
+        if ((hdr->cparam.cls->decode)(&byte_cursor, iblock->elmts, (size_t)hdr->cparam.idx_blk_elmts,
+                                      hdr->cb_ctx) < 0)
             HGOTO_ERROR(H5E_EARRAY, H5E_CANTDECODE, NULL, "can't decode extensible array index elements");
-        image += (hdr->cparam.idx_blk_elmts * hdr->cparam.raw_elmt_size);
     } /* end if */
 
     /* Decode data block addresses in index block */
     if (iblock->ndblk_addrs > 0) {
         /* Decode addresses of data blocks in index block */
-        for (u = 0; u < iblock->ndblk_addrs; u++)
-            H5F_addr_decode(hdr->f, &image, &iblock->dblk_addrs[u]);
+        for (u = 0; u < iblock->ndblk_addrs; u++) {
+            if (H5_bcursor_decode_file_addr(&byte_cursor, hdr->f, &iblock->dblk_addrs[u]) < 0)
+                HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        }
     } /* end if */
 
     /* Decode super block addresses in index block */
     if (iblock->nsblk_addrs > 0) {
         /* Decode addresses of super blocks in index block */
-        for (u = 0; u < iblock->nsblk_addrs; u++)
-            H5F_addr_decode(hdr->f, &image, &iblock->sblk_addrs[u]);
+        for (u = 0; u < iblock->nsblk_addrs; u++) {
+            if (H5_bcursor_decode_file_addr(&byte_cursor, hdr->f, &iblock->sblk_addrs[u]) < 0)
+                HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        }
     } /* end if */
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5EA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5EA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array index block size");
 
     /* Save the index block's size */
     iblock->size = len;
@@ -745,10 +817,12 @@ H5EA__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == iblock->size);
+    if (H5_bcursor_get_position(&byte_cursor) != iblock->size)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array index block size");
 
     /* Set return value */
     ret_value = iblock;
@@ -1074,11 +1148,14 @@ H5EA__cache_sblock_deserialize(const void *_image, size_t len, void *_udata, boo
 {
     H5EA_sblock_t          *sblock = NULL;                             /* Super block info */
     H5EA_sblock_cache_ud_t *udata  = (H5EA_sblock_cache_ud_t *)_udata; /* User data */
-    const uint8_t          *image  = (const uint8_t *)_image;          /* Pointer into raw data buffer */
-    uint32_t                stored_chksum;                             /* Stored metadata checksum value */
+    H5_bcursor_t            byte_cursor;
+    uint64_t                tmp_u64;
+    uint32_t                stored_chksum; /* Stored metadata checksum value */
+    uint8_t                 byte;
     haddr_t                 arr_addr; /* Address of array header in the file */
     size_t                  u;        /* Local index variable */
-    void                   *ret_value = NULL;
+    int                     memcmp_ret = 0;
+    void                   *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -1097,26 +1174,39 @@ H5EA__cache_sblock_deserialize(const void *_image, size_t len, void *_udata, boo
     /* Set the extensible array super block's address */
     sblock->addr = udata->sblk_addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5EA_SBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5EA_SBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array super block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5EA_SBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5EA_SBLOCK_VERSION)
         HGOTO_ERROR(H5E_EARRAY, H5E_VERSION, NULL, "wrong extensible array super block version");
 
     /* Extensible array type */
-    if (*image++ != (uint8_t)udata->hdr->cparam.cls->id)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if ((H5EA_cls_id_t)byte != udata->hdr->cparam.cls->id)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
 
     /* Address of header for array that owns this block (just for file integrity checks) */
-    H5F_addr_decode(udata->hdr->f, &image, &arr_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->hdr->f, &arr_addr) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(arr_addr, udata->hdr->addr))
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array header address");
 
     /* Offset of block within the array's address space */
-    UINT64DECODE_VAR(image, sblock->block_off, udata->hdr->arr_off_size);
+    if (H5_bcursor_decode_var_u64(&byte_cursor, udata->hdr->arr_off_size, &tmp_u64) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    sblock->block_off = tmp_u64;
 
     /* Internal information */
 
@@ -1126,17 +1216,20 @@ H5EA__cache_sblock_deserialize(const void *_image, size_t len, void *_udata, boo
             sblock->ndblks * sblock->dblk_page_init_size; /* Compute total size of 'page init' buffer */
 
         /* Retrieve the 'page init' bitmasks */
-        H5MM_memcpy(sblock->page_init, image, tot_page_init_size);
-        image += tot_page_init_size;
+        if (H5_bcursor_read(&byte_cursor, tot_page_init_size, sblock->page_init) < 0)
+            HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     } /* end if */
 
     /* Decode data block addresses */
-    for (u = 0; u < sblock->ndblks; u++)
-        H5F_addr_decode(udata->hdr->f, &image, &sblock->dblk_addrs[u]);
+    for (u = 0; u < sblock->ndblks; u++) {
+        if (H5_bcursor_decode_file_addr(&byte_cursor, udata->hdr->f, &sblock->dblk_addrs[u]) < 0)
+            HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    }
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5EA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5EA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array super block size");
 
     /* Save the super block's size */
     sblock->size = len;
@@ -1144,10 +1237,12 @@ H5EA__cache_sblock_deserialize(const void *_image, size_t len, void *_udata, boo
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == sblock->size);
+    if (H5_bcursor_get_position(&byte_cursor) != sblock->size)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array super block size");
 
     /* Set return value */
     ret_value = sblock;
@@ -1483,10 +1578,13 @@ H5EA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
 {
     H5EA_dblock_t          *dblock = NULL;                             /* Data block info */
     H5EA_dblock_cache_ud_t *udata  = (H5EA_dblock_cache_ud_t *)_udata; /* User data */
-    const uint8_t          *image  = (const uint8_t *)_image;          /* Pointer into raw data buffer */
-    uint32_t                stored_chksum;                             /* Stored metadata checksum value */
-    haddr_t                 arr_addr; /* Address of array header in the file */
-    void                   *ret_value = NULL;
+    H5_bcursor_t            byte_cursor;
+    uint64_t                tmp_u64;
+    uint32_t                stored_chksum; /* Stored metadata checksum value */
+    haddr_t                 arr_addr;      /* Address of array header in the file */
+    uint8_t                 byte;
+    int                     memcmp_ret = 0;
+    void                   *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -1508,26 +1606,39 @@ H5EA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* Set the extensible array data block's information */
     dblock->addr = udata->dblk_addr;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5EA_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5EA_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array data block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5EA_DBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5EA_DBLOCK_VERSION)
         HGOTO_ERROR(H5E_EARRAY, H5E_VERSION, NULL, "wrong extensible array data block version");
 
     /* Extensible array type */
-    if (*image++ != (uint8_t)udata->hdr->cparam.cls->id)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if ((H5EA_cls_id_t)byte != udata->hdr->cparam.cls->id)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
 
     /* Address of header for array that owns this block (just for file integrity checks) */
-    H5F_addr_decode(udata->hdr->f, &image, &arr_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->hdr->f, &arr_addr) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(arr_addr, udata->hdr->addr))
         HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "wrong extensible array header address");
 
     /* Offset of block within the array's address space */
-    UINT64DECODE_VAR(image, dblock->block_off, udata->hdr->arr_off_size);
+    if (H5_bcursor_decode_var_u64(&byte_cursor, udata->hdr->arr_off_size, &tmp_u64) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    dblock->block_off = tmp_u64;
 
     /* Internal information */
 
@@ -1535,14 +1646,15 @@ H5EA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     if (!dblock->npages) {
         /* Decode elements in data block */
         /* Convert from raw elements on disk into native elements in memory */
-        if ((udata->hdr->cparam.cls->decode)(image, dblock->elmts, udata->nelmts, udata->hdr->cb_ctx) < 0)
+        if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblock->elmts, udata->nelmts, udata->hdr->cb_ctx) <
+            0)
             HGOTO_ERROR(H5E_EARRAY, H5E_CANTDECODE, NULL, "can't decode extensible array data elements");
-        image += (udata->nelmts * udata->hdr->cparam.raw_elmt_size);
     } /* end if */
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5EA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5EA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array data block size");
 
     /* Set the data block's size */
     /* (Note: This is not the same as the image length, for paged data blocks) */
@@ -1551,16 +1663,17 @@ H5EA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == len);
+    if (H5_bcursor_get_position(&byte_cursor) != len)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array header size");
 
     /* Set return value */
     ret_value = dblock;
 
 done:
-
     /* Release resources */
     if (!ret_value)
         if (dblock && H5EA__dblock_dest(dblock) < 0)
@@ -1905,10 +2018,10 @@ H5EA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
 {
     H5EA_dblk_page_t          *dblk_page = NULL; /* Data block page info */
     H5EA_dblk_page_cache_ud_t *udata =
-        (H5EA_dblk_page_cache_ud_t *)_udata;        /* User data for loading data block page */
-    const uint8_t *image = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    uint32_t       stored_chksum;                   /* Stored metadata checksum value */
-    void          *ret_value = NULL;
+        (H5EA_dblk_page_cache_ud_t *)_udata; /* User data for loading data block page */
+    H5_bcursor_t byte_cursor;
+    uint32_t     stored_chksum; /* Stored metadata checksum value */
+    void        *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -1928,16 +2041,19 @@ H5EA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
 
     /* Internal information */
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Decode elements in data block page */
     /* Convert from raw elements on disk into native elements in memory */
-    if ((udata->hdr->cparam.cls->decode)(image, dblk_page->elmts, udata->hdr->dblk_page_nelmts,
+    if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblk_page->elmts, udata->hdr->dblk_page_nelmts,
                                          udata->hdr->cb_ctx) < 0)
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTDECODE, NULL, "can't decode extensible array data elements");
-    image += (udata->hdr->dblk_page_nelmts * udata->hdr->cparam.raw_elmt_size);
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (len - H5EA_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (len - H5EA_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array data block page size");
 
     /* Set the data block page's size */
     dblk_page->size = len;
@@ -1945,10 +2061,12 @@ H5EA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     /* checksum verification already done in verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == dblk_page->size);
+    if (H5_bcursor_get_position(&byte_cursor) != dblk_page->size)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "bad decoded extensible array data block page size");
 
     /* Set return value */
     ret_value = dblk_page;

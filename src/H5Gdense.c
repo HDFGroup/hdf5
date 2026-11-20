@@ -533,15 +533,18 @@ done:
 static herr_t
 H5G__dense_lookup_by_idx_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
-    H5G_fh_ud_lbi_t *udata     = (H5G_fh_ud_lbi_t *)_udata; /* User data for fractal heap 'op' callback */
-    H5O_link_t      *tmp_lnk   = NULL;                      /* Temporary pointer to link */
-    herr_t           ret_value = SUCCEED;                   /* Return value */
+    H5G_fh_ud_lbi_t *udata = (H5G_fh_ud_lbi_t *)_udata; /* User data for fractal heap 'op' callback */
+    H5_bcursor_t     byte_cursor;
+    H5O_link_t      *tmp_lnk   = NULL;    /* Temporary pointer to link */
+    herr_t           ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Decode link information & keep a copy */
-    if (NULL == (tmp_lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                        (const unsigned char *)obj)))
+    if (NULL == (tmp_lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode link");
 
     /* Copy link information */
@@ -802,10 +805,14 @@ done:
 static herr_t
 H5G__dense_iterate_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
-    H5G_fh_ud_it_t *udata     = (H5G_fh_ud_it_t *)_udata; /* User data for fractal heap 'op' callback */
-    herr_t          ret_value = SUCCEED;                  /* Return value */
+    H5G_fh_ud_it_t *udata = (H5G_fh_ud_it_t *)_udata; /* User data for fractal heap 'op' callback */
+    H5_bcursor_t    byte_cursor;
+    herr_t          ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
+
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
     /* Decode link information & keep a copy */
     /* (we make a copy instead of calling the user/library callback directly in
@@ -814,8 +821,7 @@ H5G__dense_iterate_fh_cb(const void *obj, size_t obj_len, void *_udata)
      *  HDF5 routine, it could attempt to re-protect that direct block for the
      *  heap, causing the HDF5 routine called to fail - QAK)
      */
-    if (NULL == (udata->lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                           (const unsigned char *)obj)))
+    if (NULL == (udata->lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode link");
 
 done:
@@ -997,14 +1003,17 @@ static herr_t
 H5G__dense_get_name_by_idx_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
     H5G_fh_ud_gnbi_t *udata = (H5G_fh_ud_gnbi_t *)_udata; /* User data for fractal heap 'op' callback */
-    H5O_link_t       *lnk;                                /* Pointer to link created from heap object */
-    herr_t            ret_value = SUCCEED;                /* Return value */
+    H5_bcursor_t      byte_cursor;
+    H5O_link_t       *lnk;                 /* Pointer to link created from heap object */
+    herr_t            ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Decode link information */
-    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                    (const unsigned char *)obj)))
+    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode link");
 
     /* Get the length of the name */
@@ -1184,16 +1193,19 @@ done:
 static herr_t
 H5G__dense_remove_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
-    H5G_fh_ud_rm_t *udata     = (H5G_fh_ud_rm_t *)_udata; /* User data for fractal heap 'op' callback */
-    H5O_link_t     *lnk       = NULL;                     /* Pointer to link created from heap object */
-    H5B2_t         *bt2       = NULL;                     /* v2 B-tree handle for index */
-    herr_t          ret_value = SUCCEED;                  /* Return value */
+    H5G_fh_ud_rm_t *udata = (H5G_fh_ud_rm_t *)_udata; /* User data for fractal heap 'op' callback */
+    H5_bcursor_t    byte_cursor;
+    H5O_link_t     *lnk       = NULL;    /* Pointer to link created from heap object */
+    H5B2_t         *bt2       = NULL;    /* v2 B-tree handle for index */
+    herr_t          ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Decode link information */
-    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                    (const unsigned char *)obj)))
+    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode link");
 
     /* Check for removing the link from the creation order index */
@@ -1344,14 +1356,17 @@ done:
 static herr_t
 H5G__dense_remove_by_idx_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
-    H5G_fh_ud_rmbi_t *udata     = (H5G_fh_ud_rmbi_t *)_udata; /* User data for fractal heap 'op' callback */
-    herr_t            ret_value = SUCCEED;                    /* Return value */
+    H5G_fh_ud_rmbi_t *udata = (H5G_fh_ud_rmbi_t *)_udata; /* User data for fractal heap 'op' callback */
+    H5_bcursor_t      byte_cursor;
+    herr_t            ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Decode link information */
-    if (NULL == (udata->lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                           (const unsigned char *)obj)))
+    if (NULL == (udata->lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, H5_ITER_ERROR, "can't decode link");
 
     /* Can't operate on link here because the fractal heap block is locked */

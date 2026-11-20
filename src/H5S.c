@@ -1565,39 +1565,56 @@ done:
 H5S_t *
 H5S_decode(const unsigned char **p)
 {
-    H5F_t               *f = NULL;         /* Fake file structure*/
-    H5S_t               *ds;               /* Decoded dataspace */
-    H5S_extent_t        *extent;           /* Extent of decoded dataspace */
-    const unsigned char *pp = (*p);        /* Local pointer for decoding */
-    size_t               extent_size;      /* size of the extent message*/
-    uint8_t              sizeof_size;      /* 'Size of sizes' for file */
-    H5S_t               *ret_value = NULL; /* Return value */
+    H5_bcursor_t  byte_cursor;      /* Byte cursor for decoding */
+    H5F_t        *f = NULL;         /* Fake file structure*/
+    H5S_t        *ds;               /* Decoded dataspace */
+    H5S_extent_t *extent;           /* Extent of decoded dataspace */
+    size_t        extent_size;      /* size of the extent message*/
+    uint8_t       sizeof_size;      /* 'Size of sizes' for file */
+    uint32_t      tmp_u32;          /* Temporary for storing values */
+    uint8_t       byte;             /* Temporary for storing values */
+    H5S_t        *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI_NOINIT
 
+    /* Buffer size is currently unknown. When buffer size can be known (i.e. H5Sdecode2()
+     * is added, refer to H5T_decode() to update this logic.
+     */
+    if (H5_bcursor_init_size_unknown(*p, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Decode the type of the information */
-    if (*pp++ != H5O_SDSPACE_ID)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5O_SDSPACE_ID)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADMESG, NULL, "not an encoded dataspace");
 
     /* Decode the version of the dataspace information */
-    if (*pp++ != H5S_ENCODE_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5S_ENCODE_VERSION)
         HGOTO_ERROR(H5E_DATASPACE, H5E_VERSION, NULL, "unknown version of encoded dataspace");
 
     /* Decode the "size of size" information */
-    sizeof_size = *pp++;
+    if (H5_bcursor_read(&byte_cursor, 1, &sizeof_size) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Allocate "fake" file structure */
     if (NULL == (f = H5F_fake_alloc(sizeof_size)))
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTALLOC, NULL, "can't allocate fake file struct");
 
     /* Decode size of extent information */
-    UINT32DECODE(pp, extent_size);
+    if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    extent_size = tmp_u32;
+
+    if (!H5_bcursor_has_num_bytes(&byte_cursor, extent_size))
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode the extent part of dataspace */
-    /* (pass mostly bogus file pointer and bogus DXPL) */
-    if (NULL == (extent = (H5S_extent_t *)H5O_msg_decode(f, NULL, H5O_SDSPACE_ID, extent_size, pp)))
+    /* (pass mostly bogus file pointer) */
+    if (NULL == (extent = (H5S_extent_t *)H5O_msg_decode(f, NULL, H5O_SDSPACE_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTDECODE, NULL, "can't decode object");
-    pp += extent_size;
 
     /* Copy the extent into dataspace structure */
     if (NULL == (ds = H5FL_CALLOC(H5S_t)))
@@ -1613,11 +1630,11 @@ H5S_decode(const unsigned char **p)
     if (H5S_select_all(ds, false) < 0)
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTSET, NULL, "unable to set all selection");
 
-    /* Decode the select part of dataspace.
-     *  Because size of buffer is unknown, assume arbitrarily large buffer to allow decoding. */
-    *p = pp;
-    if (H5S_SELECT_DESERIALIZE(&ds, p, SIZE_MAX) < 0)
+    /* Decode the select part of dataspace */
+    if (H5S_SELECT_DESERIALIZE(&ds, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTDECODE, NULL, "can't decode space selection");
+
+    *p = H5_bcursor_get_buf_ptr(&byte_cursor);
 
     /* Set return value */
     ret_value = ds;

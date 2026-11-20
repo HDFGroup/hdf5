@@ -29,6 +29,7 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                        */
+#include "H5bcursor.h"   /* Byte cursor                              */
 #include "H5ACprivate.h" /* Metadata Cache                           */
 #include "H5Cprivate.h"  /* Cache                                    */
 #include "H5Eprivate.h"  /* Error Handling                           */
@@ -81,8 +82,7 @@ static herr_t H5HL__cache_datablock_notify(H5C_notify_action_t action, void *_th
 static herr_t H5HL__cache_datablock_free_icr(void *thing);
 
 /* Header deserialization */
-static herr_t H5HL__hdr_deserialize(H5HL_t *heap, const uint8_t *image, size_t len,
-                                    H5HL_cache_prfx_ud_t *udata);
+static herr_t H5HL__hdr_deserialize(H5HL_t *heap, H5_bcursor_t *hdr_byte_cursor, H5HL_cache_prfx_ud_t *udata);
 
 /* Free list de/serialization */
 static herr_t H5HL__fl_deserialize(H5HL_t *heap);
@@ -144,55 +144,55 @@ const H5AC_class_t H5AC_LHEAP_DBLK[1] = {{
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5HL__hdr_deserialize(H5HL_t *heap, const uint8_t *image, size_t len, H5HL_cache_prfx_ud_t *udata)
+H5HL__hdr_deserialize(H5HL_t *heap, H5_bcursor_t *hdr_byte_cursor, H5HL_cache_prfx_ud_t *udata)
 {
-    const uint8_t *p_end     = image + len - 1; /* End of image buffer */
-    herr_t         ret_value = SUCCEED;
+    uint8_t byte;
+    size_t  tmp_size;
+    int     memcmp_ret = 0;
+    herr_t  ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     assert(heap);
-    assert(image);
+    assert(hdr_byte_cursor);
     assert(udata);
 
     /* Magic number */
-    if (H5_IS_BUFFER_OVERFLOW(image, H5_SIZEOF_MAGIC, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    if (memcmp(image, H5HL_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(hdr_byte_cursor, H5HL_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "bad local heap signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(hdr_byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    if (H5HL_VERSION != *image++)
+    if (H5_bcursor_read(hdr_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    if (H5HL_VERSION != byte)
         HGOTO_ERROR(H5E_HEAP, H5E_VERSION, FAIL, "wrong version number in local heap");
 
     /* Reserved */
-    if (H5_IS_BUFFER_OVERFLOW(image, 3, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    image += 3;
+    if (H5_bcursor_skip(hdr_byte_cursor, 3) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Store the prefix's address & length */
     heap->prfx_addr = udata->prfx_addr;
     heap->prfx_size = udata->sizeof_prfx;
 
     /* Heap data size */
-    if (H5_IS_BUFFER_OVERFLOW(image, udata->sizeof_size, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    H5_DECODE_LENGTH_LEN(image, heap->dblk_size, udata->sizeof_size);
+    if (H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &heap->dblk_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Free list head */
-    if (H5_IS_BUFFER_OVERFLOW(image, udata->sizeof_size, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    H5_DECODE_LENGTH_LEN(image, heap->free_block, udata->sizeof_size);
+    if (H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &tmp_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    H5_CHECKED_ASSIGN(heap->free_block, hsize_t, tmp_size, size_t);
     if (heap->free_block != H5HL_FREE_NULL && heap->free_block >= heap->dblk_size)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "bad heap free list");
 
     /* Heap data address */
-    if (H5_IS_BUFFER_OVERFLOW(image, udata->sizeof_addr, p_end))
-        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    H5F_addr_decode_len(udata->sizeof_addr, &image, &(heap->dblk_addr));
+    if (H5_bcursor_decode_file_addr_len(hdr_byte_cursor, udata->sizeof_addr, &(heap->dblk_addr)) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Check that the datablock address is valid (might not be true
      * in a corrupt file)
@@ -216,6 +216,7 @@ done:
 static herr_t
 H5HL__fl_deserialize(H5HL_t *heap)
 {
+    H5_bcursor_t byte_cursor;
     H5HL_free_t *fl = NULL, *tail = NULL; /* Heap free block nodes */
     hsize_t      free_block;              /* Offset of free block */
     herr_t       ret_value = SUCCEED;     /* Return value */
@@ -227,10 +228,13 @@ H5HL__fl_deserialize(H5HL_t *heap)
     assert(!heap->freelist);
     HDcompile_assert(sizeof(hsize_t) == sizeof(uint64_t));
 
+    if (H5_bcursor_init(heap->dblk_image, heap->dblk_size, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Build free list */
     free_block = heap->free_block;
     while (H5HL_FREE_NULL != free_block) {
-        const uint8_t *image; /* Pointer into image buffer */
+        size_t tmp_size;
 
         /* Sanity check */
 
@@ -248,13 +252,17 @@ H5HL__fl_deserialize(H5HL_t *heap)
         fl->next   = NULL;
 
         /* Decode offset of next free block */
-        image = heap->dblk_image + free_block;
-        H5_DECODE_LENGTH_LEN(image, free_block, heap->sizeof_size);
+        if (H5_bcursor_seek(&byte_cursor, free_block) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        if (H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &tmp_size) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        free_block = tmp_size;
         if (0 == free_block)
-            HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "free block size is zero?");
+            HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "decoded free block offset is zero");
 
         /* Decode length of this free block */
-        H5_DECODE_LENGTH_LEN(image, fl->size, heap->sizeof_size);
+        if (H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &fl->size) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         if ((fl->offset + fl->size) > heap->dblk_size)
             HGOTO_ERROR(H5E_HEAP, H5E_BADRANGE, FAIL, "bad heap free list");
 
@@ -353,23 +361,26 @@ H5HL__cache_prefix_get_initial_load_size(void H5_ATTR_UNUSED *_udata, size_t *im
 static herr_t
 H5HL__cache_prefix_get_final_load_size(const void *_image, size_t image_len, void *_udata, size_t *actual_len)
 {
-    const uint8_t        *image = (const uint8_t *)_image;        /* Pointer into raw data buffer */
     H5HL_cache_prfx_ud_t *udata = (H5HL_cache_prfx_ud_t *)_udata; /* User data for callback */
+    H5_bcursor_t          byte_cursor;                            /* Byte cursor for decoding */
     H5HL_t                heap;                                   /* Local heap */
     herr_t                ret_value = SUCCEED;                    /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(udata);
     assert(actual_len);
     assert(*actual_len == image_len);
 
     memset(&heap, 0, sizeof(H5HL_t));
 
+    if (H5_bcursor_init(_image, image_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Deserialize the heap's header */
-    if (H5HL__hdr_deserialize(&heap, (const uint8_t *)image, image_len, udata) < 0)
+    if (H5HL__hdr_deserialize(&heap, &byte_cursor, udata) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, FAIL, "can't decode local heap header");
 
     /* Set the final size for the cache image */
@@ -401,17 +412,16 @@ done:
 static void *
 H5HL__cache_prefix_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
+    H5_bcursor_t          byte_cursor;                                /* Byte cursor for decoding */
     H5HL_t               *heap      = NULL;                           /* Local heap */
     H5HL_prfx_t          *prfx      = NULL;                           /* Heap prefix deserialized */
-    const uint8_t        *image     = (const uint8_t *)_image;        /* Pointer into decoding buffer */
-    const uint8_t        *p_end     = image + len - 1;                /* End of image buffer */
     H5HL_cache_prfx_ud_t *udata     = (H5HL_cache_prfx_ud_t *)_udata; /* User data for callback */
     void                 *ret_value = NULL;                           /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(len > 0);
     assert(udata);
     assert(udata->sizeof_size > 0);
@@ -424,8 +434,11 @@ H5HL__cache_prefix_deserialize(const void *_image, size_t len, void *_udata, boo
     if (NULL == (heap = H5HL__new(udata->sizeof_size, udata->sizeof_addr, udata->sizeof_prfx)))
         HGOTO_ERROR(H5E_HEAP, H5E_CANTALLOC, NULL, "can't allocate local heap structure");
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Deserialize the heap's header */
-    if (H5HL__hdr_deserialize(heap, (const uint8_t *)image, len, udata) < 0)
+    if (H5HL__hdr_deserialize(heap, &byte_cursor, udata) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, NULL, "can't decode local heap header");
 
     /* Allocate the heap prefix */
@@ -446,12 +459,12 @@ H5HL__cache_prefix_deserialize(const void *_image, size_t len, void *_udata, boo
             /* Set image to the start of the data block.  This is necessary
              * because there may be a gap between the used portion of the
              * prefix and the data block due to alignment constraints. */
-            image = ((const uint8_t *)_image) + heap->prfx_size;
+            if (H5_bcursor_seek(&byte_cursor, heap->prfx_size) < 0)
+                HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
             /* Copy the heap data from the speculative read buffer */
-            if (H5_IS_BUFFER_OVERFLOW(image, heap->dblk_size, p_end))
-                HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            H5MM_memcpy(heap->dblk_image, image, heap->dblk_size);
+            if (H5_bcursor_read(&byte_cursor, heap->dblk_size, heap->dblk_image) < 0)
+                HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
             /* Build free list */
             if (H5HL__fl_deserialize(heap) < 0)
@@ -690,6 +703,7 @@ H5HL__cache_datablock_get_initial_load_size(void *_udata, size_t *image_len)
 static void *
 H5HL__cache_datablock_deserialize(const void *image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
+    H5_bcursor_t byte_cursor;                  /* Byte cursor for decoding */
     H5HL_dblk_t *dblk      = NULL;             /* Local heap data block deserialized */
     H5HL_t      *heap      = (H5HL_t *)_udata; /* User data for callback */
     void        *ret_value = NULL;             /* Return value */
@@ -709,6 +723,9 @@ H5HL__cache_datablock_deserialize(const void *image, size_t len, void *_udata, b
     if (NULL == (dblk = H5HL__dblk_new(heap)))
         HGOTO_ERROR(H5E_HEAP, H5E_CANTALLOC, NULL, "memory allocation failed");
 
+    if (H5_bcursor_init(image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Check for heap still retaining image */
     if (NULL == heap->dblk_image) {
         /* Allocate space for the heap data image */
@@ -716,7 +733,8 @@ H5HL__cache_datablock_deserialize(const void *image, size_t len, void *_udata, b
             HGOTO_ERROR(H5E_HEAP, H5E_CANTALLOC, NULL, "can't allocate data block image buffer");
 
         /* copy the datablock from the read buffer */
-        H5MM_memcpy(heap->dblk_image, image, len);
+        if (H5_bcursor_read(&byte_cursor, heap->dblk_size, heap->dblk_image) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Build free list */
         if (FAIL == H5HL__fl_deserialize(heap))

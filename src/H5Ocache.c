@@ -29,6 +29,7 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions           */
+#include "H5bcursor.h"   /* Byte cursor                 */
 #include "H5Eprivate.h"  /* Error handling              */
 #include "H5FLprivate.h" /* Free lists                  */
 #include "H5MMprivate.h" /* Memory management           */
@@ -992,14 +993,17 @@ done:
 static herr_t
 H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata)
 {
-    const uint8_t *image     = (const uint8_t *)_image; /* Pointer into raw data buffer */
-    const uint8_t *p_end     = image + len - 1;         /* End of image buffer */
-    H5O_t         *oh        = NULL;                    /* Object header read in */
-    herr_t         ret_value = SUCCEED;
+    H5_bcursor_t byte_cursor;
+    uint64_t     tmp_u64;
+    uint32_t     tmp_u32;
+    uint16_t     tmp_u16;
+    uint8_t      byte;
+    H5O_t       *oh         = NULL; /* Object header read in */
+    int          memcmp_ret = 0;
+    herr_t       ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
-    assert(image);
     assert(udata);
 
     /* Allocate space for the new object header data structure */
@@ -1010,26 +1014,29 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
     oh->sizeof_size = H5F_SIZEOF_SIZE(udata->common.f);
     oh->sizeof_addr = H5F_SIZEOF_ADDR(udata->common.f);
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Check for presence of magic number */
     /* (indicates version 2 or later) */
-    if (H5_IS_BUFFER_OVERFLOW(image, H5_SIZEOF_MAGIC, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    if (!memcmp(image, H5O_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC)) {
+    if (H5_bcursor_memcmp(&byte_cursor, H5O_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-        /* Magic number (bounds checked above) */
-        image += H5_SIZEOF_MAGIC;
+    if (0 == memcmp_ret) {
+
+        /* Magic number */
+        if (H5_bcursor_skip(&byte_cursor, H5_SIZEOF_MAGIC) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Version */
-        if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        oh->version = *image++;
+        if (H5_bcursor_read(&byte_cursor, 1, &oh->version) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         if (H5O_VERSION_2 != oh->version)
             HGOTO_ERROR(H5E_OHDR, H5E_VERSION, FAIL, "bad object header version number");
 
         /* Flags */
-        if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        oh->flags = *image++;
+        if (H5_bcursor_read(&byte_cursor, 1, &oh->flags) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         if (oh->flags & ~H5O_HDR_ALL_FLAGS)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "unknown object header status flag(s)");
 
@@ -1040,16 +1047,17 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
         if (oh->flags & H5O_HDR_STORE_TIMES) {
             uint32_t tmp;
 
-            if (H5_IS_BUFFER_OVERFLOW(image, 4 + 4 + 4 + 4, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-
-            UINT32DECODE(image, tmp);
+            if (H5_bcursor_decode_u32(&byte_cursor, &tmp) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             oh->atime = (time_t)tmp;
-            UINT32DECODE(image, tmp);
+            if (H5_bcursor_decode_u32(&byte_cursor, &tmp) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             oh->mtime = (time_t)tmp;
-            UINT32DECODE(image, tmp);
+            if (H5_bcursor_decode_u32(&byte_cursor, &tmp) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             oh->ctime = (time_t)tmp;
-            UINT32DECODE(image, tmp);
+            if (H5_bcursor_decode_u32(&byte_cursor, &tmp) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             oh->btime = (time_t)tmp;
         }
         else
@@ -1057,11 +1065,14 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
 
         /* Attribute fields */
         if (oh->flags & H5O_HDR_ATTR_STORE_PHASE_CHANGE) {
-            if (H5_IS_BUFFER_OVERFLOW(image, 2 + 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+            if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            oh->max_compact = tmp_u16;
 
-            UINT16DECODE(image, oh->max_compact);
-            UINT16DECODE(image, oh->min_dense);
+            if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            oh->min_dense = tmp_u16;
+
             if (oh->max_compact < oh->min_dense)
                 HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "bad object header attribute phase change values");
         }
@@ -1073,27 +1084,27 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
         /* First chunk size */
         switch (oh->flags & H5O_HDR_CHUNK0_SIZE) {
             case 0: /* 1 byte size */
-                if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                udata->chunk0_size = *image++;
+                if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                udata->chunk0_size = byte;
                 break;
 
             case 1: /* 2 byte size */
-                if (H5_IS_BUFFER_OVERFLOW(image, 2, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                UINT16DECODE(image, udata->chunk0_size);
+                if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                udata->chunk0_size = tmp_u16;
                 break;
 
             case 2: /* 4 byte size */
-                if (H5_IS_BUFFER_OVERFLOW(image, 4, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                UINT32DECODE(image, udata->chunk0_size);
+                if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                udata->chunk0_size = tmp_u32;
                 break;
 
             case 3: /* 8 byte size */
-                if (H5_IS_BUFFER_OVERFLOW(image, 8, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                UINT64DECODE(image, udata->chunk0_size);
+                if (H5_bcursor_decode_u64(&byte_cursor, &tmp_u64) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                udata->chunk0_size = tmp_u64;
                 break;
 
             default:
@@ -1104,9 +1115,8 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
     }
     else {
         /* Version */
-        if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        oh->version = *image++;
+        if (H5_bcursor_read(&byte_cursor, 1, &oh->version) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         if (H5O_VERSION_1 != oh->version)
             HGOTO_ERROR(H5E_OHDR, H5E_VERSION, FAIL, "bad object header version number");
 
@@ -1114,19 +1124,18 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
         oh->flags = H5O_CRT_OHDR_FLAGS_DEF;
 
         /* Reserved */
-        if (H5_IS_BUFFER_OVERFLOW(image, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        image++;
+        if (H5_bcursor_skip(&byte_cursor, 1) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Number of messages */
-        if (H5_IS_BUFFER_OVERFLOW(image, 2, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT16DECODE(image, udata->v1_pfx_nmesgs);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        udata->v1_pfx_nmesgs = tmp_u16;
 
         /* Link count */
-        if (H5_IS_BUFFER_OVERFLOW(image, 4, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT32DECODE(image, oh->nlink);
+        if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        oh->nlink = tmp_u32;
 
         /* Reset unused time fields */
         oh->atime = oh->mtime = oh->ctime = oh->btime = 0;
@@ -1136,21 +1145,21 @@ H5O__prefix_deserialize(const uint8_t *_image, size_t len, H5O_cache_ud_t *udata
         oh->min_dense   = 0;
 
         /* First chunk size */
-        if (H5_IS_BUFFER_OVERFLOW(image, 4, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT32DECODE(image, udata->chunk0_size);
+        if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        udata->chunk0_size = tmp_u32;
+
         if ((udata->v1_pfx_nmesgs > 0 && udata->chunk0_size < H5O_SIZEOF_MSGHDR_OH(oh)) ||
             (udata->v1_pfx_nmesgs == 0 && udata->chunk0_size > 0))
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "bad object header chunk size");
 
         /* Reserved, in version 1 (for 8-byte alignment padding) */
-        if (H5_IS_BUFFER_OVERFLOW(image, 4, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        image += 4;
+        if (H5_bcursor_skip(&byte_cursor, 4) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     }
 
     /* Verify object header prefix length */
-    if ((size_t)(image - _image) != (size_t)(H5O_SIZEOF_HDR(oh) - H5O_SIZEOF_CHKSUM_OH(oh)))
+    if (H5_bcursor_get_position(&byte_cursor) != (size_t)(H5O_SIZEOF_HDR(oh) - H5O_SIZEOF_CHKSUM_OH(oh)))
         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "bad object header prefix length");
 
     /* Save the object header for later use in 'deserialize' callback */
@@ -1178,13 +1187,14 @@ static herr_t
 H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t *image, size_t len,
                        H5O_common_cache_ud_t *udata, bool *dirty)
 {
-    const uint8_t *chunk_image = NULL;   /* Pointer into buffer to decode */
-    const uint8_t *p_end       = NULL;   /* End of image buffer */
-    uint8_t       *eom_ptr;              /* Pointer to end of messages for a chunk */
-    unsigned       merged_null_msgs = 0; /* Number of null messages merged together */
-    unsigned       chunkno;              /* Current chunk's index */
-    unsigned       nullcnt;              /* Count of null messages (for sanity checking gaps in chunks) */
-    bool           mesgs_modified =
+    H5_bcursor_t byte_cursor;          /* Byte cursor for decoding */
+    size_t       eom_pos;              /* Offset of end of messages for a chunk */
+    unsigned     merged_null_msgs = 0; /* Number of null messages merged together */
+    unsigned     chunkno;              /* Current chunk's index */
+    unsigned     nullcnt;              /* Count of null messages (for sanity checking gaps in chunks) */
+    uint16_t     tmp_u16;
+    uint8_t      byte;
+    bool         mesgs_modified =
         false; /* Whether any messages were modified when the object header was deserialized */
     herr_t ret_value = SUCCEED;
 
@@ -1226,64 +1236,65 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
         HGOTO_ERROR(H5E_OHDR, H5E_CANTCOPY, FAIL, "attempted to copy too many disk image bytes into buffer");
     H5MM_memcpy(oh->chunk[chunkno].image, image, oh->chunk[chunkno].size);
 
-    /* Point into chunk image to decode */
-    chunk_image = oh->chunk[chunkno].image;
-    p_end       = chunk_image + oh->chunk[chunkno].size - 1;
+    if (H5_bcursor_init(oh->chunk[chunkno].image, oh->chunk[chunkno].size, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
     /* Skip over [already decoded] prefix in special case of chunk 0 */
     if (chunkno == 0) {
         size_t skip = (size_t)(H5O_SIZEOF_HDR(oh) - H5O_SIZEOF_CHKSUM_OH(oh));
 
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, skip, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        chunk_image += skip;
+        if (H5_bcursor_skip(&byte_cursor, skip) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     }
 
     /* Check for magic # on chunks > 0 in later versions of the format */
     else if (chunkno > 0 && oh->version > H5O_VERSION_1) {
+        int memcmp_ret = 0;
+
         /* Magic number */
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, H5_SIZEOF_MAGIC, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        if (memcmp(chunk_image, H5O_CHK_MAGIC, H5_SIZEOF_MAGIC) != 0)
+        if (H5_bcursor_memcmp(&byte_cursor, H5O_CHK_MAGIC, H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        if (0 != memcmp_ret)
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, FAIL, "wrong object header chunk signature");
-        chunk_image += H5_SIZEOF_MAGIC;
+        if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     }
 
     /* Decode messages from this chunk */
-    eom_ptr = oh->chunk[chunkno].image + (oh->chunk[chunkno].size - H5O_SIZEOF_CHKSUM_OH(oh));
+    eom_pos = oh->chunk[chunkno].size - H5O_SIZEOF_CHKSUM_OH(oh);
     nullcnt = 0;
 
-    while (chunk_image < eom_ptr) {
+    while (H5_bcursor_get_position(&byte_cursor) < eom_pos) {
         size_t            mesg_size;   /* Size of message read in */
+        size_t            chunk_gap;   /* Gap at end of chunk */
         unsigned          id;          /* ID (type) of current message */
         uint8_t           flags;       /* Flags for current message */
         H5O_msg_crt_idx_t crt_idx = 0; /* Creation index for current message */
 
         /* Decode message prefix info */
 
-        /* Version # */
+        /* Message type */
         if (oh->version == H5O_VERSION_1) {
-            if (H5_IS_BUFFER_OVERFLOW(chunk_image, 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            UINT16DECODE(chunk_image, id);
+            if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            id = tmp_u16;
         }
         else {
-            if (H5_IS_BUFFER_OVERFLOW(chunk_image, 1, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            id = *chunk_image++;
+            if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            id = byte;
         }
 
         /* Message size */
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, 2, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT16DECODE(chunk_image, mesg_size);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        mesg_size = tmp_u16;
         if (mesg_size != H5O_ALIGN_OH(oh, mesg_size))
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, FAIL, "message not aligned");
 
         /* Message flags */
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        flags = *chunk_image++;
+        if (H5_bcursor_read(&byte_cursor, 1, &flags) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         if (flags & ~H5O_MSG_FLAG_BITS)
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, FAIL, "unknown flag for message");
         if ((flags & H5O_MSG_FLAG_SHARED) && (flags & H5O_MSG_FLAG_DONTSHARE))
@@ -1299,25 +1310,17 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
         /* Reserved bytes/creation index */
         if (oh->version == H5O_VERSION_1) {
             /* Reserved bytes */
-            if (H5_IS_BUFFER_OVERFLOW(chunk_image, 3, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            chunk_image += 3;
+            if (H5_bcursor_skip(&byte_cursor, 3) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         }
         else {
             /* Only decode creation index if they are being tracked */
             if (oh->flags & H5O_HDR_ATTR_CRT_ORDER_TRACKED) {
-                if (H5_IS_BUFFER_OVERFLOW(chunk_image, 2, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                UINT16DECODE(chunk_image, crt_idx);
+                if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                crt_idx = tmp_u16;
             }
         }
-
-        /* The message body starts after the message header, so its size can
-         * only be checked against the buffer once the whole header has been
-         * decoded
-         */
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, mesg_size, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "message size exceeds buffer end");
 
         /* Increment count of null messages */
         if (H5O_NULL_ID == id)
@@ -1336,8 +1339,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             merged_null_msgs++;
         }
         else {
-            H5O_mesg_t *mesg;        /* Pointer to new message */
-            unsigned    ioflags = 0; /* Flags for decode routine */
+            H5_bcursor_t tmp_bcursor; /* Temporary byte cursor */
+            H5O_mesg_t  *mesg;        /* Pointer to new message */
+            unsigned     ioflags = 0; /* Flags for decode routine */
 
             /* Check if we need to extend message table to hold the new message */
             if (oh->nmesgs >= oh->alloc_nmesgs)
@@ -1356,7 +1360,7 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             mesg->crt_idx = crt_idx;
             mesg->native  = NULL;
             H5_WARN_CAST_AWAY_CONST_OFF
-            mesg->raw = (uint8_t *)chunk_image;
+            mesg->raw = (uint8_t *)H5_bcursor_get_buf_ptr(&byte_cursor);
             H5_WARN_CAST_AWAY_CONST_ON
             mesg->raw_size = mesg_size;
             mesg->chunkno  = chunkno;
@@ -1431,9 +1435,15 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             if (H5O_CONT_ID == id) {
                 H5O_cont_t *cont;
 
+                /* Use temporary byte cursor to decode message without advancing
+                 * buffer pointer yet. Simplifies logic between messages which
+                 * are decoded and those which are just inspected.
+                 */
+                tmp_bcursor = byte_cursor;
+
                 /* Decode continuation message */
-                if (NULL == (cont = (H5O_cont_t *)(H5O_MSG_CONT->decode)(udata->f, NULL, 0, &ioflags,
-                                                                         mesg->raw_size, mesg->raw)))
+                if (NULL ==
+                    (cont = (H5O_cont_t *)(H5O_MSG_CONT->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor)))
                     HGOTO_ERROR(H5E_OHDR, H5E_BADMESG, FAIL, "bad continuation message found");
                 H5_CHECKED_ASSIGN(cont->chunkno, unsigned, udata->cont_msg_info->nmsgs + 1,
                                   size_t); /* the next continuation message/chunk */
@@ -1449,12 +1459,18 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_REFCOUNT_ID == id) {
                 H5O_refcount_t *refcount;
 
+                /* Use temporary byte cursor to decode message without advancing
+                 * buffer pointer yet. Simplifies logic between messages which
+                 * are decoded and those which are just inspected.
+                 */
+                tmp_bcursor = byte_cursor;
+
                 /* Decode ref. count message */
                 if (oh->version <= H5O_VERSION_1)
                     HGOTO_ERROR(H5E_OHDR, H5E_VERSION, FAIL,
                                 "object header version does not support reference count message");
-                refcount = (H5O_refcount_t *)(H5O_MSG_REFCOUNT->decode)(udata->f, NULL, 0, &ioflags,
-                                                                        mesg->raw_size, mesg->raw);
+                refcount =
+                    (H5O_refcount_t *)(H5O_MSG_REFCOUNT->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
 
                 /* Save 'native' form of ref. count message */
                 mesg->native = refcount;
@@ -1469,9 +1485,14 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_MTIME_ID == id) {
                 time_t *mtime = NULL;
 
+                /* Use temporary byte cursor to decode message without advancing
+                 * buffer pointer yet. Simplifies logic between messages which
+                 * are decoded and those which are just inspected.
+                 */
+                tmp_bcursor = byte_cursor;
+
                 /* Decode mtime message */
-                mtime =
-                    (time_t *)(H5O_MSG_MTIME->decode)(udata->f, NULL, 0, &ioflags, mesg->raw_size, mesg->raw);
+                mtime = (time_t *)(H5O_MSG_MTIME->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
 
                 /* Save the decoded old format mtime */
                 if (!mtime)
@@ -1485,9 +1506,14 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_MTIME_NEW_ID == id) {
                 time_t *mtime = NULL;
 
+                /* Use temporary byte cursor to decode message without advancing
+                 * buffer pointer yet. Simplifies logic between messages which
+                 * are decoded and those which are just inspected.
+                 */
+                tmp_bcursor = byte_cursor;
+
                 /* Decode mtime message */
-                mtime = (time_t *)(H5O_MSG_MTIME_NEW->decode)(udata->f, NULL, 0, &ioflags, mesg->raw_size,
-                                                              mesg->raw);
+                mtime = (time_t *)(H5O_MSG_MTIME_NEW->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
 
                 /* Save the decoded new format mtime */
                 if (!mtime)
@@ -1516,10 +1542,15 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
         }
 
         /* Advance decode pointer past message */
-        chunk_image += mesg_size;
+        if (H5_bcursor_skip(&byte_cursor, mesg_size) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
+        if (H5_bcursor_get_position(&byte_cursor) > eom_pos)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "decoding pointer advanced too far");
+        chunk_gap = eom_pos - H5_bcursor_get_position(&byte_cursor);
 
         /* Check for 'gap' at end of chunk */
-        if ((eom_ptr - chunk_image) > 0 && (eom_ptr - chunk_image) < H5O_SIZEOF_MSGHDR_OH(oh)) {
+        if (chunk_gap > 0 && chunk_gap < H5O_SIZEOF_MSGHDR_OH(oh)) {
             /* Gaps can only occur in later versions of the format */
             if (oh->version == H5O_VERSION_1)
                 HGOTO_ERROR(H5E_OHDR, H5E_BADMESG, FAIL, "gap found in early version of file format");
@@ -1529,10 +1560,11 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
                 HGOTO_ERROR(H5E_OHDR, H5E_BADMESG, FAIL, "gap in chunk with no null messages");
 
             /* Set gap information for chunk */
-            oh->chunk[chunkno].gap = (size_t)(eom_ptr - chunk_image);
+            oh->chunk[chunkno].gap = chunk_gap;
 
             /* Increment location in chunk */
-            chunk_image += oh->chunk[chunkno].gap;
+            if (H5_bcursor_skip(&byte_cursor, chunk_gap) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         }
     }
 
@@ -1543,13 +1575,12 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
         /* checksum verification already done in verify_chksum cb */
 
         /* Metadata checksum */
-        if (H5_IS_BUFFER_OVERFLOW(chunk_image, 4, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT32DECODE(chunk_image, stored_chksum);
+        if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     }
 
     /* Size check */
-    if (chunk_image != oh->chunk[chunkno].image + oh->chunk[chunkno].size)
+    if (H5_bcursor_get_position(&byte_cursor) != oh->chunk[chunkno].size)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "object header image size mismatch");
 
     /* Mark the chunk dirty if we've modified messages */

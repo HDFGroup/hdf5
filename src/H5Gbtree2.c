@@ -28,10 +28,11 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5Gpkg.h"      /* Groups		  		*/
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5private.h"   /* Generic Functions                */
+#include "H5bcursor.h"   /* Byte cursor                      */
+#include "H5Eprivate.h"  /* Error handling                   */
+#include "H5Gpkg.h"      /* Groups                           */
+#include "H5MMprivate.h" /* Memory management                */
 
 /****************/
 /* Local Macros */
@@ -70,7 +71,7 @@ typedef struct H5G_fh_ud_cmp_t {
 static herr_t H5G__dense_btree2_corder_store(void *native, const void *udata);
 static herr_t H5G__dense_btree2_corder_compare(const void *rec1, const void *rec2, int *result);
 static herr_t H5G__dense_btree2_corder_encode(uint8_t *raw, const void *native, void *ctx);
-static herr_t H5G__dense_btree2_corder_decode(const uint8_t *raw, void *native, void *ctx);
+static herr_t H5G__dense_btree2_corder_decode(H5_bcursor_t *raw_byte_cursor, void *native, void *ctx);
 static herr_t H5G__dense_btree2_corder_debug(FILE *stream, int indent, int fwidth, const void *record,
                                              const void *_udata);
 
@@ -78,7 +79,7 @@ static herr_t H5G__dense_btree2_corder_debug(FILE *stream, int indent, int fwidt
 static herr_t H5G__dense_btree2_name_store(void *native, const void *udata);
 static herr_t H5G__dense_btree2_name_compare(const void *rec1, const void *rec2, int *result);
 static herr_t H5G__dense_btree2_name_encode(uint8_t *raw, const void *native, void *ctx);
-static herr_t H5G__dense_btree2_name_decode(const uint8_t *raw, void *native, void *ctx);
+static herr_t H5G__dense_btree2_name_decode(H5_bcursor_t *raw_byte_cursor, void *native, void *ctx);
 static herr_t H5G__dense_btree2_name_debug(FILE *stream, int indent, int fwidth, const void *record,
                                            const void *_udata);
 
@@ -140,14 +141,17 @@ static herr_t
 H5G__dense_fh_name_cmp(const void *obj, size_t obj_len, void *_udata)
 {
     H5G_fh_ud_cmp_t *udata = (H5G_fh_ud_cmp_t *)_udata; /* User data for 'op' callback */
-    H5O_link_t      *lnk;                               /* Pointer to link created from heap object */
-    herr_t           ret_value = SUCCEED;               /* Return value */
+    H5_bcursor_t     byte_cursor;
+    H5O_link_t      *lnk;                 /* Pointer to link created from heap object */
+    herr_t           ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Decode link information */
-    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, obj_len,
-                                                    (const unsigned char *)obj)))
+    if (NULL == (lnk = (H5O_link_t *)H5O_msg_decode(udata->f, NULL, H5O_LINK_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode link");
 
     /* Compare the string values */
@@ -283,17 +287,22 @@ H5G__dense_btree2_name_encode(uint8_t *raw, const void *_nrecord, void H5_ATTR_U
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5G__dense_btree2_name_decode(const uint8_t *raw, void *_nrecord, void H5_ATTR_UNUSED *ctx)
+H5G__dense_btree2_name_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void H5_ATTR_UNUSED *ctx)
 {
-    H5G_dense_bt2_name_rec_t *nrecord = (H5G_dense_bt2_name_rec_t *)_nrecord;
+    H5G_dense_bt2_name_rec_t *nrecord   = (H5G_dense_bt2_name_rec_t *)_nrecord;
+    herr_t                    ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     /* Decode the record's fields */
-    UINT32DECODE(raw, nrecord->hash);
-    H5MM_memcpy(nrecord->id, raw, (size_t)H5G_DENSE_FHEAP_ID_LEN);
+    if (H5_bcursor_decode_u32(raw_byte_cursor, &nrecord->hash) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+    if (H5_bcursor_read(raw_byte_cursor, (size_t)H5G_DENSE_FHEAP_ID_LEN, nrecord->id) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* H5G__dense_btree2_name_decode() */
 
 /*-------------------------------------------------------------------------
@@ -416,17 +425,22 @@ H5G__dense_btree2_corder_encode(uint8_t *raw, const void *_nrecord, void H5_ATTR
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5G__dense_btree2_corder_decode(const uint8_t *raw, void *_nrecord, void H5_ATTR_UNUSED *ctx)
+H5G__dense_btree2_corder_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void H5_ATTR_UNUSED *ctx)
 {
-    H5G_dense_bt2_corder_rec_t *nrecord = (H5G_dense_bt2_corder_rec_t *)_nrecord;
+    H5G_dense_bt2_corder_rec_t *nrecord   = (H5G_dense_bt2_corder_rec_t *)_nrecord;
+    herr_t                      ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     /* Decode the record's fields */
-    INT64DECODE(raw, nrecord->corder);
-    H5MM_memcpy(nrecord->id, raw, (size_t)H5G_DENSE_FHEAP_ID_LEN);
+    if (H5_bcursor_decode_i64(raw_byte_cursor, &nrecord->corder) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+    if (H5_bcursor_read(raw_byte_cursor, (size_t)H5G_DENSE_FHEAP_ID_LEN, nrecord->id) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* H5G__dense_btree2_corder_decode() */
 
 /*-------------------------------------------------------------------------
