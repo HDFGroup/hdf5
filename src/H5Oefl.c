@@ -12,16 +12,17 @@
 
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5Fprivate.h"  /* File access				*/
-#include "H5HLprivate.h" /* Local Heaps				*/
-#include "H5MMprivate.h" /* Memory management			*/
-#include "H5Opkg.h"      /* Object headers			*/
+#include "H5private.h"   /* Generic Functions                 */
+#include "H5bcursor.h"   /* Byte cursor                       */
+#include "H5Eprivate.h"  /* Error handling                    */
+#include "H5Fprivate.h"  /* File access                       */
+#include "H5HLprivate.h" /* Local Heaps                       */
+#include "H5MMprivate.h" /* Memory management                 */
+#include "H5Opkg.h"      /* Object headers                    */
 
 /* PRIVATE PROTOTYPES */
-static void  *H5O__efl_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags, size_t p_size,
-                              const uint8_t *p);
+static void  *H5O__efl_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
+                              H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__efl_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                               const void *_mesg);
 static void  *H5O__efl_copy(const void *_mesg, void *_dest);
@@ -72,54 +73,53 @@ const H5O_msg_class_t H5O_MSG_EFL[1] = {{
  */
 static void *
 H5O__efl_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_efl_t     *mesg = NULL;
-    int            version;
-    const uint8_t *p_end = p + p_size - 1; /* pointer to last byte in p */
-    const char    *s     = NULL;
-    H5HL_t        *heap  = NULL;
-    size_t         block_size;       /* Size of the heap block */
-    void          *ret_value = NULL; /* Return value */
+    uint16_t    tmp_u16;
+    uint8_t     byte;
+    H5O_efl_t  *mesg = NULL;
+    int         version;
+    const char *s    = NULL;
+    H5HL_t     *heap = NULL;
+    size_t      block_size;       /* Size of the heap block */
+    void       *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check args */
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     if (NULL == (mesg = (H5O_efl_t *)H5MM_calloc(sizeof(H5O_efl_t))))
         HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Version (1 byte) */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    version = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    version = byte;
     if (version != H5O_EFL_VERSION)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad version number for external file list message");
 
     /* Reserved (3 bytes) */
-    if (H5_IS_BUFFER_OVERFLOW(p, 3, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    p += 3;
+    if (H5_bcursor_skip(msg_byte_cursor, 3) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Number of slots (2x 2 bytes) */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, mesg->nalloc);
+    if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    mesg->nalloc = tmp_u16;
     if (mesg->nalloc <= 0)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad number of allocated slots when parsing efl msg");
 
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, mesg->nused);
+    if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    mesg->nused = tmp_u16;
     if (mesg->nused > mesg->nalloc)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad number of in-use slots when parsing efl msg");
 
     /* Heap address */
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5F_addr_decode(f, &p, &(mesg->heap_addr));
+    if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(mesg->heap_addr)) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_defined(mesg->heap_addr) == false)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad local heap address when parsing efl msg");
 
@@ -144,13 +144,12 @@ H5O__efl_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED
     block_size = H5HL_heap_get_size(heap);
 
     for (size_t u = 0; u < mesg->nused; u++) {
-
         hsize_t offset = 0;
 
         /* Name */
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, p, mesg->slot[u].name_offset);
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &offset) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        mesg->slot[u].name_offset = offset;
 
         if ((s = (const char *)H5HL_offset_into(heap, mesg->slot[u].name_offset)) == NULL)
             HGOTO_ERROR(H5E_OHDR, H5E_CANTGET, NULL, "unable to get external file name");
@@ -161,15 +160,13 @@ H5O__efl_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED
             HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, NULL, "string duplication failed");
 
         /* File offset */
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, p, offset); /* Decode into an hsize_t to avoid sign warnings */
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &offset) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
         mesg->slot[u].offset = (HDoff_t)offset;
 
         /* Size */
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, p, mesg->slot[u].size);
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &mesg->slot[u].size) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     }
 
     if (H5HL_unprotect(heap) < 0)

@@ -30,17 +30,18 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h" /* Generic Functions			*/
+#include "H5private.h" /* Generic Functions                      */
+#include "H5bcursor.h" /* Byte cursor                            */
 #ifdef H5_HAVE_PARALLEL
 #define H5AC_FRIEND      /*suppress error about including H5ACpkg  */
-#include "H5ACpkg.h"     /* Metadata cache                       */
-#endif                   /* H5_HAVE_PARALLEL */
-#include "H5Cpkg.h"      /* Cache				*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5Fpkg.h"      /* Files				*/
-#include "H5FDprivate.h" /* File drivers				*/
-#include "H5FLprivate.h" /* Free Lists                           */
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5ACpkg.h"     /* Metadata cache                         */
+#endif                   /* H5_HAVE_PARALLEL                       */
+#include "H5Cpkg.h"      /* Cache                                  */
+#include "H5Eprivate.h"  /* Error handling                         */
+#include "H5Fpkg.h"      /* Files                                  */
+#include "H5FDprivate.h" /* File drivers                           */
+#include "H5FLprivate.h" /* Free Lists                             */
+#include "H5MMprivate.h" /* Memory management                      */
 
 /****************/
 /* Local Macros */
@@ -139,11 +140,11 @@ typedef struct H5C_recon_entry_t {
 static size_t H5C__cache_image_block_entry_header_size(const H5F_t *f);
 static size_t H5C__cache_image_block_header_size(const H5F_t *f);
 static herr_t H5C__check_for_duplicates(H5C_cache_entry_t *pf_entry_ptr, H5C_recon_entry_t **recon_table_ptr);
-static herr_t H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr, const uint8_t **buf,
-                                             size_t buf_size);
+static herr_t H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr,
+                                             H5_bcursor_t *header_byte_cursor);
 #ifndef NDEBUG /* only used in assertions */
-static herr_t H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint8_t **buf,
-                                            unsigned entry_num);
+static herr_t H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr,
+                                            H5_bcursor_t *entry_byte_cursor, unsigned entry_num);
 #endif
 static herr_t H5C__encode_cache_image_header(const H5F_t *f, const H5C_t *cache_ptr, uint8_t **buf);
 static herr_t H5C__encode_cache_image_entry(H5F_t *f, H5C_t *cache_ptr, uint8_t **buf, unsigned entry_num);
@@ -153,8 +154,8 @@ static void   H5C__prep_for_file_close__compute_fd_heights_real(H5C_cache_entry_
 static herr_t H5C__prep_for_file_close__setup_image_entries_array(H5C_t *cache_ptr);
 static herr_t H5C__prep_for_file_close__scan_entries(const H5F_t *f, H5C_t *cache_ptr);
 static herr_t H5C__reconstruct_cache_contents(H5F_t *f, H5C_t *cache_ptr);
-static H5C_cache_entry_t *H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size,
-                                                       const uint8_t **buf);
+static H5C_cache_entry_t *H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr,
+                                                       H5_bcursor_t *byte_cursor);
 static herr_t             H5C__write_cache_image_superblock_msg(H5F_t *f, bool create);
 static herr_t             H5C__read_cache_image(H5F_t *f, H5C_t *cache_ptr);
 static herr_t             H5C__write_cache_image(H5F_t *f, const H5C_t *cache_ptr);
@@ -310,19 +311,21 @@ H5C__construct_cache_image_buffer(H5F_t *f, H5C_t *cache_ptr)
      * and comparing the result with the original data.
      */
     {
-        uint32_t       old_chksum;
-        const uint8_t *q;
-        H5C_t         *fake_cache_ptr = NULL;
-        unsigned       v;
-        herr_t         status; /* Status from decoding */
+        H5_bcursor_t byte_cursor;
+        uint32_t     old_chksum;
+        H5C_t       *fake_cache_ptr = NULL;
+        unsigned     v;
+        herr_t       status; /* Status from decoding */
 
         fake_cache_ptr = (H5C_t *)H5MM_malloc(sizeof(H5C_t));
         assert(fake_cache_ptr);
 
+        if (H5_bcursor_init(cache_ptr->image_buffer, cache_ptr->image_len + 1, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_CACHE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
         /* needed for sanity checks */
         fake_cache_ptr->image_len = cache_ptr->image_len;
-        q                         = (const uint8_t *)cache_ptr->image_buffer;
-        status = H5C__decode_cache_image_header(f, fake_cache_ptr, &q, cache_ptr->image_len + 1);
+        status                    = H5C__decode_cache_image_header(f, fake_cache_ptr, &byte_cursor);
         assert(status >= 0);
 
         assert(NULL != p);
@@ -337,7 +340,7 @@ H5C__construct_cache_image_buffer(H5F_t *f, H5C_t *cache_ptr)
 
             /* touch up f->shared->cache to satisfy sanity checks... */
             f->shared->cache = fake_cache_ptr;
-            status           = H5C__decode_cache_image_entry(f, fake_cache_ptr, &q, u);
+            status           = H5C__decode_cache_image_entry(f, fake_cache_ptr, &byte_cursor, u);
             assert(status >= 0);
 
             /* ...and then return f->shared->cache to its correct value */
@@ -382,8 +385,7 @@ H5C__construct_cache_image_buffer(H5F_t *f, H5C_t *cache_ptr)
                 H5MM_xfree(fake_cache_ptr->image_entries[u].image_ptr);
         } /* end for */
 
-        assert((size_t)(q - (const uint8_t *)cache_ptr->image_buffer) ==
-               cache_ptr->image_data_len - H5F_SIZEOF_CHKSUM);
+        assert(H5_bcursor_get_position(&byte_cursor) == cache_ptr->image_data_len - H5F_SIZEOF_CHKSUM);
 
         /* compute the checksum  */
         old_chksum = chksum;
@@ -1292,76 +1294,64 @@ H5C__cache_image_block_header_size(const H5F_t *f)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr, const uint8_t **buf, size_t buf_size)
+H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *header_byte_cursor)
 {
-    uint8_t        version;
-    uint8_t        flags;
-    bool           have_resize_status = false;
-    size_t         actual_header_len;
-    size_t         expected_header_len;
-    const uint8_t *p;
-    const uint8_t *p_end     = *buf + buf_size - 1; /* End of the p buffer */
-    herr_t         ret_value = SUCCEED;             /* Return value */
+    uint8_t version;
+    uint8_t flags;
+    bool    have_resize_status = false;
+    size_t  actual_header_len;
+    size_t  expected_header_len;
+    int     memcmp_ret = 0;
+    herr_t  ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
     assert(cache_ptr);
-    assert(buf);
-    assert(*buf);
-
-    /* Point to buffer to decode */
-    p = *buf;
-
-    /* Ensure buffer has enough data for signature comparison */
-    if (H5_IS_BUFFER_OVERFLOW(p, H5C__MDCI_BLOCK_SIGNATURE_LEN, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "Insufficient buffer size for signature");
+    assert(header_byte_cursor);
 
     /* Check signature */
-    if (memcmp(p, H5C__MDCI_BLOCK_SIGNATURE, (size_t)H5C__MDCI_BLOCK_SIGNATURE_LEN) != 0)
+    if (H5_bcursor_memcmp(header_byte_cursor, H5C__MDCI_BLOCK_SIGNATURE,
+                          (size_t)H5C__MDCI_BLOCK_SIGNATURE_LEN, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "Bad metadata cache image header signature");
-    p += H5C__MDCI_BLOCK_SIGNATURE_LEN;
+    if (H5_bcursor_skip(header_byte_cursor, (size_t)H5C__MDCI_BLOCK_SIGNATURE_LEN) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Check version */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    version = *p++;
+    if (H5_bcursor_read(header_byte_cursor, 1, &version) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (version != (uint8_t)H5C__MDCI_BLOCK_VERSION_0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "Bad metadata cache image version");
 
     /* Decode flags */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    flags = *p++;
+    if (H5_bcursor_read(header_byte_cursor, 1, &flags) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (flags & H5C__MDCI_HEADER_HAVE_RESIZE_STATUS)
         have_resize_status = true;
     if (have_resize_status)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "MDC resize status not yet supported");
 
     /* Read image data length */
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    H5F_DECODE_LENGTH(f, p, cache_ptr->image_data_len);
+    if (H5_bcursor_decode_file_hsize(header_byte_cursor, f, &cache_ptr->image_data_len) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* For now -- will become <= eventually */
     if (cache_ptr->image_data_len != cache_ptr->image_len)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "Bad metadata cache image data length");
 
     /* Read num entries */
-    if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-    UINT32DECODE(p, cache_ptr->num_entries_in_image);
+    if (H5_bcursor_decode_u32(header_byte_cursor, &cache_ptr->num_entries_in_image) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (cache_ptr->num_entries_in_image == 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "Bad metadata cache entry count");
 
     /* Verify expected length of header */
-    actual_header_len   = (size_t)(p - *buf);
+    actual_header_len   = H5_bcursor_get_position(header_byte_cursor);
     expected_header_len = H5C__cache_image_block_header_size(f);
     if (actual_header_len != expected_header_len)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "Bad header image len");
-
-    /* Update buffer pointer */
-    *buf = p;
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -1386,7 +1376,8 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint8_t **buf, unsigned entry_num)
+H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, H5_bcursor_t *entry_byte_cursor,
+                              unsigned entry_num)
 {
     bool               is_dirty     = false;
     bool               in_lru       = false; /* Only used in assertions */
@@ -1404,8 +1395,8 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
     uint16_t           fd_parent_count;
     haddr_t           *fd_parent_addrs = NULL;
     int32_t            lru_rank;
-    H5C_image_entry_t *ie_ptr = NULL;
-    const uint8_t     *p;
+    size_t             start_pos, end_pos;
+    H5C_image_entry_t *ie_ptr    = NULL;
     herr_t             ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -1415,20 +1406,20 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
     assert(f->shared);
     assert(cache_ptr == f->shared->cache);
     assert(cache_ptr);
-    assert(buf);
-    assert(*buf);
+    assert(entry_byte_cursor);
     assert(entry_num < cache_ptr->num_entries_in_image);
     ie_ptr = &(cache_ptr->image_entries[entry_num]);
     assert(ie_ptr);
 
-    /* Get pointer to buffer */
-    p = *buf;
+    start_pos = H5_bcursor_get_position(entry_byte_cursor);
 
     /* Decode type id */
-    type_id = *p++;
+    if (H5_bcursor_read(entry_byte_cursor, 1, &type_id) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Decode flags */
-    flags = *p++;
+    if (H5_bcursor_read(entry_byte_cursor, 1, &flags) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (flags & H5C__MDCI_ENTRY_DIRTY_FLAG)
         is_dirty = true;
     if (flags & H5C__MDCI_ENTRY_IN_LRU_FLAG)
@@ -1439,42 +1430,51 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
         is_fd_child = true;
 
     /* Decode ring */
-    ring = *p++;
+    if (H5_bcursor_read(entry_byte_cursor, 1, &ring) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     assert(ring > (uint8_t)(H5C_RING_UNDEFINED));
     assert(ring < (uint8_t)(H5C_RING_NTYPES));
 
     /* Decode age */
-    age = *p++;
+    if (H5_bcursor_read(entry_byte_cursor, 1, &age) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Decode dependency child count */
-    UINT16DECODE(p, fd_child_count);
+    if (H5_bcursor_decode_u16(entry_byte_cursor, &fd_child_count) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     assert((is_fd_parent && fd_child_count > 0) || (!is_fd_parent && fd_child_count == 0));
 
     /* Decode dirty dependency child count */
-    UINT16DECODE(p, fd_dirty_child_count);
+    if (H5_bcursor_decode_u16(entry_byte_cursor, &fd_dirty_child_count) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (fd_dirty_child_count > fd_child_count)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid dirty flush dependency child count");
 
     /* Decode dependency parent count */
-    UINT16DECODE(p, fd_parent_count);
+    if (H5_bcursor_decode_u16(entry_byte_cursor, &fd_parent_count) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     assert((is_fd_child && fd_parent_count > 0) || (!is_fd_child && fd_parent_count == 0));
 
     /* Decode index in LRU */
-    INT32DECODE(p, lru_rank);
+    if (H5_bcursor_decode_i32(entry_byte_cursor, &lru_rank) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     assert((in_lru && lru_rank >= 0) || (!in_lru && lru_rank == -1));
 
     /* Decode entry offset */
-    H5F_addr_decode(f, &p, &addr);
+    if (H5_bcursor_decode_file_addr(entry_byte_cursor, f, &addr) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (!H5_addr_defined(addr))
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid entry offset");
 
     /* Decode entry length */
-    H5F_DECODE_LENGTH(f, p, size);
+    if (H5_bcursor_decode_file_hsize(entry_byte_cursor, f, &size) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (size == 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid entry size");
 
     /* Verify expected length of entry image */
-    if ((size_t)(p - *buf) != H5C__cache_image_block_entry_header_size(f))
+    end_pos = H5_bcursor_get_position(entry_byte_cursor);
+    if (end_pos - start_pos != H5C__cache_image_block_entry_header_size(f))
         HGOTO_ERROR(H5E_CACHE, H5E_BADSIZE, FAIL, "Bad entry image len");
 
     /* If parent count greater than zero, allocate array for parent
@@ -1488,7 +1488,8 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
                         "memory allocation failed for fd parent addrs buffer");
 
         for (i = 0; i < fd_parent_count; i++) {
-            H5F_addr_decode(f, &p, &(fd_parent_addrs[i]));
+            if (H5_bcursor_decode_file_addr(entry_byte_cursor, f, &(fd_parent_addrs[i])) < 0)
+                HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             if (!H5_addr_defined(fd_parent_addrs[i]))
                 HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid flush dependency parent offset");
         } /* end for */
@@ -1503,8 +1504,8 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
 #endif /* H5C_DO_MEMORY_SANITY_CHECKS */
 
     /* Copy the entry image from the cache image block */
-    H5MM_memcpy(image_ptr, p, size);
-    p += size;
+    if (H5_bcursor_read(entry_byte_cursor, size, image_ptr) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Copy data into target */
     ie_ptr->addr                 = addr;
@@ -1519,9 +1520,6 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, const uint
     ie_ptr->fd_parent_count      = (uint64_t)fd_parent_count;
     ie_ptr->fd_parent_addrs      = fd_parent_addrs;
     ie_ptr->image_ptr            = image_ptr;
-
-    /* Update buffer pointer */
-    *buf = p;
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -2447,8 +2445,7 @@ H5C__reconstruct_cache_contents(H5F_t *f, H5C_t *cache_ptr)
 {
     H5C_cache_entry_t *pf_entry_ptr = NULL; /* Pointer to prefetched entry */
     H5C_cache_entry_t *parent_ptr;          /* Pointer to parent of prefetched entry */
-    hsize_t            image_len;           /* Image length */
-    const uint8_t     *p;                   /* Pointer into image buffer */
+    H5_bcursor_t       byte_cursor;         /* Byte cursor for decoding */
     unsigned           u, v;                /* Local index variable */
     herr_t             ret_value = SUCCEED; /* Return value */
 
@@ -2467,10 +2464,12 @@ H5C__reconstruct_cache_contents(H5F_t *f, H5C_t *cache_ptr)
     assert(cache_ptr->image_len > 0);
 
     /* Decode metadata cache image header */
-    p = (uint8_t *)cache_ptr->image_buffer;
-    if (H5C__decode_cache_image_header(f, cache_ptr, &p, cache_ptr->image_len + 1) < 0)
+    if (H5_bcursor_init(cache_ptr->image_buffer, cache_ptr->image_len + 1, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
+    if (H5C__decode_cache_image_header(f, cache_ptr, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_CACHE, H5E_CANTDECODE, FAIL, "cache image header decode failed");
-    assert((size_t)(p - (uint8_t *)cache_ptr->image_buffer) < cache_ptr->image_len);
+    assert(H5_bcursor_get_position(&byte_cursor) < cache_ptr->image_len);
 
     /* The image_data_len and # of entries should be defined now */
     assert(cache_ptr->image_data_len > 0);
@@ -2478,13 +2477,12 @@ H5C__reconstruct_cache_contents(H5F_t *f, H5C_t *cache_ptr)
     assert(cache_ptr->num_entries_in_image > 0);
 
     /* Reconstruct entries in image */
-    image_len = cache_ptr->image_len;
     for (u = 0; u < cache_ptr->num_entries_in_image; u++) {
 
         /* Create the prefetched entry described by the ith
          * entry in cache_ptr->image_entrise.
          */
-        if (NULL == (pf_entry_ptr = H5C__reconstruct_cache_entry(f, cache_ptr, &image_len, &p)))
+        if (NULL == (pf_entry_ptr = H5C__reconstruct_cache_entry(f, cache_ptr, &byte_cursor)))
             HGOTO_ERROR(H5E_CACHE, H5E_SYSTEM, FAIL, "reconstruction of cache entry failed");
 
         /* Make sure different entries don't have the same address */
@@ -2698,7 +2696,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static H5C_cache_entry_t *
-H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size, const uint8_t **buf)
+H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byte_cursor)
 {
     H5C_cache_entry_t *pf_entry_ptr = NULL; /* Reconstructed cache entry */
     uint8_t            flags        = 0;
@@ -2709,17 +2707,19 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
     bool in_lru      = false;
     bool is_fd_child = false;
 #endif
+    uint16_t           tmp_u16;
+    uint8_t            byte;
+    hsize_t            tmp_hsize;
+    size_t             start_pos, end_pos;
     bool               file_is_rw;
-    const uint8_t     *p;
-    const uint8_t     *p_end     = *buf + *buf_size - 1; /* Pointer to last valid byte in buffer */
-    H5C_cache_entry_t *ret_value = NULL;                 /* Return value */
+    H5C_cache_entry_t *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
     assert(cache_ptr);
     assert(cache_ptr->num_entries_in_image > 0);
-    assert(buf && *buf);
+    assert(byte_cursor);
 
     /* Key R/W access off of whether the image will be deleted */
     file_is_rw = cache_ptr->delete_image;
@@ -2728,20 +2728,18 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
     if (NULL == (pf_entry_ptr = H5FL_CALLOC(H5C_cache_entry_t)))
         HGOTO_ERROR(H5E_CACHE, H5E_CANTALLOC, NULL, "memory allocation failed for prefetched cache entry");
 
-    /* Get pointer to buffer */
-    p = *buf;
+    start_pos = H5_bcursor_get_position(byte_cursor);
 
     /* Decode type id */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    pf_entry_ptr->prefetch_type_id = *p++;
+    if (H5_bcursor_read(byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->prefetch_type_id = byte;
     if (pf_entry_ptr->prefetch_type_id < H5AC_BT_ID || pf_entry_ptr->prefetch_type_id >= H5AC_NTYPES)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "type id is out of valid range");
 
     /* Decode flags */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    flags = *p++;
+    if (H5_bcursor_read(byte_cursor, 1, &flags) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (flags & H5C__MDCI_ENTRY_DIRTY_FLAG)
         is_dirty = true;
     if (flags & H5C__MDCI_ENTRY_IS_FD_PARENT_FLAG)
@@ -2768,54 +2766,52 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
     pf_entry_ptr->is_dirty = (is_dirty && file_is_rw);
 
     /* Decode ring */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    pf_entry_ptr->ring = *p++;
+    if (H5_bcursor_read(byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->ring = (H5C_ring_t)byte;
     if (pf_entry_ptr->ring >= (uint8_t)(H5C_RING_NTYPES))
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "ring is out of valid range");
 
     /* Decode age */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    pf_entry_ptr->age = *p++;
+    if (H5_bcursor_read(byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->age = byte;
     if (pf_entry_ptr->age > H5AC__CACHE_IMAGE__ENTRY_AGEOUT__MAX)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "entry age is out of policy range");
 
     /* Decode dependency child count */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, pf_entry_ptr->fd_child_count);
+    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->fd_child_count = tmp_u16;
     if (is_fd_parent && pf_entry_ptr->fd_child_count <= 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "parent entry has no children");
     else if (!is_fd_parent && pf_entry_ptr->fd_child_count != 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "non-parent entry has children");
 
     /* Decode dirty dependency child count */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, pf_entry_ptr->fd_dirty_child_count);
+    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->fd_dirty_child_count = tmp_u16;
     if (!file_is_rw)
         pf_entry_ptr->fd_dirty_child_count = 0;
     if (pf_entry_ptr->fd_dirty_child_count > pf_entry_ptr->fd_child_count)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid dirty flush dependency child count");
 
     /* Decode dependency parent count */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, pf_entry_ptr->fd_parent_count);
+    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->fd_parent_count = tmp_u16;
     assert((is_fd_child && pf_entry_ptr->fd_parent_count > 0) ||
            (!is_fd_child && pf_entry_ptr->fd_parent_count == 0));
 
     /* Decode index in LRU */
-    if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    INT32DECODE(p, pf_entry_ptr->lru_rank);
+    if (H5_bcursor_decode_i32(byte_cursor, &pf_entry_ptr->lru_rank) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     assert((in_lru && pf_entry_ptr->lru_rank >= 0) || (!in_lru && pf_entry_ptr->lru_rank == -1));
 
     /* Decode entry offset */
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_SIZEOF_ADDR(f), p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5F_addr_decode(f, &p, &pf_entry_ptr->addr);
+    if (H5_bcursor_decode_file_addr(byte_cursor, f, &pf_entry_ptr->addr) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Validate address range */
     eoa = H5F_get_eoa(f, H5FD_MEM_DEFAULT);
@@ -2824,14 +2820,16 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid entry address range");
 
     /* Decode entry length */
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_SIZEOF_SIZE(f), p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5F_DECODE_LENGTH(f, p, pf_entry_ptr->size);
+    if (H5_bcursor_decode_file_hsize(byte_cursor, f, &tmp_hsize) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    pf_entry_ptr->size = tmp_hsize;
     if (pf_entry_ptr->size == 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid entry size");
 
+    end_pos = H5_bcursor_get_position(byte_cursor);
+
     /* Verify expected length of entry image */
-    if ((size_t)(p - *buf) != H5C__cache_image_block_entry_header_size(f))
+    if (end_pos - start_pos != H5C__cache_image_block_entry_header_size(f))
         HGOTO_ERROR(H5E_CACHE, H5E_BADSIZE, NULL, "Bad entry image len");
 
     /* If parent count greater than zero, allocate array for parent
@@ -2846,10 +2844,8 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
                         "memory allocation failed for fd parent addrs buffer");
 
         for (u = 0; u < pf_entry_ptr->fd_parent_count; u++) {
-
-            if (H5_IS_BUFFER_OVERFLOW(p, H5F_SIZEOF_ADDR(f), p_end))
-                HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            H5F_addr_decode(f, &p, &(pf_entry_ptr->fd_parent_addrs[u]));
+            if (H5_bcursor_decode_file_addr(byte_cursor, f, &(pf_entry_ptr->fd_parent_addrs[u])) < 0)
+                HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             if (!H5_addr_defined(pf_entry_ptr->fd_parent_addrs[u]))
                 HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid flush dependency parent offset");
         } /* end for */
@@ -2864,10 +2860,8 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
 #endif /* H5C_DO_MEMORY_SANITY_CHECKS */
 
     /* Copy the entry image from the cache image block */
-    if (H5_IS_BUFFER_OVERFLOW(p, pf_entry_ptr->size, p_end))
-        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5MM_memcpy(pf_entry_ptr->image_ptr, p, pf_entry_ptr->size);
-    p += pf_entry_ptr->size;
+    if (H5_bcursor_read(byte_cursor, pf_entry_ptr->size, pf_entry_ptr->image_ptr) < 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Initialize the rest of the fields in the prefetched entry */
     /* (Only need to set non-zero/NULL/false fields, due to calloc() above) */
@@ -2879,10 +2873,6 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, hsize_t *buf_size
 
     /* Sanity checks */
     assert(pf_entry_ptr->size > 0);
-
-    /* Update buffer pointer and buffer len */
-    *buf_size -= (hsize_t)(p - *buf);
-    *buf = p;
 
     ret_value = pf_entry_ptr;
 

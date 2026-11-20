@@ -1627,7 +1627,7 @@ done:
  *-------------------------------------------------------------------------
  */
 void *
-H5O_msg_decode(H5F_t *f, H5O_t *open_oh, unsigned type_id, size_t buf_size, const unsigned char *buf)
+H5O_msg_decode(H5F_t *f, H5O_t *open_oh, unsigned type_id, H5_bcursor_t *msg_byte_cursor)
 {
     const H5O_msg_class_t *type;             /* Actual H5O class type for the ID */
     unsigned               ioflags   = 0;    /* Flags for decode routine */
@@ -1642,7 +1642,7 @@ H5O_msg_decode(H5F_t *f, H5O_t *open_oh, unsigned type_id, size_t buf_size, cons
     assert(type);
 
     /* decode */
-    if (NULL == (ret_value = (type->decode)(f, open_oh, 0, &ioflags, buf_size, buf)))
+    if (NULL == (ret_value = (type->decode)(f, open_oh, 0, &ioflags, msg_byte_cursor)))
         HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, NULL, "unable to decode message");
 
 done:

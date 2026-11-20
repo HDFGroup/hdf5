@@ -25,16 +25,17 @@
 
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5MMprivate.h" /* Memory management			*/
-#include "H5Opkg.h"      /* Object headers			*/
+#include "H5private.h"   /* Generic Functions                */
+#include "H5bcursor.h"   /* Byte cursor                      */
+#include "H5Eprivate.h"  /* Error handling                   */
+#include "H5MMprivate.h" /* Memory management                */
+#include "H5Opkg.h"      /* Object headers                   */
 
 #ifdef H5O_ENABLE_BOGUS
 
 /* PRIVATE PROTOTYPES */
 static void  *H5O__bogus_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                size_t p_size, const uint8_t *p);
+                                H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__bogus_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                 const void *_mesg);
 static size_t H5O__bogus_size(const H5F_t *f, bool disable_shared, const void *_mesg);
@@ -100,24 +101,24 @@ const H5O_msg_class_t H5O_MSG_BOGUS_INVALID[1] = {{
  */
 static void *
 H5O__bogus_decode(H5F_t *f, H5O_t H5_ATTR_NDEBUG_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                  unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                  unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    const uint8_t *p_end = p + p_size - 1;
-    H5O_bogus_t   *mesg  = NULL;
-    void          *ret_value;
+    H5O_bogus_t *mesg = NULL;
+    uint32_t     tmp_u32;
+    void        *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     /* Allocate the bogus message */
     if (NULL == (mesg = (H5O_bogus_t *)H5MM_calloc(sizeof(H5O_bogus_t))))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
-    if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT32DECODE(p, mesg->u);
+    if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    mesg->u = tmp_u32;
 
     /* Validate the bogus info */
     if (mesg->u != H5O_BOGUS_VALUE)

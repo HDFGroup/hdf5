@@ -791,10 +791,14 @@ done:
 static herr_t
 H5A__dense_copy_fh_cb(const void *obj, size_t obj_len, void *_udata)
 {
-    H5A_fh_ud_cp_t *udata     = (H5A_fh_ud_cp_t *)_udata; /* User data for fractal heap 'op' callback */
-    herr_t          ret_value = SUCCEED;                  /* Return value */
+    H5A_fh_ud_cp_t *udata = (H5A_fh_ud_cp_t *)_udata; /* User data for fractal heap 'op' callback */
+    H5_bcursor_t    byte_cursor;
+    herr_t          ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
+
+    if (H5_bcursor_init(obj, obj_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_ATTR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
     /* Decode attribute information & keep a copy */
     /* (we make a copy instead of calling the user/library callback directly in
@@ -803,8 +807,7 @@ H5A__dense_copy_fh_cb(const void *obj, size_t obj_len, void *_udata)
      *  HDF5 routine, it could attempt to re-protect that direct block for the
      *  heap, causing the HDF5 routine called to fail)
      */
-    if (NULL == (udata->attr = (H5A_t *)H5O_msg_decode(udata->f, NULL, H5O_ATTR_ID, obj_len,
-                                                       (const unsigned char *)obj)))
+    if (NULL == (udata->attr = (H5A_t *)H5O_msg_decode(udata->f, NULL, H5O_ATTR_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDECODE, FAIL, "can't decode attribute");
 
     /* Set the creation order index for the attribute */

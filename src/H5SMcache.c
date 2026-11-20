@@ -29,10 +29,11 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                    */
-#include "H5Eprivate.h"  /* Error handling		  	 */
+#include "H5bcursor.h"   /* Byte cursor                          */
+#include "H5Eprivate.h"  /* Error handling                       */
 #include "H5Fprivate.h"  /* File access                          */
 #include "H5FLprivate.h" /* Free Lists                           */
-#include "H5MMprivate.h" /* Memory management			 */
+#include "H5MMprivate.h" /* Memory management                    */
 #include "H5SMpkg.h"     /* Shared object header messages        */
 
 /****************/
@@ -187,21 +188,21 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5SM__cache_table_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                              bool H5_ATTR_UNUSED *dirty)
+H5SM__cache_table_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5F_t                 *f;            /* File pointer -- from user data */
     H5SM_master_table_t   *table = NULL; /* Shared message table that we deserializing */
     H5SM_table_cache_ud_t *udata = (H5SM_table_cache_ud_t *)_udata; /* Pointer to user data */
-    const uint8_t         *image = (const uint8_t *)_image;         /* Pointer into input buffer */
+    H5_bcursor_t           byte_cursor;                             /* Byte cursor for decoding */
     uint32_t               stored_chksum;                           /* Stored metadata checksum value */
     size_t                 u;                                       /* Counter variable for index headers */
-    void                  *ret_value = NULL;                        /* Return value */
+    int                    memcmp_ret = 0;
+    void                  *ret_value  = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(len > 0);
     assert(udata);
     assert(udata->f);
@@ -219,18 +220,26 @@ H5SM__cache_table_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
 
     /* Read number of indexes and version from file superblock */
     table->num_indexes = H5F_SOHM_NINDEXES(f);
-    assert(table->num_indexes > 0);
+    if (table->num_indexes == 0 || table->num_indexes > H5O_SHMESG_MAX_NINDEXES)
+        HGOTO_ERROR(H5E_SOHM, H5E_BADVALUE, NULL, "bad SOHM index count");
 
     /* Compute the size of the SOHM table header on disk.  This is the "table"
      * itself plus each index within the table
      */
     table->table_size = H5SM_TABLE_SIZE(f);
-    assert(table->table_size == len);
+    if (table->table_size != len)
+        HGOTO_ERROR(H5E_SOHM, H5E_BADVALUE, NULL, "bad SOHM table size");
+
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
 
     /* Check magic number */
-    if (memcmp(image, H5SM_TABLE_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5SM_TABLE_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "bad SOHM table signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Allocate space for the index headers in memory*/
     if (NULL == (table->indexes =
@@ -239,33 +248,55 @@ H5SM__cache_table_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
 
     /* Read in the index headers */
     for (u = 0; u < table->num_indexes; ++u) {
+        uint32_t tmp_u32;
+        uint16_t tmp_u16;
+        uint8_t  byte;
+
         /* Verify correct version of index list */
-        if (H5SM_LIST_VERSION != *image++)
+        if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        if (H5SM_LIST_VERSION != byte)
             HGOTO_ERROR(H5E_SOHM, H5E_VERSION, NULL, "bad shared message list version number");
 
         /* Type of the index (list or B-tree) */
-        table->indexes[u].index_type = (H5SM_index_type_t)*image++;
+        if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].index_type = (H5SM_index_type_t)byte;
 
         /* Type of messages in the index */
-        UINT16DECODE(image, table->indexes[u].mesg_types);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].mesg_types = tmp_u16;
 
         /* Minimum size of message to share */
-        UINT32DECODE(image, table->indexes[u].min_mesg_size);
+        if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].min_mesg_size = tmp_u32;
 
         /* List cutoff; fewer than this number and index becomes a list */
-        UINT16DECODE(image, table->indexes[u].list_max);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].list_max = tmp_u16;
+        if (table->indexes[u].list_max > H5O_SHMESG_MAX_LIST_SIZE)
+            HGOTO_ERROR(H5E_SOHM, H5E_BADVALUE, NULL, "ran off end of buffer while decoding");
 
         /* B-tree cutoff; more than this number and index becomes a B-tree */
-        UINT16DECODE(image, table->indexes[u].btree_min);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].btree_min = tmp_u16;
 
         /* Number of messages shared */
-        UINT16DECODE(image, table->indexes[u].num_messages);
+        if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        table->indexes[u].num_messages = tmp_u16;
 
         /* Address of the actual index */
-        H5F_addr_decode(f, &image, &(table->indexes[u].index_addr));
+        if (H5_bcursor_decode_file_addr(&byte_cursor, f, &(table->indexes[u].index_addr)) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Address of the index's heap */
-        H5F_addr_decode(f, &image, &(table->indexes[u].heap_addr));
+        if (H5_bcursor_decode_file_addr(&byte_cursor, f, &(table->indexes[u].heap_addr)) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Compute the size of a list index for this SOHM index */
         table->indexes[u].list_size = H5SM_LIST_SIZE(f, table->indexes[u].list_max);
@@ -274,10 +305,12 @@ H5SM__cache_table_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED l
     /* checksum verification already done in verify_chksum cb */
 
     /* Read in checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == table->table_size);
+    if (H5_bcursor_get_position(&byte_cursor) != table->table_size)
+        HGOTO_ERROR(H5E_FILE, H5E_BADVALUE, NULL, "bad decoded SOHM table size");
 
     /* Set return value */
     ret_value = table;
@@ -522,21 +555,21 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5SM__cache_list_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                             bool H5_ATTR_UNUSED *dirty)
+H5SM__cache_list_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5SM_list_t          *list  = NULL;                           /* The SOHM list being read in */
     H5SM_list_cache_ud_t *udata = (H5SM_list_cache_ud_t *)_udata; /* User data for callback */
     H5SM_bt2_ctx_t        ctx;                                    /* Message encoding context */
-    const uint8_t        *image = (const uint8_t *)_image;        /* Pointer into input buffer */
+    H5_bcursor_t          byte_cursor;                            /* Byte cursor for decoding */
     uint32_t              stored_chksum;                          /* Stored metadata checksum value */
     size_t                u;                                      /* Counter variable for messages in list */
-    void                 *ret_value = NULL;                       /* Return value */
+    int                   memcmp_ret = 0;
+    void                 *ret_value  = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
-    assert(image);
+    assert(_image);
     assert(len > 0);
     assert(udata);
     assert(udata->header);
@@ -553,10 +586,16 @@ H5SM__cache_list_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED le
         HGOTO_ERROR(H5E_SOHM, H5E_NOSPACE, NULL, "file allocation failed for SOHM list");
     list->header = udata->header;
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Check magic number */
-    if (memcmp(image, H5SM_LIST_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5SM_LIST_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "bad SOHM list signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* The message array is sized for list_max entries; a list index always
      * holds at most that many before it is promoted to a B-tree. Reject a
@@ -569,19 +608,19 @@ H5SM__cache_list_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED le
     /* Read messages into the list array */
     ctx.sizeof_addr = H5F_SIZEOF_ADDR(udata->f);
     for (u = 0; u < udata->header->num_messages; u++) {
-        if (H5SM__message_decode(image, &(list->messages[u]), &ctx) < 0)
+        if (H5SM__message_decode(&byte_cursor, &(list->messages[u]), &ctx) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "can't decode shared message");
-
-        image += H5SM_SOHM_ENTRY_SIZE(udata->f);
     } /* end for */
 
     /* checksum verification already done in verify_chksum cb */
 
     /* Read in checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) <= udata->header->list_size);
+    if (H5_bcursor_get_position(&byte_cursor) > udata->header->list_size)
+        HGOTO_ERROR(H5E_FILE, H5E_BADVALUE, NULL, "bad decoded SOHM list size");
 
     /* Initialize the rest of the array */
     for (u = udata->header->num_messages; u < udata->header->list_max; u++)

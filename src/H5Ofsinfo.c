@@ -22,6 +22,7 @@
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
 #include "H5private.h"   /* Generic Functions    */
+#include "H5bcursor.h"   /* Byte cursor          */
 #include "H5Eprivate.h"  /* Error handling       */
 #include "H5Fpkg.h"      /* File access          */
 #include "H5FLprivate.h" /* Free lists           */
@@ -29,7 +30,7 @@
 
 /* PRIVATE PROTOTYPES */
 static void  *H5O__fsinfo_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
-                                 size_t p_size, const uint8_t *p);
+                                 H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__fsinfo_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                  const void *_mesg);
 static void  *H5O__fsinfo_copy(const void *_mesg, void *_dest);
@@ -88,18 +89,18 @@ H5FL_DEFINE_STATIC(H5O_fsinfo_t);
  */
 static void *
 H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                   unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                   unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_fsinfo_t  *fsinfo = NULL;              /* File space info message */
-    H5F_mem_page_t ptype;                      /* Memory type for iteration */
-    unsigned       vers;                       /* Message version */
-    const uint8_t *p_end     = p + p_size - 1; /* End of the p buffer */
+    uint8_t        byte;
+    H5O_fsinfo_t  *fsinfo = NULL; /* File space info message */
+    H5F_mem_page_t ptype;         /* Memory type for iteration */
+    unsigned       vers;          /* Message version */
     void          *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     /* Allocate space for message */
     if (NULL == (fsinfo = H5FL_CALLOC(H5O_fsinfo_t)))
@@ -109,9 +110,9 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         fsinfo->fs_addr[ptype - 1] = HADDR_UNDEF;
 
     /* Version of message */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    vers = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    vers = byte;
 
     if (vers == H5O_FSINFO_VERSION_0) {
         H5F_file_space_type_t strategy;      /* Strategy */
@@ -124,10 +125,13 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         fsinfo->pgend_meta_thres    = H5F_FILE_SPACE_PGEND_META_THRES;
         fsinfo->eoa_pre_fsm_fsalloc = HADDR_UNDEF;
 
-        if (H5_IS_BUFFER_OVERFLOW(p, 1 + H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        strategy = (H5F_file_space_type_t)*p++; /* File space strategy */
-        H5F_DECODE_LENGTH(f, p, threshold);     /* Free-space section threshold */
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        strategy = (H5F_file_space_type_t)byte;
+
+        /* Free-space section threshold */
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &threshold) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Map version 0 (deprecated) to version 1 message */
         switch (strategy) {
@@ -138,10 +142,8 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
                 if (HADDR_UNDEF == (fsinfo->eoa_pre_fsm_fsalloc = H5F_get_eoa(f, H5FD_MEM_DEFAULT)))
                     HGOTO_ERROR(H5E_FILE, H5E_CANTGET, NULL, "unable to get file size");
                 for (type = H5FD_MEM_SUPER; type < H5FD_MEM_NTYPES; type++) {
-                    if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL,
-                                    "ran off end of input buffer while decoding");
-                    H5F_addr_decode(f, &p, &(fsinfo->fs_addr[type - 1]));
+                    if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(fsinfo->fs_addr[type - 1])) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
                 }
                 break;
 
@@ -168,41 +170,49 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         fsinfo->mapped  = true;
     }
     else {
+        uint16_t tmp_u16;
+
         if (vers < H5O_FSINFO_VERSION_1)
             HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, NULL, "bad version number");
 
         fsinfo->version = vers;
-        if (H5_IS_BUFFER_OVERFLOW(p, 1 + 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        fsinfo->strategy = (H5F_fspace_strategy_t)*p++; /* File space strategy */
-        fsinfo->persist  = *p++;                        /* Free-space persist or not */
 
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, p, fsinfo->threshold); /* Free-space section threshold */
+        /* File space strategy */
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fsinfo->strategy = (H5F_fspace_strategy_t)byte;
 
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, p, fsinfo->page_size); /* File space page size */
+        /* Free-space persist or not */
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fsinfo->persist = byte;
+
+        /* Free-space section threshold */
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->threshold) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+        /* File space page size */
+        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->page_size) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
         /* Basic sanity check */
         if (fsinfo->page_size == 0 || fsinfo->page_size > H5F_FILE_SPACE_PAGE_SIZE_MAX)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid page size in file space info");
 
-        if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        UINT16DECODE(p, fsinfo->pgend_meta_thres); /* Page end metadata threshold */
+        /* Page end metadata threshold */
+        if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        fsinfo->pgend_meta_thres = tmp_u16;
 
-        if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        H5F_addr_decode(f, &p,
-                        &(fsinfo->eoa_pre_fsm_fsalloc)); /* EOA before free-space header and section info */
+        /* EOA before free-space header and section info */
+        if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(fsinfo->eoa_pre_fsm_fsalloc)) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Decode addresses of free space managers, if persisting */
         if (fsinfo->persist)
             for (ptype = H5F_MEM_PAGE_SUPER; ptype < H5F_MEM_PAGE_NTYPES; ptype++) {
-                if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-                H5F_addr_decode(f, &p, &(fsinfo->fs_addr[ptype - 1]));
+                if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(fsinfo->fs_addr[ptype - 1])) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             }
         fsinfo->mapped = false;
     }

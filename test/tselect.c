@@ -24,7 +24,8 @@
 #define H5S_TESTING
 
 #include "testhdf5.h"
-#include "H5Spkg.h" /* Dataspaces                */
+#include "H5Spkg.h"    /* Dataspaces                */
+#include "H5bcursor.h" /* Byte cursor               */
 
 #define FILENAME "tselect.h5"
 
@@ -16063,15 +16064,15 @@ test_h5s_set_extent_none(void)
 static void
 test_select_deserialize_invalid(void)
 {
-    uint8_t        hyper_bad_rank[14];
-    uint8_t        point_bad_rank[13];
-    uint8_t        short_selection_type[1] = {0};
-    uint8_t        type_only[4];
-    uint8_t        none_selection[16];
-    uint8_t       *w;
-    const uint8_t *r;
-    H5S_t         *space = NULL;
-    herr_t         ret;
+    H5_bcursor_t byte_cursor;
+    uint8_t      hyper_bad_rank[14];
+    uint8_t      point_bad_rank[13];
+    uint8_t      short_selection_type[1] = {0};
+    uint8_t      type_only[4];
+    uint8_t      none_selection[16];
+    uint8_t     *w;
+    H5S_t       *space = NULL;
+    herr_t       ret;
 
     TESTING("deserialization of malformed serialized selections");
 
@@ -16082,10 +16083,12 @@ test_select_deserialize_invalid(void)
     *w++ = H5S_SELECT_INFO_ENC_SIZE_4;
     UINT32ENCODE(w, (uint32_t)H5S_MAX_RANK + 1);
 
-    r = hyper_bad_rank;
+    ret = H5_bcursor_init(hyper_bad_rank, sizeof(hyper_bad_rank), &byte_cursor);
+    CHECK(ret, FAIL, "H5_bcursor_init");
+
     H5E_BEGIN_TRY
     {
-        ret = H5S_SELECT_DESERIALIZE(&space, &r, sizeof(hyper_bad_rank));
+        ret = H5S_SELECT_DESERIALIZE(&space, &byte_cursor);
     }
     H5E_END_TRY
     VERIFY(ret, FAIL, "H5S_SELECT_DESERIALIZE");
@@ -16098,19 +16101,23 @@ test_select_deserialize_invalid(void)
     *w++ = H5S_SELECT_INFO_ENC_SIZE_4;
     UINT32ENCODE(w, (uint32_t)H5S_MAX_RANK + 1);
 
-    r = point_bad_rank;
+    ret = H5_bcursor_init(point_bad_rank, sizeof(point_bad_rank), &byte_cursor);
+    CHECK(ret, FAIL, "H5_bcursor_init");
+
     H5E_BEGIN_TRY
     {
-        ret = H5S_SELECT_DESERIALIZE(&space, &r, sizeof(point_bad_rank));
+        ret = H5S_SELECT_DESERIALIZE(&space, &byte_cursor);
     }
     H5E_END_TRY
     VERIFY(ret, FAIL, "H5S_SELECT_DESERIALIZE");
     VERIFY(space, NULL, "H5S_SELECT_DESERIALIZE");
 
-    r = short_selection_type;
+    ret = H5_bcursor_init(short_selection_type, 0, &byte_cursor);
+    CHECK(ret, FAIL, "H5_bcursor_init");
+
     H5E_BEGIN_TRY
     {
-        ret = H5S_SELECT_DESERIALIZE(&space, &r, 0);
+        ret = H5S_SELECT_DESERIALIZE(&space, &byte_cursor);
     }
     H5E_END_TRY
     VERIFY(ret, FAIL, "H5S_SELECT_DESERIALIZE");
@@ -16122,10 +16129,12 @@ test_select_deserialize_invalid(void)
     w = type_only;
     UINT32ENCODE(w, (uint32_t)H5S_SEL_HYPERSLABS);
 
-    r = type_only;
+    ret = H5_bcursor_init(type_only, sizeof(type_only), &byte_cursor);
+    CHECK(ret, FAIL, "H5_bcursor_init");
+
     H5E_BEGIN_TRY
     {
-        ret = H5S_SELECT_DESERIALIZE(&space, &r, sizeof(type_only));
+        ret = H5S_SELECT_DESERIALIZE(&space, &byte_cursor);
     }
     H5E_END_TRY
     VERIFY(ret, FAIL, "H5S_SELECT_DESERIALIZE");
@@ -16136,8 +16145,10 @@ test_select_deserialize_invalid(void)
     UINT32ENCODE(w, (uint32_t)H5S_NONE_VERSION_1);
     memset(w, 0, 8);
 
-    r   = none_selection;
-    ret = H5S_SELECT_DESERIALIZE(&space, &r, SIZE_MAX);
+    ret = H5_bcursor_init(none_selection, SIZE_MAX, &byte_cursor);
+    CHECK(ret, FAIL, "H5_bcursor_init");
+
+    ret = H5S_SELECT_DESERIALIZE(&space, &byte_cursor);
     CHECK(ret, FAIL, "H5S_SELECT_DESERIALIZE");
     CHECK_PTR(space, "H5S_SELECT_DESERIALIZE");
     ret = H5S_close(space);

@@ -49,6 +49,7 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                    */
+#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5CXprivate.h" /* API Contexts                         */
 #include "H5Dpkg.h"      /* Dataset functions                    */
 #include "H5Eprivate.h"  /* Error handling                       */
@@ -671,29 +672,27 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
 
     /* Decode heap block if it exists and we don't already have the list of mappings */
     if (!layout->storage.u.virt.list && layout->storage.u.virt.serial_list_hobjid.addr != HADDR_UNDEF) {
-        const uint8_t *heap_block_p;
-        const uint8_t *heap_block_p_end;
-        uint8_t        heap_vers;
-        size_t         block_size = 0;
-        size_t         tmp_size;
-        hsize_t        tmp_hsize = 0;
-        uint32_t       stored_chksum;
-        uint32_t       computed_chksum;
-        size_t         first_same_file       = SIZE_MAX;
-        bool           clear_file_hash_table = false;
+        H5_bcursor_t byte_cursor;
+        uint8_t      heap_vers;
+        size_t       block_size = 0;
+        size_t       tmp_size;
+        hsize_t      tmp_hsize = 0;
+        uint32_t     stored_chksum;
+        uint32_t     computed_chksum;
+        size_t       first_same_file       = SIZE_MAX;
+        bool         clear_file_hash_table = false;
 
         /* Read heap */
         if (NULL == (heap_block = (uint8_t *)H5HG_read(f, &(layout->storage.u.virt.serial_list_hobjid), NULL,
                                                        &block_size)))
             HGOTO_ERROR(H5E_OHDR, H5E_READERROR, FAIL, "Unable to read global heap block");
 
-        heap_block_p     = (const uint8_t *)heap_block;
-        heap_block_p_end = heap_block_p + block_size - 1;
+        if (H5_bcursor_init(heap_block, block_size, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
         /* Decode the version number of the heap block encoding */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, 1, heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        heap_vers = (uint8_t)*heap_block_p++;
+        if (H5_bcursor_read(&byte_cursor, 1, &heap_vers) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         assert(H5O_LAYOUT_VDS_GH_ENC_VERS_0 == 0);
         if (heap_vers > (uint8_t)H5O_LAYOUT_VDS_GH_ENC_VERS_1)
@@ -702,9 +701,8 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                         (unsigned)H5O_LAYOUT_VDS_GH_ENC_VERS_1, (unsigned)heap_vers);
 
         /* Number of entries */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, H5F_sizeof_size(f), heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+        if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Allocate entry list */
         if (tmp_hsize > 0) {
@@ -722,23 +720,17 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
 
         /* Decode each entry */
         for (size_t i = 0; i < layout->storage.u.virt.list_nused; i++) {
-            H5O_storage_virtual_ent_t *ent = &layout->storage.u.virt.list[i]; /* Convenience pointer */
-            ptrdiff_t                  avail_buffer_space;
+            H5O_storage_virtual_ent_t *ent   = &layout->storage.u.virt.list[i]; /* Convenience pointer */
             uint8_t                    flags = 0;
-
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
 
             /* Flags */
             if (heap_vers >= H5O_LAYOUT_VDS_GH_ENC_VERS_1) {
-                flags = *heap_block_p++;
+                if (H5_bcursor_read(&byte_cursor, 1, &flags) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 if (flags & ~H5O_LAYOUT_ALL_VDS_FLAGS)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "bad flag value for VDS mapping");
             }
-
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
 
             /* Source file name */
             if (flags & H5O_LAYOUT_VDS_SOURCE_SAME_FILE) {
@@ -766,13 +758,11 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             }
             else {
                 if (flags & H5O_LAYOUT_VDS_SOURCE_FILE_SHARED) {
-                    if (avail_buffer_space < H5F_SIZEOF_SIZE(f))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-
                     /* Source file is shared (stored in another entry), decode origin entry number
                      */
-                    H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+                    if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+                        HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
                     H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                     if ((size_t)tmp_hsize >= i)
                         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
@@ -783,32 +773,31 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                     ent->source_file_name = layout->storage.u.virt.list[tmp_hsize].source_file_name;
                 }
                 else {
-                    tmp_size = strnlen((const char *)heap_block_p, (size_t)avail_buffer_space);
-                    if (tmp_size == (size_t)avail_buffer_space)
+                    tmp_size = H5_bcursor_strnlen(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor));
+                    if (tmp_size == H5_bcursor_get_num_bytes(&byte_cursor))
                         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding - unterminated source file "
+                                    "ran off end of buffer while decoding - unterminated source file "
                                     "name string");
                     else
                         tmp_size += 1; /* Add space for NUL terminator */
 
                     /* Check for source dataset name in hash table and add it if not found */
-                    H5D_VIRTUAL_FIND_OR_ADD_NAME(file, layout, heap_block_p, tmp_size - 1, ent, FAIL);
+                    H5D_VIRTUAL_FIND_OR_ADD_NAME(file, layout, H5_bcursor_get_buf_ptr(&byte_cursor),
+                                                 tmp_size - 1, ent, FAIL);
 
                     /* Advance pointer */
-                    heap_block_p += tmp_size;
+                    if (H5_bcursor_skip(&byte_cursor, tmp_size) < 0)
+                        HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
             }
 
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
             /* Source dataset name */
             if (flags & H5O_LAYOUT_VDS_SOURCE_DSET_SHARED) {
-                if (avail_buffer_space < H5F_SIZEOF_SIZE(f))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-
                 /* Source dataset is shared (stored in another entry), decode origin entry number
                  */
-                H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+                if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
                 H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                 if ((size_t)tmp_hsize >= i)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
@@ -819,40 +808,31 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                 ent->source_dset_name = layout->storage.u.virt.list[tmp_hsize].source_dset_name;
             }
             else {
-                tmp_size = strnlen((const char *)heap_block_p, (size_t)avail_buffer_space);
-                if (tmp_size == (size_t)avail_buffer_space)
+                tmp_size = H5_bcursor_strnlen(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor));
+                if (tmp_size == H5_bcursor_get_num_bytes(&byte_cursor))
                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                "ran off end of input buffer while decoding - unterminated source dataset "
+                                "ran off end of buffer while decoding - unterminated source dataset "
                                 "name string");
                 else
                     tmp_size += 1; /* Add space for NUL terminator */
 
                 /* Check for source dataset name in hash table and add it if not found */
-                H5D_VIRTUAL_FIND_OR_ADD_NAME(dset, layout, heap_block_p, tmp_size - 1, ent, FAIL);
+                H5D_VIRTUAL_FIND_OR_ADD_NAME(dset, layout, H5_bcursor_get_buf_ptr(&byte_cursor), tmp_size - 1,
+                                             ent, FAIL);
 
                 /* Advance pointer */
-                heap_block_p += tmp_size;
+                if (H5_bcursor_skip(&byte_cursor, tmp_size) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             }
 
             /* Source selection */
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding layout");
-
-            if (H5S_SELECT_DESERIALIZE(&ent->source_select, &heap_block_p, (size_t)(avail_buffer_space)) < 0)
+            if (H5S_SELECT_DESERIALIZE(&ent->source_select, &byte_cursor) < 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, FAIL, "can't decode source space selection");
 
             /* Virtual selection */
 
             /* Buffer space must be updated after previous deserialization */
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding layout");
-
-            if (H5S_SELECT_DESERIALIZE(&ent->source_dset.virtual_select, &heap_block_p,
-                                       (size_t)(avail_buffer_space)) < 0)
+            if (H5S_SELECT_DESERIALIZE(&ent->source_dset.virtual_select, &byte_cursor) < 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, FAIL, "can't decode virtual space selection");
 
             /* Parse source file and dataset names for "printf"
@@ -906,9 +886,8 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
         }
 
         /* Read stored checksum */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, 4, heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT32DECODE(heap_block_p, stored_chksum);
+        if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Compute checksum */
         computed_chksum = H5_checksum_metadata(heap_block, block_size - (size_t)4, 0);
@@ -918,7 +897,7 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "incorrect metadata checksum for global heap block");
 
         /* Verify that the heap block size is correct */
-        if ((size_t)(heap_block_p - heap_block) != block_size)
+        if (H5_bcursor_get_position(&byte_cursor) != block_size)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "incorrect heap block size");
 
         /* Clear hash tables if requested */

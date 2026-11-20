@@ -3938,8 +3938,10 @@ done:
 H5T_t *
 H5T_decode(size_t buf_size, const unsigned char *buf)
 {
-    H5F_t *f         = NULL; /* Fake file structure*/
-    H5T_t *ret_value = NULL; /* Return value */
+    H5_bcursor_t byte_cursor;
+    uint8_t      byte;
+    H5F_t       *f         = NULL; /* Fake file structure*/
+    H5T_t       *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI_NOINIT
 
@@ -3947,22 +3949,29 @@ H5T_decode(size_t buf_size, const unsigned char *buf)
     if (NULL == (f = H5F_fake_alloc((uint8_t)0)))
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL, "can't allocate fake file struct");
 
-    if (buf_size != SIZE_MAX && H5_IS_BUFFER_OVERFLOW(buf, 1, buf + buf_size - 1))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "buffer too small to be datatype message");
+    if (buf_size == SIZE_MAX) {
+        if (H5_bcursor_init_size_unknown(buf, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+    }
+    else {
+        if (H5_bcursor_init(buf, buf_size, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+    }
 
     /* Decode the type of the information */
-    if (*buf++ != H5O_DTYPE_ID)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5O_DTYPE_ID)
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "not an encoded datatype");
 
-    if (buf_size != SIZE_MAX && H5_IS_BUFFER_OVERFLOW(buf, 1, buf + buf_size - 1))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "buffer too small to be datatype message");
-
     /* Decode the version of the datatype information */
-    if (*buf++ != H5T_ENCODE_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5T_ENCODE_VERSION)
         HGOTO_ERROR(H5E_DATATYPE, H5E_VERSION, NULL, "unknown version of encoded datatype");
 
     /* Decode the serialized datatype message */
-    if (NULL == (ret_value = (H5T_t *)H5O_msg_decode(f, NULL, H5O_DTYPE_ID, buf_size, buf)))
+    if (NULL == (ret_value = (H5T_t *)H5O_msg_decode(f, NULL, H5O_DTYPE_ID, &byte_cursor)))
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, NULL, "can't decode object");
 
     /* Mark datatype as being in memory now */
@@ -3971,6 +3980,7 @@ H5T_decode(size_t buf_size, const unsigned char *buf)
 
     /* No VOL object */
     ret_value->vol_obj = NULL;
+
 done:
     /* Release fake file structure */
     if (f && H5F_fake_free(f) < 0)

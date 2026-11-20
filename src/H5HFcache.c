@@ -28,13 +28,14 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5ACprivate.h" /* Metadata cache			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
+#include "H5private.h"   /* Generic Functions                        */
+#include "H5bcursor.h"   /* Byte cursor                              */
+#include "H5ACprivate.h" /* Metadata cache                           */
+#include "H5Eprivate.h"  /* Error handling                           */
 #include "H5FLprivate.h" /* Free Lists                               */
-#include "H5HFpkg.h"     /* Fractal heaps			*/
-#include "H5MFprivate.h" /* File memory management		*/
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5HFpkg.h"     /* Fractal heaps                            */
+#include "H5MFprivate.h" /* File memory management                   */
+#include "H5MMprivate.h" /* Memory management                        */
 
 /****************/
 /* Local Macros */
@@ -58,9 +59,9 @@
 /********************/
 
 /* Local encode/decode routines */
-static herr_t H5HF__hdr_prefix_decode(H5HF_hdr_t *hdr, const uint8_t **image_ref);
+static herr_t H5HF__hdr_prefix_decode(H5HF_hdr_t *hdr, H5_bcursor_t *hdr_byte_cursor);
 static herr_t H5HF__dtable_encode(H5F_t *f, uint8_t **pp, const H5HF_dtable_t *dtable);
-static herr_t H5HF__dtable_decode(H5F_t *f, const uint8_t **pp, H5HF_dtable_t *dtable);
+static herr_t H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *dtable);
 
 /* Metadata cache (H5AC) callbacks */
 static herr_t H5HF__cache_hdr_get_initial_load_size(void *udata, size_t *image_len);
@@ -190,32 +191,44 @@ H5FL_BLK_DEFINE(direct_block);
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5HF__hdr_prefix_decode(H5HF_hdr_t *hdr, const uint8_t **image_ref)
+H5HF__hdr_prefix_decode(H5HF_hdr_t *hdr, H5_bcursor_t *hdr_byte_cursor)
 {
-    const uint8_t *image     = *image_ref; /* Pointer into into supplied image */
-    herr_t         ret_value = SUCCEED;    /* Return value */
+    uint16_t tmp_u16;
+    uint8_t  byte;
+    int      memcmp_ret = 0;
+    herr_t   ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
     assert(hdr);
-    assert(image);
+    assert(hdr_byte_cursor);
 
     /* Magic number */
-    if (memcmp(image, H5HF_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(hdr_byte_cursor, H5HF_HDR_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "wrong fractal heap header signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(hdr_byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5HF_HDR_VERSION)
+    if (H5_bcursor_read(hdr_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    if (byte != H5HF_HDR_VERSION)
         HGOTO_ERROR(H5E_HEAP, H5E_VERSION, FAIL, "wrong fractal heap header version");
 
     /* General heap information */
-    UINT16DECODE(image, hdr->id_len);     /* Heap ID length */
-    UINT16DECODE(image, hdr->filter_len); /* I/O filters' encoded length */
 
-    /* Update the image buffer pointer */
-    *image_ref = image;
+    /* Heap ID length */
+    if (H5_bcursor_decode_u16(hdr_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    hdr->id_len = tmp_u16;
+
+    /* I/O filters' encoded length */
+    if (H5_bcursor_decode_u16(hdr_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    hdr->filter_len = tmp_u16;
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -233,37 +246,55 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5HF__dtable_decode(H5F_t *f, const uint8_t **pp, H5HF_dtable_t *dtable)
+H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *dtable)
 {
-    FUNC_ENTER_PACKAGE_NOERR
+    uint16_t tmp_u16;
+    hsize_t  tmp_hsize;
+    herr_t   ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
 
     /* Check arguments */
     assert(f);
-    assert(pp && *pp);
+    assert(dtable_byte_cursor);
     assert(dtable);
 
     /* Table width */
-    UINT16DECODE(*pp, dtable->cparam.width);
+    if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->cparam.width = tmp_u16;
 
     /* Starting block size */
-    H5F_DECODE_LENGTH(f, *pp, dtable->cparam.start_block_size);
+    if (H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->cparam.start_block_size = tmp_hsize;
 
     /* Maximum direct block size */
-    H5F_DECODE_LENGTH(f, *pp, dtable->cparam.max_direct_size);
+    if (H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->cparam.max_direct_size = tmp_hsize;
 
     /* Maximum heap size (as # of bits) */
-    UINT16DECODE(*pp, dtable->cparam.max_index);
+    if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->cparam.max_index = tmp_u16;
 
     /* Starting # of rows in root indirect block */
-    UINT16DECODE(*pp, dtable->cparam.start_root_rows);
+    if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->cparam.start_root_rows = tmp_u16;
 
     /* Address of table */
-    H5F_addr_decode(f, pp, &(dtable->table_addr));
+    if (H5_bcursor_decode_file_addr(dtable_byte_cursor, f, &(dtable->table_addr)) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Current # of rows in root indirect block */
-    UINT16DECODE(*pp, dtable->curr_root_rows);
+    if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    dtable->curr_root_rows = tmp_u16;
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5HF__dtable_decode() */
 
 /*-------------------------------------------------------------------------
@@ -362,24 +393,26 @@ H5HF__cache_hdr_get_initial_load_size(void *_udata, size_t *image_len)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5HF__cache_hdr_get_final_load_size(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED image_len, void *_udata,
-                                    size_t *actual_len)
+H5HF__cache_hdr_get_final_load_size(const void *_image, size_t image_len, void *_udata, size_t *actual_len)
 {
-    H5HF_hdr_t           hdr;                                       /* Temporary fractal heap header */
-    const uint8_t       *image     = (const uint8_t *)_image;       /* Pointer into into supplied image */
-    H5HF_hdr_cache_ud_t *udata     = (H5HF_hdr_cache_ud_t *)_udata; /* User data for callback */
-    herr_t               ret_value = SUCCEED;                       /* Return value */
+    H5HF_hdr_t           hdr;                                   /* Temporary fractal heap header */
+    H5HF_hdr_cache_ud_t *udata = (H5HF_hdr_cache_ud_t *)_udata; /* User data for callback */
+    H5_bcursor_t         byte_cursor;
+    herr_t               ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(udata);
     assert(actual_len);
     assert(*actual_len == image_len);
 
+    if (H5_bcursor_init(_image, image_len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Deserialize the fractal heap header's prefix */
-    if (H5HF__hdr_prefix_decode(&hdr, &image) < 0)
+    if (H5HF__hdr_prefix_decode(&hdr, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, FAIL, "can't decode fractal heap header prefix");
 
     /* Check for I/O filter info on this heap */
@@ -446,15 +479,15 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 {
     H5HF_hdr_t          *hdr   = NULL;                          /* Fractal heap info */
     H5HF_hdr_cache_ud_t *udata = (H5HF_hdr_cache_ud_t *)_udata; /* User data for callback */
-    const uint8_t       *image = (const uint8_t *)_image;       /* Pointer into into supplied image */
-    uint32_t             stored_chksum;                         /* Stored metadata checksum value */
-    uint8_t              heap_flags;                            /* Status flags for heap */
-    void                *ret_value = NULL;                      /* Return value */
+    H5_bcursor_t         byte_cursor;
+    uint32_t             stored_chksum;    /* Stored metadata checksum value */
+    uint8_t              heap_flags;       /* Status flags for heap */
+    void                *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(len > 0);
     assert(udata);
     assert(dirty);
@@ -463,39 +496,65 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     if (NULL == (hdr = H5HF__hdr_alloc(udata->f)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Deserialize the fractal heap header's prefix */
-    if (H5HF__hdr_prefix_decode(hdr, &image) < 0)
+    if (H5HF__hdr_prefix_decode(hdr, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, NULL, "can't decode fractal heap header prefix");
 
     /* Heap status flags */
     /* (bit 0: "huge" object IDs have wrapped) */
     /* (bit 1: checksum direct blocks) */
-    heap_flags            = *image++;
+    if (H5_bcursor_read(&byte_cursor, 1, &heap_flags) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     hdr->huge_ids_wrapped = heap_flags & H5HF_HDR_FLAGS_HUGE_ID_WRAPPED;
     hdr->checksum_dblocks = heap_flags & H5HF_HDR_FLAGS_CHECKSUM_DBLOCKS;
 
     /* "Huge" object information */
-    UINT32DECODE(image, hdr->max_man_size);                 /* Max. size of "managed" objects */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->huge_next_id);  /* Next ID to use for "huge" object */
-    H5F_addr_decode(udata->f, &image, &hdr->huge_bt2_addr); /* Address of "huge" object tracker B-tree */
+
+    /* Max. size of "managed" objects */
+    if (H5_bcursor_decode_u32(&byte_cursor, &hdr->max_man_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Next ID to use for "huge" object */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->huge_next_id) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Address of "huge" object tracker B-tree */
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &hdr->huge_bt2_addr) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* "Managed" object free space information */
-    H5F_DECODE_LENGTH(udata->f, image,
-                      hdr->total_man_free);           /* Internal free space in managed direct blocks */
-    H5F_addr_decode(udata->f, &image, &hdr->fs_addr); /* Address of free section header */
+
+    /* Internal free space in managed direct blocks */
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->total_man_free) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
+    /* Address of free section header */
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &hdr->fs_addr) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Heap statistics */
-    H5F_DECODE_LENGTH(udata->f, image, hdr->man_size);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->man_alloc_size);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->man_iter_off);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->man_nobjs);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->huge_size);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->huge_nobjs);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->tiny_size);
-    H5F_DECODE_LENGTH(udata->f, image, hdr->tiny_nobjs);
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->man_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->man_alloc_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->man_iter_off) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->man_nobjs) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->huge_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->huge_nobjs) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->tiny_size) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->tiny_nobjs) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Managed objects' doubling-table info */
-    if (H5HF__dtable_decode(hdr->f, &image, &(hdr->man_dtable)) < 0)
+    if (H5HF__dtable_decode(hdr->f, &byte_cursor, &(hdr->man_dtable)) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTENCODE, NULL, "unable to encode managed obj. doubling table info");
 
     /* Set the fractal heap header's 'base' size */
@@ -503,14 +562,18 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */
-    assert((size_t)(image - (const uint8_t *)_image) == (hdr->heap_size - H5HF_SIZEOF_CHKSUM));
+    if (H5_bcursor_get_position(&byte_cursor) != (hdr->heap_size - H5HF_SIZEOF_CHKSUM))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "bad decoded fractal heap header size");
 
     /* Check for I/O filter information to decode */
     if (hdr->filter_len > 0) {
         H5O_pline_t *pline; /* Pipeline information from the header on disk */
+        uint32_t     tmp_u32;
+        hsize_t      tmp_hsize;
 
         /* Sanity check */
-        assert(len > hdr->heap_size); /* A header with filter info is > than a standard header */
+        if (len <= hdr->heap_size) /* A header with filter info is > than a standard header */
+            HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "invalid fractal heap header size");
 
         /* Compute the heap header's size */
         hdr->heap_size += (size_t)(hdr->sizeof_size /* Size of size for filtered root direct block */
@@ -518,17 +581,18 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
                                    + hdr->filter_len); /* Size of encoded I/O filter info */
 
         /* Decode the size of a filtered root direct block */
-        H5F_DECODE_LENGTH(udata->f, image, hdr->pline_root_direct_size);
+        if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &tmp_hsize) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        hdr->pline_root_direct_size = tmp_hsize;
 
         /* Decode the filter mask for a filtered root direct block */
-        UINT32DECODE(image, hdr->pline_root_direct_filter_mask);
+        if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        hdr->pline_root_direct_filter_mask = tmp_u32;
 
         /* Decode I/O filter information */
-        if (NULL == (pline = (H5O_pline_t *)H5O_msg_decode(hdr->f, NULL, H5O_PLINE_ID, len, image)))
+        if (NULL == (pline = (H5O_pline_t *)H5O_msg_decode(hdr->f, NULL, H5O_PLINE_ID, &byte_cursor)))
             HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, NULL, "can't decode I/O pipeline filters");
-
-        /* Advance past filter info to checksum */
-        image += hdr->filter_len;
 
         /* Copy the information into the header's I/O pipeline structure */
         if (NULL == H5O_msg_copy(H5O_PLINE_ID, pline, &(hdr->pline)))
@@ -539,10 +603,12 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     } /* end if */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == hdr->heap_size);
+    if (H5_bcursor_get_position(&byte_cursor) != hdr->heap_size)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "bad decoded fractal heap header size");
 
     /* Finish initialization of heap header */
     if (H5HF__hdr_finish_init(hdr) < 0)
@@ -901,22 +967,24 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len, void *_udata,
-                               bool H5_ATTR_UNUSED *dirty)
+H5HF__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5HF_hdr_t             *hdr;                                       /* Shared fractal heap information */
     H5HF_iblock_cache_ud_t *udata  = (H5HF_iblock_cache_ud_t *)_udata; /* User data for callback */
     H5HF_indirect_t        *iblock = NULL;                             /* Indirect block info */
-    const uint8_t          *image  = (const uint8_t *)_image;          /* Pointer into raw data buffer */
-    haddr_t                 heap_addr;        /* Address of heap header in the file */
-    uint32_t                stored_chksum;    /* Stored metadata checksum value */
-    unsigned                u;                /* Local index variable */
-    void                   *ret_value = NULL; /* Return value */
+    H5_bcursor_t            byte_cursor;
+    haddr_t                 heap_addr;     /* Address of heap header in the file */
+    uint32_t                stored_chksum; /* Stored metadata checksum value */
+    unsigned                u;             /* Local index variable */
+    uint64_t                tmp_u64;
+    uint8_t                 byte;
+    int                     memcmp_ret = 0;
+    void                   *ret_value  = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(udata);
     assert(dirty);
     hdr = udata->par_info->hdr;
@@ -945,17 +1013,26 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* sanity check */
     assert(iblock->size == len);
 
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Magic number */
-    if (memcmp(image, H5HF_IBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5HF_IBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "wrong fractal heap indirect block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5HF_IBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5HF_IBLOCK_VERSION)
         HGOTO_ERROR(H5E_HEAP, H5E_VERSION, NULL, "wrong fractal heap direct block version");
 
     /* Address of heap that owns this block */
-    H5F_addr_decode(udata->f, &image, &heap_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &heap_addr) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(heap_addr, hdr->heap_addr))
         HGOTO_ERROR(H5E_HEAP, H5E_CANTLOAD, NULL, "incorrect heap header address for direct block");
 
@@ -984,7 +1061,9 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     } /* end else */
 
     /* Offset of heap within the heap's address space */
-    UINT64DECODE_VAR(image, iblock->block_off, hdr->heap_off_size);
+    if (H5_bcursor_decode_var_u64(&byte_cursor, hdr->heap_off_size, &tmp_u64) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    iblock->block_off = tmp_u64;
 
     /* Allocate & decode child block entry tables */
     assert(iblock->nrows > 0);
@@ -1008,7 +1087,8 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
 
     for (u = 0; u < (iblock->nrows * hdr->man_dtable.cparam.width); u++) {
         /* Decode child block address */
-        H5F_addr_decode(udata->f, &image, &(iblock->ents[u].addr));
+        if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &(iblock->ents[u].addr)) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Check for heap with I/O filters */
         if (hdr->filter_len > 0) {
@@ -1017,8 +1097,13 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
 
             /* Decode extra information for direct blocks */
             if (u < (hdr->man_dtable.max_direct_rows * hdr->man_dtable.cparam.width)) {
+                uint32_t tmp_u32;
+                hsize_t  tmp_hsize;
+
                 /* Size of filtered direct block */
-                H5F_DECODE_LENGTH(udata->f, image, iblock->filt_ents[u].size);
+                if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &tmp_hsize) < 0)
+                    HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                iblock->filt_ents[u].size = tmp_hsize;
 
                 /* Sanity check */
                 /* (either both the address & size are defined or both are
@@ -1028,7 +1113,9 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
                        (!H5_addr_defined(iblock->ents[u].addr) && iblock->filt_ents[u].size == 0));
 
                 /* I/O filter mask for filtered direct block */
-                UINT32DECODE(image, iblock->filt_ents[u].filter_mask);
+                if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+                    HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                iblock->filt_ents[u].filter_mask = tmp_u32;
             } /* end if */
         }     /* end if */
 
@@ -1045,10 +1132,12 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
     /* checksum verification already done by verify_chksum cb */
 
     /* Metadata checksum */
-    UINT32DECODE(image, stored_chksum);
+    if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
-    assert((size_t)(image - (const uint8_t *)_image) == iblock->size);
+    if (H5_bcursor_get_position(&byte_cursor) != iblock->size)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "bad decoded indirect block size");
 
     /* Check if we have any indirect block children */
     if (iblock->nrows > hdr->man_dtable.max_direct_rows) {
@@ -1659,16 +1748,19 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
     H5HF_hdr_t             *hdr;                                      /* Shared fractal heap information */
     H5HF_dblock_cache_ud_t *udata = (H5HF_dblock_cache_ud_t *)_udata; /* User data for callback */
     H5HF_parent_t          *par_info;                                 /* Pointer to parent information */
-    H5HF_direct_t          *dblock   = NULL;                          /* Direct block info */
-    const uint8_t          *image    = (const uint8_t *)_image;       /* Pointer into raw data buffer */
+    H5HF_direct_t          *dblock = NULL;                            /* Direct block info */
+    H5_bcursor_t            byte_cursor;                              /* Byte cursor for decoding */
     void                   *read_buf = NULL;                          /* Pointer to buffer to decompress */
     haddr_t                 heap_addr;                                /* Address of heap header in the file */
-    void                   *ret_value = NULL;                         /* Return value */
+    uint64_t                tmp_u64;
+    uint8_t                 byte;
+    int                     memcmp_ret = 0;
+    void                   *ret_value  = NULL;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
-    assert(image);
+    assert(_image);
     assert(udata);
     par_info = (H5HF_parent_t *)(&(udata->par_info));
     assert(par_info);
@@ -1692,6 +1784,9 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
 
     /* Set block's internal information */
     dblock->size = udata->dblock_size;
+
+    if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
 
     /* Check for I/O filters on this heap */
     if (hdr->filter_len > 0) {
@@ -1724,7 +1819,8 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
                 HGOTO_ERROR(H5E_HEAP, H5E_NOSPACE, NULL, "memory allocation failed for pipeline buffer");
 
             /* Copy compressed image into buffer */
-            H5MM_memcpy(read_buf, image, len);
+            if (H5_bcursor_read(&byte_cursor, len, read_buf) < 0)
+                HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
             /* Set other parameters for filter pipeline */
             nbytes      = len;
@@ -1754,23 +1850,31 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
 
         /* Copy image to dblock->blk */
         assert(dblock->size == len);
-        H5MM_memcpy(dblock->blk, image, dblock->size);
+        if (H5_bcursor_read(&byte_cursor, dblock->size, dblock->blk) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     } /* end else */
 
     /* Start decoding direct block */
-    image = dblock->blk;
+    if (H5_bcursor_init(dblock->blk, dblock->size, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
 
     /* Magic number */
-    if (memcmp(image, H5HF_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+    if (H5_bcursor_memcmp(&byte_cursor, H5HF_DBLOCK_MAGIC, (size_t)H5_SIZEOF_MAGIC, &memcmp_ret) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (0 != memcmp_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "wrong fractal heap direct block signature");
-    image += H5_SIZEOF_MAGIC;
+    if (H5_bcursor_skip(&byte_cursor, (size_t)H5_SIZEOF_MAGIC) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Version */
-    if (*image++ != H5HF_DBLOCK_VERSION)
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5HF_DBLOCK_VERSION)
         HGOTO_ERROR(H5E_HEAP, H5E_VERSION, NULL, "wrong fractal heap direct block version");
 
     /* Address of heap that owns this block (just for file integrity checks) */
-    H5F_addr_decode(udata->f, &image, &heap_addr);
+    if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &heap_addr) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_addr_ne(heap_addr, hdr->heap_addr))
         HGOTO_ERROR(H5E_HEAP, H5E_CANTLOAD, NULL, "incorrect heap header address for direct block");
 
@@ -1789,7 +1893,9 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
     } /* end if */
 
     /* Offset of heap within the heap's address space */
-    UINT64DECODE_VAR(image, dblock->block_off, hdr->heap_off_size);
+    if (H5_bcursor_decode_var_u64(&byte_cursor, hdr->heap_off_size, &tmp_u64) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    dblock->block_off = tmp_u64;
 
     /* Decode checksum on direct block, if requested */
     if (hdr->checksum_dblocks) {
@@ -1798,11 +1904,13 @@ H5HF__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
         /* checksum verification already done in verify_chksum cb */
 
         /* Metadata checksum */
-        UINT32DECODE(image, stored_chksum);
+        if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     } /* end if */
 
     /* Sanity check */
-    assert((size_t)(image - dblock->blk) == (size_t)H5HF_MAN_ABS_DIRECT_OVERHEAD(hdr));
+    if (H5_bcursor_get_position(&byte_cursor) != (size_t)H5HF_MAN_ABS_DIRECT_OVERHEAD(hdr))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "bad decoded fractal heap direct block size");
 
     /* Set return value */
     ret_value = (void *)dblock;

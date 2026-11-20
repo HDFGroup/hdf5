@@ -24,14 +24,15 @@
 
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5FLprivate.h" /* Free Lists				*/
-#include "H5Opkg.h"      /* Object headers			*/
+#include "H5private.h"   /* Generic Functions               */
+#include "H5bcursor.h"   /* Byte cursor                     */
+#include "H5Eprivate.h"  /* Error handling                  */
+#include "H5FLprivate.h" /* Free Lists                      */
+#include "H5Opkg.h"      /* Object headers                  */
 
 /* PRIVATE PROTOTYPES */
-static void *H5O__cont_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags, size_t p_size,
-                              const uint8_t *p);
+static void  *H5O__cont_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
+                               H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__cont_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                const void *_mesg);
 static size_t H5O__cont_size(const H5F_t *f, bool disable_shared, const void *_mesg);
@@ -77,16 +78,16 @@ H5FL_DEFINE(H5O_cont_t);
  */
 static void *
 H5O__cont_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                 unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                 unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_cont_t    *cont      = NULL;
-    const uint8_t *p_end     = p + p_size - 1;
-    void          *ret_value = NULL;
+    H5O_cont_t *cont = NULL;
+    hsize_t     tmp_hsize;
+    void       *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     /* Allocate space for the message */
     if (NULL == (cont = H5FL_MALLOC(H5O_cont_t)))
@@ -96,13 +97,12 @@ H5O__cont_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
 
     cont->chunkno = 0;
 
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5F_addr_decode(f, &p, &(cont->addr));
+    if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(cont->addr)) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-    if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_size(f), p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    H5F_DECODE_LENGTH(f, p, cont->size);
+    if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &tmp_hsize) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    cont->size = tmp_hsize;
     if (cont->size == 0)
         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid continuation chunk size (0)");
     if (!H5_addr_defined(cont->addr))

@@ -21,6 +21,7 @@
 #include "H5Oprivate.h" /* Object headers		  	*/
 
 /* Other private headers needed by this file */
+#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5ACprivate.h" /* Metadata cache                       */
 #include "H5FLprivate.h" /* Free Lists                           */
 
@@ -165,12 +166,15 @@
 #define H5O_LOAD_NATIVE(F, IOF, OH, MSG, ERR)                                                                \
     if (NULL == (MSG)->native) {                                                                             \
         const H5O_msg_class_t *msg_type = (MSG)->type;                                                       \
-        unsigned               ioflags  = (IOF);                                                             \
+        H5_bcursor_t           byte_cursor;                                                                  \
+        unsigned               ioflags = (IOF);                                                              \
+                                                                                                             \
+        if (H5_bcursor_init((MSG)->raw, (MSG)->raw_size, &byte_cursor) < 0)                                  \
+            HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, ERR, "can't initialize byte cursor for decoding");           \
                                                                                                              \
         /* Decode the message */                                                                             \
         assert(msg_type->decode);                                                                            \
-        if (NULL == ((MSG)->native = (msg_type->decode)((F), (OH), (MSG)->flags, &ioflags, (MSG)->raw_size,  \
-                                                        (MSG)->raw)))                                        \
+        if (NULL == ((MSG)->native = (msg_type->decode)((F), (OH), (MSG)->flags, &ioflags, &byte_cursor)))   \
             HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, ERR, "unable to decode message");                          \
                                                                                                              \
         /* Mark the message dirty if it was changed by decoding */                                           \
@@ -212,7 +216,7 @@ struct H5O_msg_class_t {
     const char *name;        /*for debugging             */
     size_t      native_size; /*size of native message    */
     unsigned    share_flags; /* Message sharing settings */
-    void *(*decode)(H5F_t *, H5O_t *, unsigned, unsigned *, size_t, const uint8_t *);
+    void *(*decode)(H5F_t *, H5O_t *, unsigned, unsigned *, H5_bcursor_t *);
     herr_t (*encode)(H5F_t *, bool, size_t, uint8_t *, const void *);
     void *(*copy)(const void *, void *);                   /*copy native value         */
     size_t (*raw_size)(const H5F_t *, bool, const void *); /*sizeof encoded message	*/
@@ -606,8 +610,8 @@ H5_DLL herr_t H5O__condense_header(H5F_t *f, H5O_t *oh);
 H5_DLL herr_t H5O__release_mesg(H5F_t *f, H5O_t *oh, H5O_mesg_t *mesg, bool adj_link);
 
 /* Shared object operators */
-H5_DLL void  *H5O__shared_decode(H5F_t *f, H5O_t *open_oh, unsigned *ioflags, size_t buf_size,
-                                 const uint8_t *buf, const H5O_msg_class_t *type);
+H5_DLL void  *H5O__shared_decode(H5F_t *f, H5O_t *open_oh, unsigned *ioflags, H5_bcursor_t *msg_byte_cursor,
+                                 const H5O_msg_class_t *type);
 H5_DLL herr_t H5O__shared_encode(const H5F_t *f, uint8_t *buf /*out*/, const H5O_shared_t *sh_mesg);
 H5_DLL size_t H5O__shared_size(const H5F_t *f, const H5O_shared_t *sh_mesg);
 H5_DLL herr_t H5O__shared_delete(H5F_t *f, H5O_t *open_oh, const H5O_msg_class_t *mesg_type,
