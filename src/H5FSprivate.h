@@ -23,7 +23,8 @@
 #define H5FSprivate_H
 
 /* Private headers needed by this file */
-#include "H5Fprivate.h"  /* File access				*/
+#include "H5bcursor.h"   /* Byte cursor                          */
+#include "H5Fprivate.h"  /* File access                          */
 #include "H5FLprivate.h" /* Free Lists                           */
 
 /**************************/
@@ -110,7 +111,7 @@ typedef struct H5FS_section_class_t {
     herr_t (*serialize)(const struct H5FS_section_class_t *, const H5FS_section_info_t *,
                         uint8_t *); /* Routine to serialize a "live" section into a buffer */
     H5FS_section_info_t *(*deserialize)(
-        const struct H5FS_section_class_t *, const uint8_t *, haddr_t, hsize_t,
+        const struct H5FS_section_class_t *, H5_bcursor_t *, haddr_t, hsize_t,
         unsigned *); /* Routine to deserialize a buffer into a "live" section */
     htri_t (*can_merge)(const H5FS_section_info_t *, const H5FS_section_info_t *,
                         void *); /* Routine to determine if two nodes are mergeable */

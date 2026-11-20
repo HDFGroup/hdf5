@@ -1281,7 +1281,8 @@ H5FL_arr_malloc(H5FL_arr_head_t *head, size_t elem)
             HGOTO_ERROR(H5E_RESOURCE, H5E_CANTINIT, NULL, "can't initialize 'array' blocks");
 
     /* Sanity check that the number of elements is supported */
-    assert(elem <= (unsigned)head->maxelem);
+    if (elem > (size_t)head->maxelem)
+        HGOTO_ERROR(H5E_RESOURCE, H5E_BADVALUE, NULL, "allocating more elements than free list can hold");
 
     /* Get the set of the memory block */
     mem_size = head->list_arr[elem].size;
@@ -1371,7 +1372,7 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
 {
     void *ret_value = NULL; /* Pointer to the block to return */
 
-    FUNC_ENTER_NOAPI_NOERR
+    FUNC_ENTER_NOAPI(NULL)
 
     /* Double check parameters */
     assert(head);
@@ -1384,7 +1385,8 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
         H5FL_arr_list_t *temp; /* Temp. ptr to the new free list node allocated */
 
         /* Sanity check that the number of elements is supported */
-        assert((int)new_elem <= head->maxelem);
+        if (new_elem > (size_t)head->maxelem)
+            HGOTO_ERROR(H5E_RESOURCE, H5E_BADVALUE, NULL, "allocating more elements than free list can hold");
 
         /* Get the pointer to the info header in front of the block to free */
         temp = (H5FL_arr_list_t *)((void *)((unsigned char *)obj - sizeof(H5FL_arr_list_t)));
@@ -1407,6 +1409,7 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
             ret_value = obj;
     } /* end else */
 
+done:
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5FL_arr_realloc() */
 

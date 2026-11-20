@@ -1111,7 +1111,7 @@ test_corrupted_attnamelen(void)
      *
      * FIXME: This is incredibly fragile!
      */
-    const char *err_message = "ran off end of input buffer while decoding";
+    const char *err_message = "ran off end of buffer while decoding";
 
     /* Output message about test being performed */
     MESSAGE(5, ("Testing the Handling of Corrupted Attribute's Name Length\n"));

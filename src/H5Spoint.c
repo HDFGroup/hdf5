@@ -57,7 +57,7 @@ static herr_t   H5S__point_release(H5S_t *space);
 static htri_t   H5S__point_is_valid(const H5S_t *space);
 static hssize_t H5S__point_serial_size(H5S_t *space);
 static herr_t   H5S__point_serialize(H5S_t *space, uint8_t **p);
-static herr_t   H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip);
+static herr_t   H5S__point_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor);
 static herr_t   H5S__point_bounds(const H5S_t *space, hsize_t *start, hsize_t *end);
 static herr_t   H5S__point_offset(const H5S_t *space, hsize_t *off);
 static int      H5S__point_unlim_dim(const H5S_t *space);
@@ -1349,36 +1349,31 @@ done:
  REVISION LOG
 --------------------------------------------------------------------------*/
 static herr_t
-H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip)
+H5S__point_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor)
 {
-    H5S_t *tmp_space = NULL;                 /* Pointer to actual dataspace to use,
-                                                either *space or a newly allocated one */
-    hsize_t        dims[H5S_MAX_RANK];       /* Dimension sizes */
-    uint32_t       version;                  /* Version number */
-    uint8_t        enc_size = 0;             /* Encoded size of selection info */
-    hsize_t       *coord    = NULL, *tcoord; /* Pointer to array of elements */
-    const uint8_t *pp;                       /* Local pointer for decoding */
-    uint64_t       num_elem = 0;             /* Number of elements in selection */
-    unsigned       rank;                     /* Rank of points */
-    unsigned       i, j;                     /* local counting variables */
-    size_t         enc_type_size;
-    size_t         coordinate_buffer_requirement;
-    herr_t         ret_value = SUCCEED; /* Return value */
-    const uint8_t *p_end;
+    H5S_t *tmp_space = NULL;           /* Pointer to actual dataspace to use,
+                                          either *space or a newly allocated one */
+    hsize_t  dims[H5S_MAX_RANK];       /* Dimension sizes */
+    uint32_t version;                  /* Version number */
+    uint64_t tmp_u64;                  /* Temporary for storing values */
+    uint32_t tmp_u32;                  /* Temporary for storing values */
+    uint16_t tmp_u16;                  /* Temporary for storing values */
+    uint8_t  enc_size = 0;             /* Encoded size of selection info */
+    hsize_t *coord    = NULL, *tcoord; /* Pointer to array of elements */
+    uint64_t num_elem = 0;             /* Number of elements in selection */
+    unsigned rank;                     /* Rank of points */
+    unsigned i, j;                     /* local counting variables */
+    size_t   enc_type_size;
+    size_t   coordinate_buffer_requirement;
+    herr_t   ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     /* Check args */
-    assert(p);
-    pp = (*p);
-    assert(pp);
+    assert(byte_cursor);
 
-    if (skip)
-        p_end = *p;
-    else if (p_size == 0)
+    if (0 == H5_bcursor_get_num_bytes(byte_cursor))
         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "empty point selection buffer");
-    else
-        p_end = *p + p_size - 1; /* Pointer to last valid byte in buffer */
 
     /* As part of the efforts to push all selection-type specific coding
        to the callbacks, the coding for the allocation of a null dataspace
@@ -1393,25 +1388,21 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         tmp_space = *space;
 
     /* Decode version */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection version");
-    UINT32DECODE(pp, version);
-
+    if (H5_bcursor_decode_u32(byte_cursor, &version) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (version < H5S_POINT_VERSION_1 || version > H5S_POINT_VERSION_LATEST)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADVALUE, FAIL, "bad version number for point selection");
 
     if (version >= (uint32_t)H5S_POINT_VERSION_2) {
         /* Decode size of point info */
-        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 1, p_end))
-            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding point info");
-        enc_size = *(pp)++;
+        if (H5_bcursor_read(byte_cursor, 1, &enc_size) < 0)
+            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     }
     else {
         /* Skip over the remainder of the header */
-        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, 8, p_end))
-            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                        "buffer overflow while decoding selection headers");
-        pp += 8;
+        if (H5_bcursor_skip(byte_cursor, 8) < 0)
+            HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
         enc_size = H5S_SELECT_INFO_ENC_SIZE_4;
     }
 
@@ -1420,9 +1411,9 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTLOAD, FAIL, "unknown size of point/offset info for selection");
 
     /* Decode the rank of the point selection */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection rank");
-    UINT32DECODE(pp, rank);
+    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    rank = tmp_u32;
     if (0 == rank || rank > H5S_MAX_RANK)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADVALUE, FAIL, "invalid rank (%u) for serialized point selection",
                     rank);
@@ -1442,25 +1433,19 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
     /* decode the number of points */
     switch (enc_size) {
         case H5S_SELECT_INFO_ENC_SIZE_2:
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint16_t), p_end))
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                            "buffer overflow while decoding number of points");
-
-            UINT16DECODE(pp, num_elem);
+            if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            num_elem = tmp_u16;
             break;
         case H5S_SELECT_INFO_ENC_SIZE_4:
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint32_t), p_end))
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                            "buffer overflow while decoding number of points");
-
-            UINT32DECODE(pp, num_elem);
+            if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            num_elem = tmp_u32;
             break;
         case H5S_SELECT_INFO_ENC_SIZE_8:
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, sizeof(uint64_t), p_end))
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                            "buffer overflow while decoding number of points");
-
-            UINT64DECODE(pp, num_elem);
+            if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            num_elem = tmp_u64;
             break;
         default:
             HGOTO_ERROR(H5E_DATASPACE, H5E_UNSUPPORTED, FAIL, "unknown point info size");
@@ -1492,9 +1477,8 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "size of point selection buffer overflowed");
 
     /* Check for possible buffer overrun */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, pp, coordinate_buffer_requirement, p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
-                    "buffer overflow while decoding selection coordinates");
+    if (!H5_bcursor_has_num_bytes(byte_cursor, coordinate_buffer_requirement))
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Allocate space for the coordinates */
     if (NULL == (coord = (hsize_t *)H5MM_malloc(num_elem * rank * sizeof(hsize_t))))
@@ -1505,13 +1489,22 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
         for (j = 0; j < (unsigned)rank; j++, tcoord++)
             switch (enc_size) {
                 case H5S_SELECT_INFO_ENC_SIZE_2:
-                    UINT16DECODE(pp, *tcoord);
+                    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    *tcoord = tmp_u16;
                     break;
                 case H5S_SELECT_INFO_ENC_SIZE_4:
-                    UINT32DECODE(pp, *tcoord);
+                    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    *tcoord = tmp_u32;
                     break;
                 case H5S_SELECT_INFO_ENC_SIZE_8:
-                    UINT64DECODE(pp, *tcoord);
+                    if (H5_bcursor_decode_u64(byte_cursor, &tmp_u64) < 0)
+                        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL,
+                                    "ran off end of buffer while decoding");
+                    *tcoord = tmp_u64;
                     break;
                 default:
                     HGOTO_ERROR(H5E_DATASPACE, H5E_UNSUPPORTED, FAIL, "unknown point info size");
@@ -1521,9 +1514,6 @@ H5S__point_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bo
     /* Select points */
     if (H5S_select_elements(tmp_space, H5S_SELECT_SET, num_elem, (const hsize_t *)coord) < 0)
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTDELETE, FAIL, "can't change selection");
-
-    /* Update decoding pointer */
-    *p = pp;
 
     /* Return space to the caller if allocated */
     if (!*space)

@@ -68,7 +68,7 @@
  *-------------------------------------------------------------------------
  */
 herr_t
-H5G__ent_decode_vec(const H5F_t *f, const uint8_t **pp, const uint8_t *p_end, H5G_entry_t *ent, unsigned n)
+H5G__ent_decode_vec(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent, unsigned n)
 {
     unsigned u;                   /* Local index variable */
     herr_t   ret_value = SUCCEED; /* Return value */
@@ -77,16 +77,13 @@ H5G__ent_decode_vec(const H5F_t *f, const uint8_t **pp, const uint8_t *p_end, H5
 
     /* check arguments */
     assert(f);
-    assert(pp);
+    assert(ent_byte_cursor);
     assert(ent);
 
     /* decode entries */
-    for (u = 0; u < n; u++) {
-        if (*pp > p_end)
-            HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "ran off the end of the image buffer");
-        if (H5G_ent_decode(f, pp, ent + u, p_end) < 0)
-            HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode");
-    }
+    for (u = 0; u < n; u++)
+        if (H5G_ent_decode(f, ent_byte_cursor, ent + u) < 0)
+            HGOTO_ERROR(H5E_SYM, H5E_CANTDECODE, FAIL, "can't decode symbol table entry");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -105,54 +102,54 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5G_ent_decode(const H5F_t *f, const uint8_t **pp, H5G_entry_t *ent, const uint8_t *p_end)
+H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
 {
-    const uint8_t *p_ret = *pp;
-    uint32_t       tmp;
-    herr_t         ret_value = SUCCEED; /* Return value */
+    uint32_t tmp_u32;
+    hsize_t  tmp_hsize;
+    size_t   scratch_pos;
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_NOAPI(FAIL)
 
     /* check arguments */
     assert(f);
-    assert(pp);
+    assert(ent_byte_cursor);
     assert(ent);
 
-    if (H5_IS_BUFFER_OVERFLOW(*pp, ent->name_off, p_end))
-        HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, FAIL, "image pointer is out of bounds");
-
     /* decode header */
-    H5F_DECODE_LENGTH(f, *pp, ent->name_off);
+    if (H5_bcursor_decode_file_hsize(ent_byte_cursor, f, &tmp_hsize) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    ent->name_off = tmp_hsize;
 
-    if (H5_IS_BUFFER_OVERFLOW(*pp, H5F_SIZEOF_ADDR(f) + sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, FAIL, "image pointer is out of bounds");
+    if (H5_bcursor_decode_file_addr(ent_byte_cursor, f, &(ent->header)) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    H5F_addr_decode(f, pp, &(ent->header));
-    UINT32DECODE(*pp, tmp);
-    *pp += 4; /*reserved*/
+    if (H5_bcursor_decode_u32(ent_byte_cursor, &tmp_u32) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    ent->type = (H5G_cache_type_t)tmp_u32;
 
-    if (H5_IS_BUFFER_OVERFLOW(*pp, 1, p_end))
-        HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, FAIL, "image pointer is out of bounds");
-
-    ent->type = (H5G_cache_type_t)tmp;
+    if (H5_bcursor_skip(ent_byte_cursor, 4) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* decode scratch-pad */
+    scratch_pos = H5_bcursor_get_position(ent_byte_cursor);
     switch (ent->type) {
         case H5G_NOTHING_CACHED:
             break;
 
         case H5G_CACHED_STAB:
             assert(2 * H5F_SIZEOF_ADDR(f) <= H5G_SIZEOF_SCRATCH);
-            if (H5_IS_BUFFER_OVERFLOW(*pp, H5F_SIZEOF_ADDR(f) * 2, p_end))
-                HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, FAIL, "image pointer is out of bounds");
-            H5F_addr_decode(f, pp, &(ent->cache.stab.btree_addr));
-            H5F_addr_decode(f, pp, &(ent->cache.stab.heap_addr));
+
+            if (H5_bcursor_decode_file_addr(ent_byte_cursor, f, &(ent->cache.stab.btree_addr)) < 0)
+                HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            if (H5_bcursor_decode_file_addr(ent_byte_cursor, f, &(ent->cache.stab.heap_addr)) < 0)
+                HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             break;
 
         case H5G_CACHED_SLINK:
-            if (H5_IS_BUFFER_OVERFLOW(*pp, sizeof(uint32_t), p_end))
-                HGOTO_ERROR(H5E_FILE, H5E_OVERFLOW, FAIL, "image pointer is out of bounds");
-            UINT32DECODE(*pp, ent->cache.slink.lval_offset);
+            if (H5_bcursor_decode_u32(ent_byte_cursor, &tmp_u32) < 0)
+                HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+            ent->cache.slink.lval_offset = tmp_u32;
             break;
 
         case H5G_CACHED_ERROR:
@@ -161,7 +158,9 @@ H5G_ent_decode(const H5F_t *f, const uint8_t **pp, H5G_entry_t *ent, const uint8
             HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL, "unknown symbol table entry cache type");
     } /* end switch */
 
-    *pp = p_ret + H5G_SIZEOF_ENTRY_FILE(f);
+    /* Skip remaining scratch-pad space */
+    if (H5_bcursor_seek(ent_byte_cursor, scratch_pos + H5G_SIZEOF_SCRATCH) < 0)
+        HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
