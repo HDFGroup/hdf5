@@ -838,7 +838,7 @@ typedef struct H5T_conv_hw_t {
     }
 #define H5T_CONV_Fx_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
     {                                                                                                        \
-        if (*(S) > (ST)(D_MAX))                                                                              \
+        if (*(S) > (ST)(D_MAX) || (sprec < dprec && *(S) == (ST)(D_MAX)))                                    \
             *(D) = (DT)(D_MAX);                                                                              \
         else if (*(S) < (ST)(D_MIN))                                                                         \
             *(D) = (DT)(D_MIN);                                                                              \
