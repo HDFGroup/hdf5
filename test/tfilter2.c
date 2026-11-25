@@ -1596,9 +1596,10 @@ rt_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigned cd
 
 static size_t
 rt_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-               const unsigned int H5_ATTR_UNUSED *cd_values, hid_t H5_ATTR_UNUSED dxpl_id,
-               const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-               size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+               const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+               hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+               size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+               void H5_ATTR_UNUSED **buf)
 {
     return nbytes;
 }
@@ -1802,8 +1803,9 @@ error:
 
 static size_t
 title_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                  hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                  size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                  const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                  size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1879,8 +1881,9 @@ error:
 
 static size_t
 name_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                 hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                 size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                 const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                 const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                 size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1983,8 +1986,9 @@ fastpath_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelm
 
 static size_t
 fastpath_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                     hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                     size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                     const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                     size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2131,8 +2135,9 @@ error:
 
 static size_t
 cdvals_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                   hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                   size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                   const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                   const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                   size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2256,8 +2261,9 @@ cdvals_clean_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_
 
 static size_t
 cdvals_clean_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                         hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                         size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                         const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                         const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                         size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2332,8 +2338,9 @@ error:
 
 static size_t
 persist_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                    hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                    size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                    const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                    const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                    size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2441,8 +2448,9 @@ error:
 
 static size_t
 longtitle_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                      hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                      size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                      const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                      const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                      size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2792,8 +2800,9 @@ callback_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[]
 
 static size_t
 callback_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                     hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                     size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                     const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                     size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -3067,13 +3076,15 @@ typedef struct {
     bool   ndims_ok;
     bool   scaled_ok;
     bool   scaled_seen[2][2]; /* [row_chunk][col_chunk] */
+    bool   ctx_null_seen;     /* the library must always pass a context */
 } ctxpass_state_t;
 
 static ctxpass_state_t g_ctxpass;
 
 static size_t
-ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values, hid_t dxpl_id,
-                  const hsize_t *scaled, size_t ndims, size_t nbytes, size_t *buf_size, void **buf)
+ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
+                  const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                  size_t nbytes, size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -3082,6 +3093,9 @@ ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_v
     (void)buf;
 
     g_ctxpass.count++;
+
+    if (ctx == NULL)
+        g_ctxpass.ctx_null_seen = true;
 
     if (dxpl_id != g_ctxpass.expected_dxpl)
         g_ctxpass.dxpl_ok = false;
@@ -3116,6 +3130,8 @@ static int
 check_ctxpass_state(void)
 {
     if (g_ctxpass.count != CTXPASS_NCHUNKS)
+        return -1;
+    if (g_ctxpass.ctx_null_seen)
         return -1;
     if (!g_ctxpass.dxpl_ok)
         return -1;
@@ -3268,9 +3284,10 @@ cfgstr_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigne
 
 static size_t
 cfgstr_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-                   const unsigned int H5_ATTR_UNUSED *cd_values, hid_t H5_ATTR_UNUSED dxpl_id,
-                   const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-                   size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+                   const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                   hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                   size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                   void H5_ATTR_UNUSED **buf)
 {
     return nbytes; /* pass-through */
 }
@@ -4416,9 +4433,9 @@ mixv2_filter_func(unsigned int flags, size_t H5_ATTR_UNUSED cd_nelmts,
 
 static size_t
 mixv4_filter_func(unsigned int flags, size_t H5_ATTR_UNUSED cd_nelmts,
-                  const unsigned int H5_ATTR_UNUSED *cd_values, hid_t H5_ATTR_UNUSED dxpl_id,
-                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-                  size_t H5_ATTR_UNUSED *buf_size, void **buf)
+                  const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                  hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                  size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size, void **buf)
 {
     unsigned char *p = (unsigned char *)*buf;
     size_t         i;
@@ -4798,9 +4815,10 @@ canon_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigned
 
 static size_t
 canon_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-                  const unsigned int H5_ATTR_UNUSED *cd_values, hid_t H5_ATTR_UNUSED dxpl_id,
-                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-                  size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+                  const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                  hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                  size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                  void H5_ATTR_UNUSED **buf)
 {
     return nbytes; /* pass-through */
 }
@@ -5225,6 +5243,435 @@ error:
 }
 
 /* -----------------------------------------------------------------------
+ * Filter context: H5Z_FEAT_FILTER_CONFIG and H5Zctx_get_config()
+ *
+ * CTXCFG_FILTER_ID sets H5Z_FEAT_FILTER_CONFIG and has no set_config.  Its
+ * callback reads "level" and "rate" through the context and XORs every
+ * byte with a key derived from them, so data round-trips only if encode and
+ * decode see the same configuration.  It records what it saw.
+ * ---------------------------------------------------------------------- */
+#define CTXCFG_FILTER_ID   540
+#define CTXNOCFG_FILTER_ID 541
+#define CTXBAD_FILTER_ID   542
+#define CTXCFG_FILE        "tfilter2_ctx.h5"
+#define CTXCFG_COPY_FILE   "tfilter2_ctx_copy.h5"
+#define CTXCFG_STR         "level = 7, rate = 2.5"
+
+typedef struct {
+    size_t  calls;
+    bool    had_config; /* H5Zctx_get_config() returned non-NULL on the last call */
+    int64_t level;      /* values used on the last call */
+    double  rate;
+} ctxcfg_seen_t;
+
+static ctxcfg_seen_t g_ctxcfg;
+static ctxcfg_seen_t g_ctxnocfg;
+
+static size_t
+ctxcfg_filter_cb(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
+                 const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t *ctx,
+                 hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                 size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size, void **buf)
+{
+    const H5Z_config_t *cfg   = H5Zctx_get_config(ctx);
+    int64_t             level = 1; /* defaults when there is no string */
+    double              rate  = 1.0;
+    unsigned char      *p     = (unsigned char *)*buf;
+    unsigned char       key;
+
+    if (cfg) {
+        if (H5Zconfig_get_int(cfg, "level", &level) < 0 || H5Zconfig_get_double(cfg, "rate", &rate) < 0)
+            return 0;
+    }
+    g_ctxcfg.calls++;
+    g_ctxcfg.had_config = (cfg != NULL);
+    g_ctxcfg.level      = level;
+    g_ctxcfg.rate       = rate;
+
+    key = (unsigned char)(level * 31 + (int64_t)(rate * 4.0));
+    for (size_t u = 0; u < nbytes; u++)
+        p[u] ^= key;
+    return nbytes;
+}
+
+static size_t
+ctxnocfg_filter_cb(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
+                   const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t *ctx,
+                   hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                   size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                   void H5_ATTR_UNUSED **buf)
+{
+    g_ctxnocfg.calls++;
+    g_ctxnocfg.had_config = (H5Zctx_get_config(ctx) != NULL);
+    return nbytes;
+}
+
+/* Accepts any keys and produces no cd_values */
+static herr_t
+ctxnocfg_set_config(const H5Z_config_t H5_ATTR_UNUSED *config, unsigned H5_ATTR_UNUSED *flags,
+                    size_t *cd_nelmts, unsigned H5_ATTR_UNUSED cd_values[],
+                    size_t H5_ATTR_UNUSED cd_values_size)
+{
+    *cd_nelmts = 0;
+    return 0;
+}
+
+static const H5Z_class4_t ctxcfg_cls = {
+    H5Z_CLASS_T_VERS_4,
+    CTXCFG_FILTER_ID,
+    1,
+    1,
+    "ctx_config_filter",
+    NULL,
+    NULL,
+    ctxcfg_filter_cb,
+    H5Z_FEAT_FILTER_CONFIG, /* feature_flags */
+    NULL,                   /* set_config: the library only checks syntax */
+    NULL,                   /* get_config */
+    NULL,
+};
+
+static const H5Z_class4_t ctxnocfg_cls = {
+    H5Z_CLASS_T_VERS_4,
+    CTXNOCFG_FILTER_ID,
+    1,
+    1,
+    "ctx_noconfig_filter",
+    NULL,
+    NULL,
+    ctxnocfg_filter_cb,
+    0,
+    ctxnocfg_set_config,
+    NULL,
+    NULL,
+};
+
+/* Write and read back DSET_NAME through DCPL; returns 0 if the data
+ * round-trips */
+static int
+ctxcfg_write_read(hid_t file, const char *dset_name, hid_t dcpl)
+{
+    hid_t   sid = H5I_INVALID_HID, dset = H5I_INVALID_HID;
+    hsize_t dims[1] = {64};
+    int     wbuf[64], rbuf[64];
+
+    for (int i = 0; i < 64; i++)
+        wbuf[i] = i * 1000 + 7;
+    if ((sid = H5Screate_simple(1, dims, NULL)) < 0)
+        goto error;
+    if ((dset = H5Dcreate2(file, dset_name, H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Dwrite(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
+        goto error;
+    if (H5Dclose(dset) < 0)
+        goto error;
+    dset = H5I_INVALID_HID;
+    if (H5Fflush(file, H5F_SCOPE_GLOBAL) < 0)
+        goto error;
+    if ((dset = H5Dopen2(file, dset_name, H5P_DEFAULT)) < 0)
+        goto error;
+    memset(rbuf, 0, sizeof(rbuf));
+    if (H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+        goto error;
+    if (memcmp(wbuf, rbuf, sizeof(wbuf)) != 0)
+        goto error;
+    H5Dclose(dset);
+    H5Sclose(sid);
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Sclose(sid);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+/* Read DSET_NAME from FILENAME (a fresh open) and check the data and what
+ * the filter saw on decode */
+static int
+ctxcfg_reread(const char *filename, const char *dset_name, bool expect_config, int64_t level, double rate)
+{
+    hid_t file = H5I_INVALID_HID, dset = H5I_INVALID_HID;
+    int   rbuf[64];
+
+    memset(&g_ctxcfg, 0, sizeof(g_ctxcfg));
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
+        goto error;
+    if ((dset = H5Dopen2(file, dset_name, H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+        goto error;
+    for (int i = 0; i < 64; i++)
+        if (rbuf[i] != i * 1000 + 7)
+            goto error;
+    if (g_ctxcfg.calls == 0 || g_ctxcfg.had_config != expect_config || g_ctxcfg.level != level ||
+        !H5_DBL_ABS_EQUAL(g_ctxcfg.rate, rate))
+        goto error;
+    H5Dclose(dset);
+    H5Fclose(file);
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+/* Find STR in FILENAME (exactly once) and copy the 10 bytes before it:
+ * ext_count(2) type(2) flags(1) reserved(1) length(4) */
+static int
+ctxcfg_block_header(const char *filename, const char *str, uint8_t hdr[10])
+{
+    FILE  *fp    = NULL;
+    char  *buf   = NULL;
+    long   fsize = 0, offset = -1;
+    size_t nlen   = strlen(str);
+    int    retval = -1;
+
+    if (NULL == (fp = fopen(filename, "rb")))
+        goto done;
+    if (fseek(fp, 0, SEEK_END) != 0 || (fsize = ftell(fp)) < 0)
+        goto done;
+    rewind(fp);
+    if (NULL == (buf = (char *)malloc((size_t)fsize)))
+        goto done;
+    if (fread(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+        goto done;
+    for (long i = 10; i + (long)nlen <= fsize; i++)
+        if (0 == memcmp(buf + i, str, nlen)) {
+            if (offset >= 0)
+                goto done;
+            offset = i - 10;
+        }
+    if (offset < 0)
+        goto done;
+    memcpy(hdr, buf + offset, 10);
+    retval = 0;
+done:
+    if (fp)
+        fclose(fp);
+    free(buf);
+    return retval;
+}
+
+static int
+test_filter_ctx(void)
+{
+    hid_t   file = H5I_INVALID_HID, dcpl = H5I_INVALID_HID, dcpl2 = H5I_INVALID_HID;
+    hid_t   copy_file = H5I_INVALID_HID;
+    hsize_t chunk[1]  = {16};
+    uint8_t hdr[10];
+    herr_t  ret;
+
+    if (H5Zregister(&ctxcfg_cls) < 0 || H5Zregister(&ctxnocfg_cls) < 0)
+        goto error;
+
+    /* (a) the callback reads its configuration through the context */
+    TESTING("filter context: H5Zctx_get_config() delivers the string (no set_config)");
+    if ((file = H5Fcreate(CTXCFG_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0 || H5Pset_chunk(dcpl, 1, chunk) < 0)
+        TEST_ERROR;
+    {
+        H5Z_params_t p = H5Z_PARAMS_STR(CTXCFG_STR);
+        if (H5Pappend_filter(dcpl, CTXCFG_FILTER_ID, H5Z_FLAG_MANDATORY, &p) < 0)
+            TEST_ERROR;
+    }
+    memset(&g_ctxcfg, 0, sizeof(g_ctxcfg));
+    if (ctxcfg_write_read(file, "cfg", dcpl) < 0)
+        TEST_ERROR;
+    if (g_ctxcfg.calls == 0 || !g_ctxcfg.had_config || g_ctxcfg.level != 7 ||
+        !H5_DBL_ABS_EQUAL(g_ctxcfg.rate, 2.5))
+        TEST_ERROR;
+    PASSED();
+
+    /* (f) raw path, no string: the context has no configuration */
+    TESTING("filter context: entry without a string gets NULL and defaults");
+    if ((dcpl2 = H5Pcreate(H5P_DATASET_CREATE)) < 0 || H5Pset_chunk(dcpl2, 1, chunk) < 0)
+        TEST_ERROR;
+    if (H5Pset_filter(dcpl2, CTXCFG_FILTER_ID, H5Z_FLAG_MANDATORY, 0, NULL) < 0)
+        TEST_ERROR;
+    memset(&g_ctxcfg, 0, sizeof(g_ctxcfg));
+    if (ctxcfg_write_read(file, "raw", dcpl2) < 0)
+        TEST_ERROR;
+    if (g_ctxcfg.calls == 0 || g_ctxcfg.had_config || g_ctxcfg.level != 1 ||
+        !H5_DBL_ABS_EQUAL(g_ctxcfg.rate, 1.0))
+        TEST_ERROR;
+    if (H5Pclose(dcpl2) < 0)
+        TEST_ERROR;
+    dcpl2 = H5I_INVALID_HID;
+    PASSED();
+
+    /* (b) a filter without the flag never sees the string */
+    TESTING("filter context: filter without H5Z_FEAT_FILTER_CONFIG gets NULL");
+    if ((dcpl2 = H5Pcreate(H5P_DATASET_CREATE)) < 0 || H5Pset_chunk(dcpl2, 1, chunk) < 0)
+        TEST_ERROR;
+    {
+        H5Z_params_t p = H5Z_PARAMS_STR("level = 3");
+        if (H5Pappend_filter(dcpl2, CTXNOCFG_FILTER_ID, H5Z_FLAG_MANDATORY, &p) < 0)
+            TEST_ERROR;
+    }
+    memset(&g_ctxnocfg, 0, sizeof(g_ctxnocfg));
+    if (ctxcfg_write_read(file, "nocfg", dcpl2) < 0)
+        TEST_ERROR;
+    if (g_ctxnocfg.calls == 0 || g_ctxnocfg.had_config)
+        TEST_ERROR;
+    if (H5Pclose(dcpl2) < 0)
+        TEST_ERROR;
+    dcpl2 = H5I_INVALID_HID;
+    PASSED();
+
+    /* Copy the configured dataset to a second file before closing */
+    if ((copy_file = H5Fcreate(CTXCFG_COPY_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Ocopy(file, "cfg", copy_file, "cfg", H5P_DEFAULT, H5P_DEFAULT) < 0)
+        goto error;
+    if (H5Fclose(copy_file) < 0 || H5Fclose(file) < 0)
+        goto error;
+    copy_file = file = H5I_INVALID_HID;
+
+    /* (a, continued) configuration read back from disk and via H5Ocopy */
+    TESTING("filter context: configuration comes from the file after reopen and H5Ocopy");
+    if (ctxcfg_reread(CTXCFG_FILE, "cfg", true, 7, 2.5) < 0)
+        TEST_ERROR;
+    if (ctxcfg_reread(CTXCFG_COPY_FILE, "cfg", true, 7, 2.5) < 0)
+        TEST_ERROR;
+    if (ctxcfg_reread(CTXCFG_FILE, "raw", false, 1, 1.0) < 0)
+        TEST_ERROR;
+    PASSED();
+
+    /* (e) the string is stored in a critical required-config block */
+    TESTING("filter context: string stored in critical block type 0x0003");
+    if (ctxcfg_block_header(CTXCFG_FILE, CTXCFG_STR, hdr) < 0)
+        TEST_ERROR;
+    if (hdr[0] != 1 || hdr[1] != 0) /* ext_count = 1          */
+        TEST_ERROR;
+    if (hdr[2] != 0x03 || hdr[3] != 0x00) /* type 0x0003            */
+        TEST_ERROR;
+    if (hdr[4] != 0x01) /* critical               */
+        TEST_ERROR;
+    if (hdr[6] != (uint8_t)strlen(CTXCFG_STR) || hdr[7] || hdr[8] || hdr[9])
+        TEST_ERROR;
+    /* An unflagged filter's string stays in the non-critical block */
+    if (ctxcfg_block_header(CTXCFG_FILE, "level = 3", hdr) < 0)
+        TEST_ERROR;
+    if (hdr[2] != 0x01 || hdr[3] != 0x00 || hdr[4] != 0x00)
+        TEST_ERROR;
+    PASSED();
+
+    /* (d) raw edits of a config-required entry are rejected */
+    TESTING("filter context: raw cd_values edits of a required configuration are rejected");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Pmodify_filter(dcpl, CTXCFG_FILTER_ID, H5Z_FLAG_MANDATORY, 0, NULL);
+    }
+    H5E_END_TRY
+    if (ret >= 0)
+        TEST_ERROR;
+    {
+        unsigned     cd[1] = {1};
+        H5Z_params_t p     = H5Z_PARAMS_RAW(1, cd);
+        H5E_BEGIN_TRY
+        {
+            ret = H5Pmodify_filter_by_idx(dcpl, 0, H5Z_FLAG_MANDATORY, &p);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+    }
+    /* A string edit is allowed, and a bad string is still a syntax error */
+    {
+        H5Z_params_t p = H5Z_PARAMS_STR("level = 2, rate = 0.5");
+        if (H5Pmodify_filter_by_idx(dcpl, 0, H5Z_FLAG_MANDATORY, &p) < 0)
+            TEST_ERROR;
+    }
+    {
+        H5Z_params_t p = H5Z_PARAMS_STR("level = ");
+        H5E_BEGIN_TRY
+        {
+            ret = H5Pmodify_filter_by_idx(dcpl, 0, H5Z_FLAG_MANDATORY, &p);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+    }
+    /* The required marking survives H5Pencode/H5Pdecode */
+    {
+        size_t nalloc = 0;
+        void  *enc    = NULL;
+
+        if (H5Pencode2(dcpl, NULL, &nalloc, H5P_DEFAULT) < 0 || NULL == (enc = malloc(nalloc)))
+            TEST_ERROR;
+        if (H5Pencode2(dcpl, enc, &nalloc, H5P_DEFAULT) < 0) {
+            free(enc);
+            TEST_ERROR;
+        }
+        dcpl2 = H5Pdecode(enc);
+        free(enc);
+        if (dcpl2 < 0)
+            TEST_ERROR;
+        H5E_BEGIN_TRY
+        {
+            ret = H5Pmodify_filter(dcpl2, CTXCFG_FILTER_ID, H5Z_FLAG_MANDATORY, 0, NULL);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+        if (H5Pclose(dcpl2) < 0)
+            TEST_ERROR;
+        dcpl2 = H5I_INVALID_HID;
+    }
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR;
+    dcpl = H5I_INVALID_HID;
+    PASSED();
+
+    /* (c) flag + NO_H5_CALLS is rejected at registration */
+    TESTING("filter context: H5Z_FEAT_FILTER_CONFIG with NO_H5_CALLS is rejected");
+    {
+        H5Z_class4_t bad = ctxcfg_cls;
+
+        bad.id            = CTXBAD_FILTER_ID;
+        bad.name          = "ctx_bad_filter";
+        bad.feature_flags = H5Z_FEAT_FILTER_CONFIG | H5Z_FEAT_FILTER_NO_H5_CALLS;
+        H5E_BEGIN_TRY
+        {
+            ret = H5Zregister(&bad);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+    }
+    PASSED();
+
+    if (H5Zunregister(CTXCFG_FILTER_ID) < 0 || H5Zunregister(CTXNOCFG_FILTER_ID) < 0)
+        goto error;
+    remove(CTXCFG_FILE);
+    remove(CTXCFG_COPY_FILE);
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dcpl);
+        H5Pclose(dcpl2);
+        H5Fclose(file);
+        H5Fclose(copy_file);
+        H5Zunregister(CTXCFG_FILTER_ID);
+        H5Zunregister(CTXNOCFG_FILTER_ID);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+/* -----------------------------------------------------------------------
  * H5Pmodify_filter_by_idx
  *
  * Reuses the canon filter (CANON_FILTER_ID, one double "rate") so the
@@ -5541,6 +5988,9 @@ main(void)
 
     /* H5Pmodify_filter_by_idx */
     nerrors += test_modify_filter_by_idx(fapl) < 0 ? 1 : 0;
+
+    /* Filter context and H5Z_FEAT_FILTER_CONFIG */
+    nerrors += test_filter_ctx() < 0 ? 1 : 0;
 
     if (H5Fclose(file) < 0)
         goto error;

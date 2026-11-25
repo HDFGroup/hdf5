@@ -285,6 +285,22 @@ H5O__pline_decode(H5F_t H5_ATTR_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh, unsign
 
                 switch (ext_type) {
                     case H5O_PLINE_EXT_CONFIG:
+                    case H5O_PLINE_EXT_CONFIG_REQUIRED:
+                        /* One configuration string per entry, in either type */
+                        if (filter->config || filter->config_required)
+                            HGOTO_ERROR(H5E_PLINE, H5E_CANTLOAD, NULL,
+                                        "filter %u has both a config and a required-config block",
+                                        (unsigned)filter->id);
+                        if (ext_type == H5O_PLINE_EXT_CONFIG_REQUIRED) {
+                            /* The critical bit is fixed by the type */
+                            if (!(ext_flags & H5O_PLINE_EXT_FLAG_CRITICAL))
+                                HGOTO_ERROR(H5E_PLINE, H5E_CANTLOAD, NULL,
+                                            "required-config extension block is not marked critical");
+                            if (ext_length == 0)
+                                HGOTO_ERROR(H5E_PLINE, H5E_CANTLOAD, NULL,
+                                            "required-config extension block is empty");
+                            filter->config_required = true;
+                        }
                         if (ext_flags & ~H5O_PLINE_EXT_CONFIG_FLAGS_KNOWN)
                             HGOTO_ERROR(H5E_PLINE, H5E_CANTLOAD, NULL,
                                         "filter config extension block sets an unrecognized flags bit "
@@ -441,10 +457,17 @@ H5O__pline_encode(H5F_t H5_ATTR_UNUSED *f, uint8_t *p /*out*/, const void *mesg)
             assert(config_length <= H5Z_CONFIG_STRING_MAX);
             UINT16ENCODE(p, (unsigned)(config_length ? 1 : 0));
 
-            /* Non-critical, since cd_values are complete without it */
+            /* Non-critical when cd_values are complete without it; critical
+             * when the filter reads the string at execution time */
             if (config_length > 0) {
-                UINT16ENCODE(p, H5O_PLINE_EXT_CONFIG);
-                *p++ = 0; /* flags: not critical */
+                if (filter->config_required) {
+                    UINT16ENCODE(p, H5O_PLINE_EXT_CONFIG_REQUIRED);
+                    *p++ = H5O_PLINE_EXT_FLAG_CRITICAL;
+                }
+                else {
+                    UINT16ENCODE(p, H5O_PLINE_EXT_CONFIG);
+                    *p++ = 0; /* flags: not critical */
+                }
                 *p++ = 0; /* reserved          */
                 UINT32ENCODE(p, (uint32_t)config_length);
                 H5MM_memcpy(p, filter->config, config_length);
@@ -501,6 +524,9 @@ H5O__pline_copy(const void *_src, void *_dst /*out*/)
             /* Configuration string is deep-copied below; clear the shallow
              * copy first so an earlier failure cannot free the source's */
             dst->filter[i].config = NULL;
+
+            /* The parsed configuration is a per-copy cache, never shared */
+            dst->filter[i].config_parsed = NULL;
 
             /* Filter name */
             if (src->filter[i].name) {
@@ -668,6 +694,11 @@ H5O__pline_reset(void *mesg)
             if (pline->filter[i].cd_values != pline->filter[i]._cd_values)
                 pline->filter[i].cd_values = (unsigned *)H5MM_xfree(pline->filter[i].cd_values);
             pline->filter[i].config = (char *)H5MM_xfree(pline->filter[i].config);
+            if (pline->filter[i].config_parsed) {
+                H5Z_config_close(pline->filter[i].config_parsed);
+                pline->filter[i].config_parsed = NULL;
+            }
+            pline->filter[i].config_required = false;
         } /* end for */
 
         /* Free filter array */
@@ -807,6 +838,12 @@ H5O__pline_debug(H5F_t H5_ATTR_UNUSED *f, const void *mesg, FILE *stream, int in
             fprintf(stream, "%*s%-*s %u\n", indent + 6, "", MAX(0, fwidth - 6), field_name,
                     pline->filter[i].cd_values[j]);
         }
+
+        /* Configuration string */
+        if (pline->filter[i].config)
+            fprintf(stream, "%*s%-*s \"%s\"%s\n", indent + 3, "", MAX(0, fwidth - 3),
+                    "Configuration:", pline->filter[i].config,
+                    pline->filter[i].config_required ? " (required)" : "");
     }
 
     FUNC_LEAVE_NOAPI(SUCCEED)
