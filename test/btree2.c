@@ -9958,8 +9958,8 @@ error_stack_has(const char *needle)
  *-------------------------------------------------------------------------
  */
 static herr_t
-attr_count_cb(hid_t H5_ATTR_UNUSED loc, const char H5_ATTR_UNUSED *name, const H5A_info_t H5_ATTR_UNUSED *info,
-              void *op_data)
+attr_count_cb(hid_t H5_ATTR_UNUSED loc, const char H5_ATTR_UNUSED *name,
+              const H5A_info_t H5_ATTR_UNUSED *info, void *op_data)
 {
     (*(int *)op_data)++;
     return H5_ITER_CONT;
@@ -10318,8 +10318,8 @@ test_corrupt_child_nrec(hid_t fapl, const H5B2_create_t *cparam)
     file = H5I_INVALID_HID;
 
     /* The record count of the first child follows its address */
-    child_nrec_off = H5B2_INT_PREFIX_SIZE - H5B2_SIZEOF_CHKSUM + (size_t)root_nrec * cparam->rrec_size +
-                     sizeof_addr;
+    child_nrec_off =
+        H5B2_INT_PREFIX_SIZE - H5B2_SIZEOF_CHKSUM + (size_t)root_nrec * cparam->rrec_size + sizeof_addr;
     if (nrec_size > sizeof(patch) || ((uint64_t)leaf_max + 1) >> (8 * nrec_size) != 0)
         TEST_ERROR;
     for (u = 0; u < nrec_size; u++)
@@ -10469,8 +10469,8 @@ test_corrupt_attr_index(hid_t fapl)
         FAIL_STACK_ERROR;
     idx   = 0;
     count = 0;
-    if (H5Aiterate_by_name(file, "d", H5_INDEX_NAME, H5_ITER_INC, &idx, attr_count_cb, &count,
-                           H5P_DEFAULT) < 0)
+    if (H5Aiterate_by_name(file, "d", H5_INDEX_NAME, H5_ITER_INC, &idx, attr_count_cb, &count, H5P_DEFAULT) <
+        0)
         FAIL_STACK_ERROR;
     if (count != 20)
         TEST_ERROR;
@@ -10479,8 +10479,8 @@ test_corrupt_attr_index(hid_t fapl)
     file = H5I_INVALID_HID;
 
     /* Root node record count 65535: the table is sized from the total */
-    if (patch_metadata_block(filename, ainfo.name_bt2_addr, hdr_size, hdr_size - H5B2_SIZEOF_CHKSUM,
-                             nrec_off, ffff, sizeof(ffff)) < 0)
+    if (patch_metadata_block(filename, ainfo.name_bt2_addr, hdr_size, hdr_size - H5B2_SIZEOF_CHKSUM, nrec_off,
+                             ffff, sizeof(ffff)) < 0)
         TEST_ERROR;
 
     if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl2)) < 0)
