@@ -2178,8 +2178,8 @@ H5Pset_virtual(hid_t dcpl_id, hid_t vspace_id, const char *src_file_name, const 
     /* Expand list if necessary */
     if (virtual_layout.storage.u.virt.list_nused == virtual_layout.storage.u.virt.list_nalloc) {
         H5O_storage_virtual_ent_t *x; /* Pointer to the new list */
-        size_t                    new_alloc;
-        ptrdiff_t                 buf_diff;
+        size_t                     new_alloc;
+        ptrdiff_t                  buf_diff;
 
         /* Check that expanding the entry list will not overflow size_t */
         if (virtual_layout.storage.u.virt.list_nalloc >= (SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)) / 2)
