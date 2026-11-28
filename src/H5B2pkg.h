@@ -268,6 +268,7 @@ typedef struct H5B2_internal_cache_ud_t {
     void       *parent; /* Flush dependency parent */
     uint16_t    nrec;   /* Number of records in node to load */
     uint16_t    depth;  /* Depth of node to load */
+    hsize_t     all_nrec; /* Records in node and below, from parent (HSIZE_UNDEF if unknown) */
 } H5B2_internal_cache_ud_t;
 
 /* Callback info for loading a v2 B-tree leaf node into the cache */

@@ -821,10 +821,17 @@ H5B2_index(H5B2_t *bt2, H5_iter_order_t order, hsize_t idx, H5B2_found_t op, voi
                 /* Set pointer to next node to load */
                 curr_node_ptr = next_node_ptr;
             } /* end if */
-            else
-                /* Index that is greater than the number of records in the tree? */
-                assert(0 && "Index off end of tree??");
-        } /* end if */
+            else {
+                /* The child totals don't account for the index, so the
+                 * node is corrupt.  A cached node may have been validated
+                 * against a different parent, so check here as well.
+                 */
+                if (H5AC_unprotect(hdr->f, H5AC_BT2_INT, curr_node_ptr.addr, internal, H5AC__NO_FLAGS_SET) <
+                    0)
+                    HGOTO_ERROR(H5E_BTREE, H5E_CANTUNPROTECT, FAIL, "unable to release B-tree node");
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "B-tree index is past the end of the node records");
+            } /* end else */
+        }     /* end if */
 
         /* Decrement depth we're at in B-tree */
         depth--;
@@ -844,8 +851,12 @@ H5B2_index(H5B2_t *bt2, H5_iter_order_t order, hsize_t idx, H5B2_found_t op, voi
             parent = NULL;
         } /* end if */
 
-        /* Sanity check index */
-        assert(idx < leaf->nrec);
+        /* The remaining index comes from record totals in the file */
+        if (idx >= leaf->nrec) {
+            if (H5AC_unprotect(hdr->f, H5AC_BT2_LEAF, curr_node_ptr.addr, leaf, H5AC__NO_FLAGS_SET) < 0)
+                HGOTO_ERROR(H5E_BTREE, H5E_CANTUNPROTECT, FAIL, "unable to release B-tree node");
+            HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "B-tree index is past the end of the leaf records");
+        } /* end if */
 
         /* Make callback for correct record */
         if ((op)(H5B2_LEAF_NREC(leaf, hdr, idx), op_data) < 0) {

@@ -9897,6 +9897,233 @@ error:
 } /* test_open_twice_diff() */
 
 /*-------------------------------------------------------------------------
+ * Function:    corrupt_hdr_and_open
+ *
+ * Purpose:     Copy a pristine v2 B-tree header image, apply one patch at
+ *              OFFSET, re-compute the header checksum, write it back to
+ *              the file and re-open the B-tree.  When IDX is not
+ *              HSIZE_UNDEF, also look that index up with H5B2_index().
+ *
+ * Return:      true if the corrupt B-tree was rejected with an error,
+ *              false if it was accepted, negative on test failure.
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+corrupt_hdr_and_open(const char *filename, hid_t fapl, haddr_t bt2_addr, const uint8_t *pristine,
+                     size_t hdr_size, size_t offset, const uint8_t *patch, size_t patch_len, hsize_t idx)
+{
+    uint8_t  image[256];
+    uint8_t *p;
+    uint32_t chksum;
+    FILE    *fp   = NULL;
+    hid_t    file = H5I_INVALID_HID;
+    H5F_t   *f;
+    H5B2_t  *bt2      = NULL;
+    herr_t   status   = SUCCEED;
+    int      rejected = false;
+
+    if (hdr_size > sizeof(image) || offset + patch_len > hdr_size - H5B2_SIZEOF_CHKSUM)
+        TEST_ERROR;
+    memcpy(image, pristine, hdr_size);
+    memcpy(image + offset, patch, patch_len);
+    chksum = H5_checksum_metadata(image, hdr_size - H5B2_SIZEOF_CHKSUM, 0);
+    p      = image + hdr_size - H5B2_SIZEOF_CHKSUM;
+    UINT32ENCODE(p, chksum);
+
+    if (NULL == (fp = fopen(filename, "r+b")))
+        TEST_ERROR;
+    if (fseek(fp, (long)bt2_addr, SEEK_SET) != 0 || fwrite(image, 1, hdr_size, fp) != hdr_size)
+        TEST_ERROR;
+    if (fclose(fp) != 0)
+        TEST_ERROR;
+    fp = NULL;
+
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if (NULL == (f = (H5F_t *)H5VL_object(file)))
+        FAIL_STACK_ERROR;
+    if (H5AC_ignore_tags(f) < 0)
+        FAIL_STACK_ERROR;
+
+    H5E_BEGIN_TRY
+    {
+        if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+            rejected = true;
+        else if (idx != HSIZE_UNDEF) {
+            hsize_t found_rec = 0;
+
+            status = H5B2_index(bt2, H5_ITER_INC, idx, neighbor_cb, &found_rec);
+            if (status < 0)
+                rejected = true;
+        }
+    }
+    H5E_END_TRY
+
+    if (bt2 && H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+
+    return rejected;
+
+error:
+    if (fp)
+        fclose(fp);
+    H5E_BEGIN_TRY
+    {
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return -1;
+} /* end corrupt_hdr_and_open() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_corrupt_header
+ *
+ * Purpose:     Verify that counts and sizes decoded from a corrupt v2
+ *              B-tree header are rejected with an error instead of
+ *              reaching division, allocation or buffer arithmetic.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static unsigned
+test_corrupt_header(hid_t fapl, const H5B2_create_t *cparam)
+{
+    char     filename[1024];
+    hid_t    file = H5I_INVALID_HID;
+    H5F_t   *f    = NULL;
+    H5B2_t  *bt2  = NULL;
+    haddr_t  bt2_addr;
+    uint8_t  pristine[256];
+    size_t   hdr_size;
+    size_t   sizeof_addr;
+    size_t   nrec_off;  /* Offset of the root node record count */
+    size_t   alln_off;  /* Offset of the root total record count */
+    hsize_t  record;
+    unsigned u;
+    FILE    *fp = NULL;
+
+    /* Header field offsets, from the file format specification */
+    const size_t node_size_off = 6, rrec_size_off = 10, depth_off = 12, merge_off = 15;
+
+    const uint8_t zero2[2] = {0, 0};
+    const uint8_t ffff[2]  = {0xFF, 0xFF};
+    const uint8_t tiny[4]  = {5, 0, 0, 0};
+    const uint8_t zero1[1] = {0};
+
+    TESTING("B-tree: reject corrupt header counts and sizes");
+
+    /* Corrupting the file in place needs one ordinary file on disk */
+    if (!h5_using_default_driver(NULL)) {
+        SKIPPED();
+        puts("    Test requires the default file driver");
+        return 0;
+    }
+
+    /* Build a depth-1 v2 B-tree, so it has internal and leaf nodes */
+    if (create_file(&file, &f, fapl) < 0)
+        TEST_ERROR;
+    if (create_btree(f, cparam, &bt2, &bt2_addr) < 0)
+        TEST_ERROR;
+    for (u = 0; u < (INSERT_SPLIT_ROOT_NREC * 2); u++) {
+        record = u;
+        if (H5B2_insert(bt2, &record) < 0)
+            FAIL_STACK_ERROR;
+    }
+    if (H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    bt2         = NULL;
+    sizeof_addr = H5F_SIZEOF_ADDR(f);
+    hdr_size    = H5B2_HEADER_SIZE_FILE(f);
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    nrec_off = 16 + sizeof_addr;
+    alln_off = nrec_off + 2;
+
+    /* Save the pristine header image */
+    h5_fixname(FILENAME[0], fapl, filename, sizeof(filename));
+    if (hdr_size > sizeof(pristine))
+        TEST_ERROR;
+    if (NULL == (fp = fopen(filename, "rb")))
+        TEST_ERROR;
+    if (fseek(fp, (long)bt2_addr, SEEK_SET) != 0 || fread(pristine, 1, hdr_size, fp) != hdr_size)
+        TEST_ERROR;
+    fclose(fp);
+    fp = NULL;
+
+    /* An unmodified header (with a re-computed checksum) must still work */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, pristine + depth_off,
+                             2, (hsize_t)5) != false)
+        TEST_ERROR;
+
+    /* Zero record size: the record count per node divided by zero */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, rrec_size_off, zero2, 2,
+                             HSIZE_UNDEF) != true)
+        TEST_ERROR;
+
+    /* Node smaller than the node prefix: the capacity underflowed */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, node_size_off, tiny, 4,
+                             HSIZE_UNDEF) != true)
+        TEST_ERROR;
+
+    /* Zero merge percent is outside the valid range */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, merge_off, zero1, 1,
+                             HSIZE_UNDEF) != true)
+        TEST_ERROR;
+
+    /* Huge depth: must fail fast instead of looping or exhausting memory */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, ffff, 2,
+                             HSIZE_UNDEF) != true)
+        TEST_ERROR;
+
+    /* Root record count larger than a node can hold: overflowed the node buffers */
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, nrec_off, ffff, 2,
+                             HSIZE_UNDEF) != true)
+        TEST_ERROR;
+
+    /* Total record count that disagrees with the root internal node: by-index
+     * lookups walked off the end of a leaf
+     */
+    {
+        uint8_t  alln[8];
+        uint8_t *p = alln;
+        hsize_t  inflated;
+        size_t   sizeof_size = hdr_size - alln_off - H5B2_SIZEOF_CHKSUM;
+
+        inflated = (hsize_t)(INSERT_SPLIT_ROOT_NREC * 2) + 5;
+        if (sizeof_size > sizeof(alln))
+            TEST_ERROR;
+        for (u = 0; u < sizeof_size; u++)
+            *p++ = (uint8_t)((inflated >> (8 * u)) & 0xFF);
+        if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, alln_off, alln, sizeof_size,
+                                 (hsize_t)(INSERT_SPLIT_ROOT_NREC * 2) + 2) != true)
+            TEST_ERROR;
+    }
+
+    PASSED();
+
+    return 0;
+
+error:
+    if (fp)
+        fclose(fp);
+    H5E_BEGIN_TRY
+    {
+        if (bt2)
+            H5B2_close(bt2);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_corrupt_header() */
+
+/*-------------------------------------------------------------------------
  * Function:    main
  *
  * Purpose:    Test the B-tree v2 code
@@ -10026,6 +10253,9 @@ main(void)
 
     /* Test opening B-trees twice */
     nerrors += test_open_twice_diff(fapl, &cparam);
+
+    /* Test rejecting corrupt header counts and sizes */
+    nerrors += test_corrupt_header(fapl, &cparam);
 
     /* Verify symbol table messages are cached */
     nerrors += (h5_verify_cached_stabs(FILENAME, fapl) < 0 ? 1 : 0);

@@ -109,11 +109,22 @@ H5B2__hdr_init(H5B2_hdr_t *hdr, const H5B2_create_t *cparam, void *ctx_udata, ui
     assert(cparam->cls);
     assert((cparam->cls->crt_context && cparam->cls->dst_context) ||
            (NULL == cparam->cls->crt_context && NULL == cparam->cls->dst_context));
-    assert(cparam->node_size > 0);
-    assert(cparam->rrec_size > 0);
-    assert(cparam->merge_percent > 0 && cparam->merge_percent <= 100);
-    assert(cparam->split_percent > 0 && cparam->split_percent <= 100);
-    assert(cparam->merge_percent < (cparam->split_percent / 2));
+
+    /* The creation parameters may come straight from a file, so they are
+     * validated at run time instead of only by assertions.
+     */
+    if (cparam->rrec_size == 0)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree record size is zero");
+    if (cparam->node_size <= H5B2_LEAF_PREFIX_SIZE)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree node size %lu is too small",
+                    (unsigned long)cparam->node_size);
+    if (cparam->split_percent == 0 || cparam->split_percent > 100)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid v2 B-tree split percent %u",
+                    cparam->split_percent);
+    if (cparam->merge_percent == 0 || cparam->merge_percent > 100 ||
+        cparam->merge_percent >= (cparam->split_percent / 2))
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid v2 B-tree merge percent %u",
+                    cparam->merge_percent);
 
     /* Assign dynamic information */
     hdr->depth = depth;
@@ -132,12 +143,20 @@ H5B2__hdr_init(H5B2_hdr_t *hdr, const H5B2_create_t *cparam, void *ctx_udata, ui
         HGOTO_ERROR(H5E_BTREE, H5E_NOSPACE, FAIL, "memory allocation failed");
     memset(hdr->page, 0, hdr->node_size);
 
-    /* Allocate array of node info structs */
-    if (NULL == (hdr->node_info = H5FL_SEQ_MALLOC(H5B2_node_info_t, (size_t)(hdr->depth + 1))))
+    /* Allocate array of node info structs.  Zeroed, so that H5B2__hdr_free()
+     * can release a partially initialized array after an error.
+     */
+    if (NULL == (hdr->node_info = H5FL_SEQ_CALLOC(H5B2_node_info_t, (size_t)(hdr->depth + 1))))
         HGOTO_ERROR(H5E_BTREE, H5E_NOSPACE, FAIL, "memory allocation failed");
 
-    /* Initialize leaf node info */
+    /* Initialize leaf node info.  Record counts are stored in at most
+     * H5B2_SIZEOF_RECORDS_PER_NODE bytes and held in uint16_t in memory.
+     */
     sz_max_nrec = H5B2_NUM_LEAF_REC(hdr->node_size, hdr->rrec_size);
+    if (sz_max_nrec == 0 || sz_max_nrec > UINT16_MAX)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                    "v2 B-tree node size %lu and record size %lu give an invalid record count",
+                    (unsigned long)hdr->node_size, (unsigned long)hdr->rrec_size);
     H5_CHECKED_ASSIGN(hdr->node_info[0].max_nrec, unsigned, sz_max_nrec, size_t);
     hdr->node_info[0].split_nrec        = (hdr->node_info[0].max_nrec * hdr->split_percent) / 100;
     hdr->node_info[0].merge_nrec        = (hdr->node_info[0].max_nrec * hdr->merge_percent) / 100;
@@ -167,13 +186,30 @@ H5B2__hdr_init(H5B2_hdr_t *hdr, const H5B2_create_t *cparam, void *ctx_udata, ui
     /* Initialize internal node info */
     if (depth > 0) {
         for (u = 1; u < (unsigned)(depth + 1); u++) {
+            /* An internal node must hold its prefix, one child pointer and at
+             * least one record.  This also bounds the depth: cum_max_nrec at
+             * least doubles per level, so the overflow check below fails a
+             * file-supplied depth long before the loop becomes expensive.
+             */
+            if ((size_t)hdr->node_size <
+                (size_t)H5B2_INT_PREFIX_SIZE + H5B2_INT_POINTER_SIZE(hdr, u) + hdr->rrec_size)
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                            "v2 B-tree node size %lu is too small for internal nodes at depth %u",
+                            (unsigned long)hdr->node_size, u);
             sz_max_nrec = H5B2_NUM_INT_REC(hdr, u);
+            if (sz_max_nrec == 0)
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                            "v2 B-tree internal nodes at depth %u can't hold any records", u);
             H5_CHECKED_ASSIGN(hdr->node_info[u].max_nrec, unsigned, sz_max_nrec, size_t);
             assert(hdr->node_info[u].max_nrec <= hdr->node_info[u - 1].max_nrec);
 
             hdr->node_info[u].split_nrec = (hdr->node_info[u].max_nrec * hdr->split_percent) / 100;
             hdr->node_info[u].merge_nrec = (hdr->node_info[u].max_nrec * hdr->merge_percent) / 100;
 
+            if (hdr->node_info[u - 1].cum_max_nrec >
+                (HSIZET_MAX - hdr->node_info[u].max_nrec) / (hdr->node_info[u].max_nrec + 1))
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree depth %u is too large",
+                            (unsigned)depth);
             hdr->node_info[u].cum_max_nrec =
                 ((hdr->node_info[u].max_nrec + 1) * hdr->node_info[u - 1].cum_max_nrec) +
                 hdr->node_info[u].max_nrec;
@@ -204,10 +240,9 @@ H5B2__hdr_init(H5B2_hdr_t *hdr, const H5B2_create_t *cparam, void *ctx_udata, ui
                         "unable to create v2 B-tree client callback context");
 
 done:
-    if (ret_value < 0)
-        if (H5B2__hdr_free(hdr) < 0)
-            HDONE_ERROR(H5E_BTREE, H5E_CANTFREE, FAIL, "unable to free shared v2 B-tree info");
-
+    /* On failure the caller owns 'hdr' and releases it with H5B2__hdr_free().
+     * Freeing it here as well would be a double free.
+     */
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5B2__hdr_init() */
 

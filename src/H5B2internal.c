@@ -195,8 +195,9 @@ H5B2__protect_internal(H5B2_hdr_t *hdr, void *parent, H5B2_node_ptr_t *node_ptr,
     udata.f      = hdr->f;
     udata.hdr    = hdr;
     udata.parent = parent;
-    udata.nrec   = node_ptr->node_nrec;
-    udata.depth  = depth;
+    udata.nrec     = node_ptr->node_nrec;
+    udata.depth    = depth;
+    udata.all_nrec = node_ptr->all_nrec;
 
     /* Protect the internal node */
     if (NULL ==
