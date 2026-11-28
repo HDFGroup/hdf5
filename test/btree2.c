@@ -22,6 +22,7 @@
 
 /* Other private headers that this test requires */
 #include "H5CXprivate.h" /* API Contexts                         */
+#include "H5Oprivate.h"  /* Object headers                       */
 #include "H5VLprivate.h" /* Virtual Object Layer                     */
 
 static const char *FILENAME[] = {"btree2", "btree2_tmp", NULL};
@@ -9897,6 +9898,74 @@ error:
 } /* test_open_twice_diff() */
 
 /*-------------------------------------------------------------------------
+ * Function:    err_match_cb
+ *
+ * Purpose:     Error stack walk callback that looks for a description
+ *
+ * Return:      0
+ *
+ *-------------------------------------------------------------------------
+ */
+typedef struct err_match_t {
+    const char *needle; /* Text to look for in the error descriptions */
+    bool        found;  /* Whether any error description contains it */
+} err_match_t;
+
+static herr_t
+err_match_cb(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *op_data)
+{
+    err_match_t *match = (err_match_t *)op_data;
+
+    if (err->desc && strstr(err->desc, match->needle))
+        match->found = true;
+    return 0;
+} /* end err_match_cb() */
+
+/*-------------------------------------------------------------------------
+ * Function:    error_stack_has
+ *
+ * Purpose:     Check whether the current error stack holds an error whose
+ *              description contains NEEDLE.  A corrupt node can also be
+ *              rejected by an unrelated check, such as a checksum mismatch;
+ *              matching the description proves which check rejected it.
+ *
+ * Return:      true if found, false otherwise
+ *
+ *-------------------------------------------------------------------------
+ */
+static bool
+error_stack_has(const char *needle)
+{
+    err_match_t match = {needle, false};
+    hid_t       estack;
+
+    if ((estack = H5Eget_current_stack()) < 0)
+        return false;
+    if (H5Ewalk2(estack, H5E_WALK_DOWNWARD, err_match_cb, &match) < 0)
+        match.found = false;
+    H5Eclose_stack(estack);
+
+    return match.found;
+} /* end error_stack_has() */
+
+/*-------------------------------------------------------------------------
+ * Function:    attr_count_cb
+ *
+ * Purpose:     Attribute iteration callback that counts attributes
+ *
+ * Return:      H5_ITER_CONT
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+attr_count_cb(hid_t H5_ATTR_UNUSED loc, const char H5_ATTR_UNUSED *name, const H5A_info_t H5_ATTR_UNUSED *info,
+              void *op_data)
+{
+    (*(int *)op_data)++;
+    return H5_ITER_CONT;
+} /* end attr_count_cb() */
+
+/*-------------------------------------------------------------------------
  * Function:    corrupt_hdr_and_open
  *
  * Purpose:     Copy a pristine v2 B-tree header image, apply one patch at
@@ -10124,6 +10193,337 @@ error:
 } /* end test_corrupt_header() */
 
 /*-------------------------------------------------------------------------
+ * Function:    patch_metadata_block
+ *
+ * Purpose:     Read the LEN-byte metadata block at ADDR, write PATCH_LEN
+ *              bytes of PATCH at OFFSET into it, re-compute the checksum
+ *              over its first CHK_OFF bytes and store it at CHK_OFF.
+ *
+ * Return:      0 on success, -1 on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+patch_metadata_block(const char *filename, haddr_t addr, size_t len, size_t chk_off, size_t offset,
+                     const uint8_t *patch, size_t patch_len)
+{
+    uint8_t  image[1024];
+    uint8_t *p;
+    FILE    *fp = NULL;
+
+    if (len > sizeof(image) || chk_off + H5B2_SIZEOF_CHKSUM > len || offset + patch_len > chk_off)
+        TEST_ERROR;
+    if (NULL == (fp = fopen(filename, "r+b")))
+        TEST_ERROR;
+    if (fseek(fp, (long)addr, SEEK_SET) != 0 || fread(image, 1, len, fp) != len)
+        TEST_ERROR;
+
+    /* A stale checksum would hide the check under test, so verify first */
+    p = image + chk_off;
+    {
+        uint32_t stored;
+
+        UINT32DECODE(p, stored);
+        if (stored != H5_checksum_metadata(image, chk_off, 0))
+            TEST_ERROR;
+    }
+
+    memcpy(image + offset, patch, patch_len);
+    p = image + chk_off;
+    UINT32ENCODE(p, H5_checksum_metadata(image, chk_off, 0));
+
+    if (fseek(fp, (long)addr, SEEK_SET) != 0 || fwrite(image, 1, len, fp) != len)
+        TEST_ERROR;
+    if (fclose(fp) != 0) {
+        fp = NULL;
+        TEST_ERROR;
+    }
+
+    return 0;
+
+error:
+    if (fp)
+        fclose(fp);
+    return -1;
+} /* end patch_metadata_block() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_corrupt_child_nrec
+ *
+ * Purpose:     Verify that a child node pointer in an internal node that
+ *              claims more records than a leaf can hold is rejected when
+ *              the internal node is loaded.  The header stays valid, so
+ *              only the check in the internal node decoder can catch it
+ *              (GHSA-h9m7-g793-c22g, GHSA-997j-pwvc-rjcp).
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static unsigned
+test_corrupt_child_nrec(hid_t fapl, const H5B2_create_t *cparam)
+{
+    char     filename[1024];
+    hid_t    file = H5I_INVALID_HID;
+    H5F_t   *f    = NULL;
+    H5B2_t  *bt2  = NULL;
+    haddr_t  bt2_addr, root_addr;
+    hsize_t  record;
+    unsigned root_nrec, leaf_max, u;
+    size_t   sizeof_addr, ptr_size, nrec_size, int_len, chk_off, child_nrec_off;
+    uint8_t  patch[8];
+    int      rejected = false;
+    herr_t   status;
+
+    TESTING("B-tree: reject child node record count above node capacity");
+
+    /* Corrupting the file in place needs one ordinary file on disk */
+    if (!h5_using_default_driver(NULL)) {
+        SKIPPED();
+        puts("    Test requires the default file driver");
+        return 0;
+    }
+
+    /* Build a depth-1 v2 B-tree: a root internal node above two leaves */
+    if (create_file(&file, &f, fapl) < 0)
+        TEST_ERROR;
+    if (create_btree(f, cparam, &bt2, &bt2_addr) < 0)
+        TEST_ERROR;
+    for (u = 0; u < INSERT_SPLIT_ROOT_NREC; u++) {
+        record = u;
+        if (H5B2_insert(bt2, &record) < 0)
+            FAIL_STACK_ERROR;
+    }
+    if (bt2->hdr->depth != 1)
+        TEST_ERROR;
+    if (H5B2__get_root_addr_test(bt2, &root_addr) < 0)
+        FAIL_STACK_ERROR;
+
+    /* Take the on-disk layout from the open header instead of re-deriving it */
+    root_nrec   = bt2->hdr->root.node_nrec;
+    leaf_max    = bt2->hdr->node_info[0].max_nrec;
+    nrec_size   = bt2->hdr->max_nrec_size;
+    sizeof_addr = bt2->hdr->sizeof_addr;
+    ptr_size    = H5B2_INT_POINTER_SIZE(bt2->hdr, 1);
+    chk_off     = H5B2_INT_PREFIX_SIZE - H5B2_SIZEOF_CHKSUM + (size_t)root_nrec * bt2->hdr->rrec_size +
+              (size_t)(root_nrec + 1) * ptr_size;
+    int_len = chk_off + H5B2_SIZEOF_CHKSUM;
+
+    if (H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    bt2 = NULL;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* The record count of the first child follows its address */
+    child_nrec_off = H5B2_INT_PREFIX_SIZE - H5B2_SIZEOF_CHKSUM + (size_t)root_nrec * cparam->rrec_size +
+                     sizeof_addr;
+    if (nrec_size > sizeof(patch) || ((uint64_t)leaf_max + 1) >> (8 * nrec_size) != 0)
+        TEST_ERROR;
+    for (u = 0; u < nrec_size; u++)
+        patch[u] = (uint8_t)(((uint64_t)leaf_max + 1) >> (8 * u));
+
+    h5_fixname(FILENAME[0], fapl, filename, sizeof(filename));
+    if (patch_metadata_block(filename, root_addr, int_len, chk_off, child_nrec_off, patch, nrec_size) < 0)
+        TEST_ERROR;
+
+    /* Any traversal must load the root internal node and fail there */
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if (NULL == (f = (H5F_t *)H5VL_object(file)))
+        FAIL_STACK_ERROR;
+    if (H5AC_ignore_tags(f) < 0)
+        FAIL_STACK_ERROR;
+    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+        FAIL_STACK_ERROR;
+    H5E_BEGIN_TRY
+    {
+        hsize_t idx = 0;
+
+        status = H5B2_iterate(bt2, iter_cb, &idx);
+        if (status < 0)
+            rejected = error_stack_has("child node record count exceeds the node capacity");
+    }
+    H5E_END_TRY
+    if (H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    bt2 = NULL;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    if (!rejected)
+        TEST_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        if (bt2)
+            H5B2_close(bt2);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_corrupt_child_nrec() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_corrupt_attr_index
+ *
+ * Purpose:     Verify that the root record count of a dense attribute
+ *              name index is checked against the node capacity, so that
+ *              iterating the attributes fails instead of overrunning the
+ *              attribute table (GHSA-qpf2-q3g7-qxh3).
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static unsigned
+test_corrupt_attr_index(hid_t fapl)
+{
+    char        filename[1024];
+    char        name[16];
+    hid_t       file  = H5I_INVALID_HID;
+    hid_t       fcpl  = H5I_INVALID_HID;
+    hid_t       dcpl  = H5I_INVALID_HID;
+    hid_t       sid   = H5I_INVALID_HID;
+    hid_t       dset  = H5I_INVALID_HID;
+    hid_t       attr  = H5I_INVALID_HID;
+    hid_t       fapl2 = H5I_INVALID_HID;
+    H5O_ainfo_t ainfo;
+    H5O_loc_t  *oloc;
+    H5F_t      *f;
+    size_t      hdr_size, nrec_off;
+    unsigned    u;
+    hsize_t     idx;
+    herr_t      status;
+    int         count;
+    bool        found_check = false;
+
+    const uint8_t ffff[2] = {0xFF, 0xFF};
+
+    TESTING("B-tree: reject corrupt dense attribute index on iteration");
+
+    /* Corrupting the file in place needs one ordinary file on disk */
+    if (!h5_using_default_driver(NULL)) {
+        SKIPPED();
+        puts("    Test requires the default file driver");
+        return 0;
+    }
+
+    /* Dense attribute storage needs the latest file format */
+    if ((fapl2 = H5Pcopy(fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_libver_bounds(fapl2, H5F_LIBVER_LATEST, H5F_LIBVER_LATEST) < 0)
+        FAIL_STACK_ERROR;
+    h5_fixname(FILENAME[1], fapl, filename, sizeof(filename));
+    if ((fcpl = H5Pcreate(H5P_FILE_CREATE)) < 0)
+        FAIL_STACK_ERROR;
+    if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, fcpl, fapl2)) < 0)
+        FAIL_STACK_ERROR;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_attr_phase_change(dcpl, 0, 0) < 0)
+        FAIL_STACK_ERROR;
+    if ((sid = H5Screate(H5S_SCALAR)) < 0)
+        FAIL_STACK_ERROR;
+    if ((dset = H5Dcreate2(file, "d", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        FAIL_STACK_ERROR;
+    for (u = 0; u < 20; u++) {
+        snprintf(name, sizeof(name), "a%02u", u);
+        if ((attr = H5Acreate2(dset, name, H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            FAIL_STACK_ERROR;
+        if (H5Aclose(attr) < 0)
+            FAIL_STACK_ERROR;
+        attr = H5I_INVALID_HID;
+    }
+
+    /* Find the name index B-tree through the attribute info message */
+    if (NULL == (oloc = H5O_get_loc(dset)))
+        FAIL_STACK_ERROR;
+    if (NULL == H5O_msg_read(oloc, H5O_AINFO_ID, &ainfo))
+        FAIL_STACK_ERROR;
+    if (!H5_addr_defined(ainfo.name_bt2_addr))
+        TEST_ERROR;
+    if (NULL == (f = (H5F_t *)H5VL_object(file)))
+        FAIL_STACK_ERROR;
+    hdr_size = H5B2_HEADER_SIZE_FILE(f);
+    nrec_off = 16 + H5F_SIZEOF_ADDR(f);
+
+    if (H5Dclose(dset) < 0 || H5Sclose(sid) < 0 || H5Pclose(dcpl) < 0)
+        FAIL_STACK_ERROR;
+    dset = sid = dcpl = H5I_INVALID_HID;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* The unchanged file must iterate all 20 attributes */
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl2)) < 0)
+        FAIL_STACK_ERROR;
+    idx   = 0;
+    count = 0;
+    if (H5Aiterate_by_name(file, "d", H5_INDEX_NAME, H5_ITER_INC, &idx, attr_count_cb, &count,
+                           H5P_DEFAULT) < 0)
+        FAIL_STACK_ERROR;
+    if (count != 20)
+        TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* Root node record count 65535: the table is sized from the total */
+    if (patch_metadata_block(filename, ainfo.name_bt2_addr, hdr_size, hdr_size - H5B2_SIZEOF_CHKSUM,
+                             nrec_off, ffff, sizeof(ffff)) < 0)
+        TEST_ERROR;
+
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl2)) < 0)
+        FAIL_STACK_ERROR;
+    H5E_BEGIN_TRY
+    {
+        idx    = 0;
+        count  = 0;
+        status = H5Aiterate_by_name(file, "d", H5_INDEX_NAME, H5_ITER_INC, &idx, attr_count_cb, &count,
+                                    H5P_DEFAULT);
+        if (status < 0)
+            found_check = error_stack_has("root node record count");
+    }
+    H5E_END_TRY
+    if (status >= 0 || !found_check)
+        TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        FAIL_STACK_ERROR;
+    file = H5I_INVALID_HID;
+
+    if (H5Pclose(fcpl) < 0 || H5Pclose(fapl2) < 0)
+        FAIL_STACK_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Aclose(attr);
+        H5Dclose(dset);
+        H5Sclose(sid);
+        H5Pclose(dcpl);
+        H5Pclose(fcpl);
+        H5Pclose(fapl2);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_corrupt_attr_index() */
+
+/*-------------------------------------------------------------------------
  * Function:    main
  *
  * Purpose:    Test the B-tree v2 code
@@ -10256,6 +10656,8 @@ main(void)
 
     /* Test rejecting corrupt header counts and sizes */
     nerrors += test_corrupt_header(fapl, &cparam);
+    nerrors += test_corrupt_child_nrec(fapl, &cparam);
+    nerrors += test_corrupt_attr_index(fapl);
 
     /* Verify symbol table messages are cached */
     nerrors += (h5_verify_cached_stabs(FILENAME, fapl) < 0 ? 1 : 0);
