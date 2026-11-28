@@ -589,7 +589,7 @@ static herr_t
 H5P__dcrt_layout_dec(const void **_pp, void *value)
 {
     const H5O_layout_t *layout;                               /* Storage layout */
-    H5O_layout_t        tmp_layout;                           /* Temporary local layout structure */
+    H5O_layout_t        tmp_layout = H5D_CRT_LAYOUT_DEF;      /* Temporary local layout structure */
     H5D_layout_t        type;                                 /* Layout type */
     unsigned            version   = H5D_CRT_LAYOUT_VERSION_0; /* Version of this property list encoding */
     const uint8_t     **pp        = (const uint8_t **)_pp;
@@ -675,6 +675,11 @@ H5P__dcrt_layout_dec(const void **_pp, void *value)
 
                 /* Initialize to default values */
                 tmp_layout = H5D_def_layout_virtual_g;
+
+                /* Check for overflow before allocating entry list */
+                if (nentries > (uint64_t)(SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)))
+                    HGOTO_ERROR(H5E_PLIST, H5E_OVERFLOW, FAIL,
+                                "virtual dataset mapping count overflows allocation size");
 
                 /* Allocate entry list */
                 if (NULL == (tmp_layout.storage.u.virt.list = (H5O_storage_virtual_ent_t *)H5MM_calloc(
@@ -826,6 +831,12 @@ H5P__dcrt_layout_dec(const void **_pp, void *value)
     H5MM_memcpy(value, layout, sizeof(H5O_layout_t));
 
 done:
+    if (ret_value < 0) {
+        if (type == H5D_VIRTUAL && tmp_layout.storage.u.virt.list)
+            if (H5D__virtual_reset_layout(&tmp_layout) < 0)
+                HDONE_ERROR(H5E_PLIST, H5E_CANTRESET, FAIL, "unable to reset virtual layout");
+    }
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5P__dcrt_layout_dec() */
 
@@ -2167,8 +2178,15 @@ H5Pset_virtual(hid_t dcpl_id, hid_t vspace_id, const char *src_file_name, const 
     /* Expand list if necessary */
     if (virtual_layout.storage.u.virt.list_nused == virtual_layout.storage.u.virt.list_nalloc) {
         H5O_storage_virtual_ent_t *x; /* Pointer to the new list */
-        size_t    new_alloc = MAX(H5D_VIRTUAL_DEF_LIST_SIZE, virtual_layout.storage.u.virt.list_nalloc * 2);
-        ptrdiff_t buf_diff;
+        size_t                    new_alloc;
+        ptrdiff_t                 buf_diff;
+
+        /* Check that expanding the entry list will not overflow size_t */
+        if (virtual_layout.storage.u.virt.list_nalloc >= (SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)) / 2)
+            HGOTO_ERROR(H5E_PLIST, H5E_OVERFLOW, FAIL,
+                        "virtual dataset mapping count exceeds maximum allocation size");
+
+        new_alloc = MAX(H5D_VIRTUAL_DEF_LIST_SIZE, virtual_layout.storage.u.virt.list_nalloc * 2);
 
         /* Expand size of entry list */
         if (NULL == (x = (H5O_storage_virtual_ent_t *)H5MM_realloc(

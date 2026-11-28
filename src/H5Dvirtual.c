@@ -706,6 +706,14 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
         H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
 
+        /* Validate entry count before allocation */
+        if (tmp_hsize > (hsize_t)(SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                        "virtual dataset mapping count overflows allocation size");
+        if (tmp_hsize > (hsize_t)block_size)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                        "virtual dataset mapping count exceeds global heap block size");
+
         /* Allocate entry list */
         if (tmp_hsize > 0) {
             if (NULL == (layout->storage.u.virt.list = (H5O_storage_virtual_ent_t *)H5MM_calloc(
