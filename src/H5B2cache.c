@@ -635,7 +635,7 @@ H5B2__cache_int_deserialize(const void *_image, size_t len, void *_udata, bool H
     unsigned                  u;                                  /* Local index variable */
     H5B2_internal_t          *ret_value = NULL;                   /* Return value */
     uint64_t                  node_nrec = 0;
-    hsize_t                   tot_all_nrec;                       /* Records in this node and below */
+    hsize_t                   tot_all_nrec; /* Records in this node and below */
 
     FUNC_ENTER_PACKAGE
 
@@ -1040,7 +1040,8 @@ H5B2__cache_leaf_verify_chksum(const void *_image, size_t len, void *_udata)
      * past the node image.
      */
     if (udata->nrec > udata->hdr->node_info[0].max_nrec)
-        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree leaf node record count exceeds the node capacity");
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                    "v2 B-tree leaf node record count exceeds the node capacity");
 
     /* Leaf node prefix header + records: size with checksum at the end */
     chk_size = H5B2_LEAF_PREFIX_SIZE + ((size_t)udata->nrec * udata->hdr->rrec_size);
@@ -1089,7 +1090,8 @@ H5B2__cache_leaf_deserialize(const void *_image, size_t len, void *_udata, bool 
      * from a cache image is deserialized without that callback.
      */
     if (udata->nrec > udata->hdr->node_info[0].max_nrec)
-        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "v2 B-tree leaf node record count exceeds the node capacity");
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "v2 B-tree leaf node record count exceeds the node capacity");
     if ((size_t)H5B2_LEAF_PREFIX_SIZE + ((size_t)udata->nrec * udata->hdr->rrec_size) > len)
         HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "v2 B-tree leaf node is larger than its image");
 

@@ -10001,8 +10001,8 @@ test_corrupt_header(hid_t fapl, const H5B2_create_t *cparam)
     uint8_t  pristine[256];
     size_t   hdr_size;
     size_t   sizeof_addr;
-    size_t   nrec_off;  /* Offset of the root node record count */
-    size_t   alln_off;  /* Offset of the root total record count */
+    size_t   nrec_off; /* Offset of the root node record count */
+    size_t   alln_off; /* Offset of the root total record count */
     hsize_t  record;
     unsigned u;
     FILE    *fp = NULL;
@@ -10058,8 +10058,8 @@ test_corrupt_header(hid_t fapl, const H5B2_create_t *cparam)
     fp = NULL;
 
     /* An unmodified header (with a re-computed checksum) must still work */
-    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, pristine + depth_off,
-                             2, (hsize_t)5) != false)
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, pristine + depth_off, 2,
+                             (hsize_t)5) != false)
         TEST_ERROR;
 
     /* Zero record size: the record count per node divided by zero */
@@ -10078,13 +10078,13 @@ test_corrupt_header(hid_t fapl, const H5B2_create_t *cparam)
         TEST_ERROR;
 
     /* Huge depth: must fail fast instead of looping or exhausting memory */
-    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, ffff, 2,
-                             HSIZE_UNDEF) != true)
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, depth_off, ffff, 2, HSIZE_UNDEF) !=
+        true)
         TEST_ERROR;
 
     /* Root record count larger than a node can hold: overflowed the node buffers */
-    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, nrec_off, ffff, 2,
-                             HSIZE_UNDEF) != true)
+    if (corrupt_hdr_and_open(filename, fapl, bt2_addr, pristine, hdr_size, nrec_off, ffff, 2, HSIZE_UNDEF) !=
+        true)
         TEST_ERROR;
 
     /* Total record count that disagrees with the root internal node: by-index

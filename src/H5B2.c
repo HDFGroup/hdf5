@@ -829,7 +829,8 @@ H5B2_index(H5B2_t *bt2, H5_iter_order_t order, hsize_t idx, H5B2_found_t op, voi
                 if (H5AC_unprotect(hdr->f, H5AC_BT2_INT, curr_node_ptr.addr, internal, H5AC__NO_FLAGS_SET) <
                     0)
                     HGOTO_ERROR(H5E_BTREE, H5E_CANTUNPROTECT, FAIL, "unable to release B-tree node");
-                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "B-tree index is past the end of the node records");
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                            "B-tree index is past the end of the node records");
             } /* end else */
         }     /* end if */
 
