@@ -225,6 +225,23 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed an uninitialized pointer read in H5Pget_fapl_ros3_token()
+
+`H5Pget_fapl_ros3_token()` declared its source pointer without an initializer
+and assigned it only when the file access property list actually carried a
+session token property. When no token had been set with
+`H5Pset_fapl_ros3_token()`, the function still dereferenced that pointer,
+reading uninitialized stack memory.
+
+The function now matches `H5Pget_fapl_ros3_endpoint()`: when no token is set,
+the destination buffer is zeroed and the call succeeds. Both getters also handle
+a NULL stored value, which previously left the caller's buffer untouched in
+`H5Pget_fapl_ros3_endpoint()`. The existing behavior of silently truncating a
+token value that does not fit the caller's buffer is unchanged, but is now
+documented.
+
+Fixes GitHub issue #6757.
+
 ### Fixed an assertion failure when a filter pipeline contains `H5Z_MAX_NFILTERS` filters
 
    An `assert()` in the internal function `H5Z_pipeline()` caused a crash in debug builds
