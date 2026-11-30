@@ -107,6 +107,28 @@ H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes)
     FUNC_LEAVE_NOAPI((num_bytes <= byte_cursor->buf_bytes_left))
 }
 
+/* Returns a copy of the given byte cursor which has the specified length. */
+herr_t
+H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte_cursor_out)
+{
+    bool   enough_space;
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_NOAPI_NOINIT
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(byte_cursor_out);
+
+    enough_space = !byte_cursor->buf_size_known || (len <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        HGOTO_ERROR(H5E_ARGS, H5E_OVERFLOW, FAIL, "not enough space left in buffer");
+
+    return H5_bcursor_init(byte_cursor->buf_ptr, len, byte_cursor_out);
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
 /* Performs memcmp() using the byte cursor's buffer pointer as the first argument. */
 herr_t
 H5_bcursor_memcmp(const H5_bcursor_t *byte_cursor, const void *cmp_buf, size_t cmp_size, int *cmp_ret)

@@ -92,10 +92,12 @@ done:
 /*-------------------------------------------------------------------------
  * Function:    H5G_ent_decode
  *
- * Purpose:     Decodes a symbol table entry pointed to by `*pp'.
+ * Purpose:     Decodes a symbol table entry pointed to by the given byte
+ *              cursor.
  *
- * Return:      Success:        Non-negative with *pp pointing to the first byte
- *                              following the symbol table entry.
+ * Return:      Success:        Non-negative with the byte cursor pointing
+ *                              to the first byte following the symbol
+ *                              table entry.
  *
  *              Failure:        Negative
  *
@@ -106,7 +108,7 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
 {
     uint32_t tmp_u32;
     hsize_t  tmp_hsize;
-    size_t   scratch_pos;
+    size_t   saved_pos;
     herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_NOAPI(FAIL)
@@ -115,6 +117,8 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
     assert(f);
     assert(ent_byte_cursor);
     assert(ent);
+
+    saved_pos = H5_bcursor_get_position(ent_byte_cursor);
 
     /* decode header */
     if (H5_bcursor_decode_file_hsize(ent_byte_cursor, f, &tmp_hsize) < 0)
@@ -128,11 +132,11 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
         HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     ent->type = (H5G_cache_type_t)tmp_u32;
 
+    /* reserved */
     if (H5_bcursor_skip(ent_byte_cursor, 4) < 0)
         HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* decode scratch-pad */
-    scratch_pos = H5_bcursor_get_position(ent_byte_cursor);
     switch (ent->type) {
         case H5G_NOTHING_CACHED:
             break;
@@ -158,8 +162,7 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
             HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL, "unknown symbol table entry cache type");
     } /* end switch */
 
-    /* Skip remaining scratch-pad space */
-    if (H5_bcursor_seek(ent_byte_cursor, scratch_pos + H5G_SIZEOF_SCRATCH) < 0)
+    if (H5_bcursor_seek(ent_byte_cursor, saved_pos + (size_t)H5G_SIZEOF_ENTRY_FILE(f)) < 0)
         HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
 done:

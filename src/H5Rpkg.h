@@ -111,7 +111,7 @@ H5_DLL ssize_t H5R__get_attr_name(const H5R_ref_priv_t *ref, char *buf, size_t s
 
 H5_DLL herr_t H5R__encode(const char *filename, const H5R_ref_priv_t *ref, unsigned char *buf, size_t *nalloc,
                           unsigned flags);
-H5_DLL herr_t H5R__decode(const unsigned char *buf, size_t *nbytes, H5R_ref_priv_t *ref);
+H5_DLL herr_t H5R__decode(const uint8_t *buf, size_t buf_size, H5R_ref_priv_t *ref);
 
 /* Native HDF5 specific routines */
 H5_DLL herr_t H5R__encode_heap(H5F_t *f, unsigned char *buf, size_t *nalloc, const unsigned char *data,

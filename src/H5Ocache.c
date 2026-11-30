@@ -1322,6 +1322,10 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             }
         }
 
+        /* Quick check before continuing decoding */
+        if (!H5_bcursor_has_num_bytes(&byte_cursor, mesg_size))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
         /* Increment count of null messages */
         if (H5O_NULL_ID == id)
             nullcnt++;
@@ -1435,11 +1439,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             if (H5O_CONT_ID == id) {
                 H5O_cont_t *cont;
 
-                /* Use temporary byte cursor to decode message without advancing
-                 * buffer pointer yet. Simplifies logic between messages which
-                 * are decoded and those which are just inspected.
-                 */
-                tmp_bcursor = byte_cursor;
+                /* Use temporary byte cursor bounded to message size */
+                if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
                 /* Decode continuation message */
                 if (NULL ==
@@ -1459,11 +1461,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_REFCOUNT_ID == id) {
                 H5O_refcount_t *refcount;
 
-                /* Use temporary byte cursor to decode message without advancing
-                 * buffer pointer yet. Simplifies logic between messages which
-                 * are decoded and those which are just inspected.
-                 */
-                tmp_bcursor = byte_cursor;
+                /* Use temporary byte cursor bounded to message size */
+                if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
                 /* Decode ref. count message */
                 if (oh->version <= H5O_VERSION_1)
@@ -1485,11 +1485,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_MTIME_ID == id) {
                 time_t *mtime = NULL;
 
-                /* Use temporary byte cursor to decode message without advancing
-                 * buffer pointer yet. Simplifies logic between messages which
-                 * are decoded and those which are just inspected.
-                 */
-                tmp_bcursor = byte_cursor;
+                /* Use temporary byte cursor bounded to message size */
+                if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
                 /* Decode mtime message */
                 mtime = (time_t *)(H5O_MSG_MTIME->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
@@ -1506,11 +1504,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             else if (H5O_MTIME_NEW_ID == id) {
                 time_t *mtime = NULL;
 
-                /* Use temporary byte cursor to decode message without advancing
-                 * buffer pointer yet. Simplifies logic between messages which
-                 * are decoded and those which are just inspected.
-                 */
-                tmp_bcursor = byte_cursor;
+                /* Use temporary byte cursor bounded to message size */
+                if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
                 /* Decode mtime message */
                 mtime = (time_t *)(H5O_MSG_MTIME_NEW->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);

@@ -121,13 +121,12 @@ static void *
 H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, unsigned *ioflags,
                  H5_bcursor_t *msg_byte_cursor)
 {
+    H5_bcursor_t  tmp_bcursor;
     uint16_t      tmp_u16;
     uint8_t       byte;
     H5A_t        *attr   = NULL;
     size_t        delta  = 0;       /* Amount to move byte cursor pointer */
     H5S_extent_t *extent = NULL;    /* Extent dimensionality information */
-    size_t        saved_pos;        /* Saves position of byte cursor */
-    size_t        new_pos;          /* Calculated position for byte cursor */
     size_t        name_len;         /* Attribute name length */
     size_t        dt_size;          /* Datatype size */
     hssize_t      sds_size;         /* Signed Dataspace size */
@@ -221,21 +220,21 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode the attribute's datatype */
-    saved_pos = H5_bcursor_get_position(msg_byte_cursor);
+
+    /* Use temporary byte cursor bounded to attribute's datatype size */
+    if (H5_bcursor_split(msg_byte_cursor, attr->shared->dt_size, &tmp_bcursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     if (NULL == (attr->shared->dt = (H5T_t *)(H5O_MSG_DTYPE->decode)(
                      f, open_oh, ((flags & H5O_ATTR_FLAG_TYPE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,
-                     msg_byte_cursor)))
+                     &tmp_bcursor)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDECODE, NULL, "can't decode attribute datatype");
 
     /* Determine pointer movement and check if it's valid */
     if (attr->shared->version < H5O_ATTR_VERSION_2)
-        new_pos = saved_pos + H5O_ALIGN_OLD(attr->shared->dt_size);
+        delta = H5O_ALIGN_OLD(attr->shared->dt_size);
     else
-        new_pos = saved_pos + attr->shared->dt_size;
-
-    if (H5_bcursor_get_position(msg_byte_cursor) > new_pos)
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "decoding pointer advanced too far");
-    delta = new_pos - H5_bcursor_get_position(msg_byte_cursor);
+        delta = attr->shared->dt_size;
 
     if (H5_bcursor_skip(msg_byte_cursor, delta) < 0)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
@@ -247,10 +246,14 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Decode attribute's dataspace extent */
-    saved_pos = H5_bcursor_get_position(msg_byte_cursor);
+
+    /* Use temporary byte cursor bounded to attribute's dataspace size */
+    if (H5_bcursor_split(msg_byte_cursor, attr->shared->ds_size, &tmp_bcursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     if ((extent = (H5S_extent_t *)(H5O_MSG_SDSPACE->decode)(
              f, open_oh, ((flags & H5O_ATTR_FLAG_SPACE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,
-             msg_byte_cursor)) == NULL)
+             &tmp_bcursor)) == NULL)
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDECODE, NULL, "can't decode attribute dataspace");
 
     /* Copy the extent information to the dataspace */
@@ -265,13 +268,9 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
 
     /* Determine pointer movement and check if it's valid */
     if (attr->shared->version < H5O_ATTR_VERSION_2)
-        new_pos = saved_pos + H5O_ALIGN_OLD(attr->shared->ds_size);
+        delta = H5O_ALIGN_OLD(attr->shared->ds_size);
     else
-        new_pos = saved_pos + attr->shared->ds_size;
-
-    if (H5_bcursor_get_position(msg_byte_cursor) > new_pos)
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "decoding pointer advanced too far");
-    delta = new_pos - H5_bcursor_get_position(msg_byte_cursor);
+        delta = attr->shared->ds_size;
 
     if (H5_bcursor_skip(msg_byte_cursor, delta) < 0)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
