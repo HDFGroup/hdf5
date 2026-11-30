@@ -704,9 +704,18 @@ H5B2__cache_int_deserialize(const void *_image, size_t len, void *_udata, bool H
     /* Deserialize records for internal node */
     native = internal->int_native;
     for (u = 0; u < internal->nrec; u++) {
+        H5_bcursor_t tmp_bcursor;
+
+        /* Use temporary byte cursor bounded to raw (disk) record size */
+        if (H5_bcursor_split(&byte_cursor, udata->hdr->rrec_size, &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
         /* Decode record */
-        if ((udata->hdr->cls->decode)(&byte_cursor, native, udata->hdr->cb_ctx) < 0)
+        if ((udata->hdr->cls->decode)(&tmp_bcursor, native, udata->hdr->cb_ctx) < 0)
             HGOTO_ERROR(H5E_BTREE, H5E_CANTDECODE, NULL, "unable to decode B-tree record");
+
+        if (H5_bcursor_skip(&byte_cursor, udata->hdr->rrec_size) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Move to next record */
         native += udata->hdr->cls->nrec_size;
@@ -1128,9 +1137,18 @@ H5B2__cache_leaf_deserialize(const void *_image, size_t len, void *_udata, bool 
     /* Deserialize records for leaf node */
     native = leaf->leaf_native;
     for (u = 0; u < leaf->nrec; u++) {
+        H5_bcursor_t tmp_bcursor;
+
+        /* Use temporary byte cursor bounded to raw (disk) record size */
+        if (H5_bcursor_split(&byte_cursor, udata->hdr->rrec_size, &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
         /* Decode record */
-        if ((udata->hdr->cls->decode)(&byte_cursor, native, udata->hdr->cb_ctx) < 0)
+        if ((udata->hdr->cls->decode)(&tmp_bcursor, native, udata->hdr->cb_ctx) < 0)
             HGOTO_ERROR(H5E_BTREE, H5E_CANTENCODE, NULL, "unable to decode B-tree record");
+
+        if (H5_bcursor_skip(&byte_cursor, udata->hdr->rrec_size) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Move to next record */
         native += udata->hdr->cls->nrec_size;
