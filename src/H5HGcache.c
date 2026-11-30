@@ -256,6 +256,10 @@ H5HG__cache_heap_deserialize(const void *_image, size_t len, void *_udata, bool 
 
     /* Decode each object */
 
+    /* Set the byte cursor pointer to the objects in heap->chunk */
+    if (H5_bcursor_seek(&byte_cursor, H5HG_SIZEOF_HDR(f)) < 0)
+        HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
     /* Set the number of allocated objects */
     nalloc = H5HG_NOBJS(f, heap->size);
 

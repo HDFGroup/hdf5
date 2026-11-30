@@ -92,6 +92,21 @@ H5_DLL size_t H5_bcursor_get_position(const H5_bcursor_t *byte_cursor);
 H5_DLL bool H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes);
 
 /*-------------------------------------------------------------------------
+ * Function: H5_bcursor_split
+ *
+ * Purpose:  Returns a copy of the given byte cursor which has the
+ *           specified length. The new byte cursor begins at the given byte
+ *           cursor's current buffer pointer. Fails if `len` is greater
+ *           than the remaining number of bytes in the byte cursor.
+ *
+ * NOTE:     Does NOT advance byte cursor's buffer pointer
+ *
+ * Return:   Non-negative on success/negative on failure
+ *-------------------------------------------------------------------------
+ */
+H5_DLL herr_t H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte_cursor_out);
+
+/*-------------------------------------------------------------------------
  * Function: H5_bcursor_memcmp
  *
  * Purpose:  Performs memcmp() using the byte cursor's buffer pointer as

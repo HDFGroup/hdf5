@@ -1566,6 +1566,7 @@ H5S_t *
 H5S_decode(const unsigned char **p)
 {
     H5_bcursor_t  byte_cursor;      /* Byte cursor for decoding */
+    H5_bcursor_t  tmp_cursor;       /* Byte cursor for decoding */
     H5F_t        *f = NULL;         /* Fake file structure*/
     H5S_t        *ds;               /* Decoded dataspace */
     H5S_extent_t *extent;           /* Extent of decoded dataspace */
@@ -1578,7 +1579,7 @@ H5S_decode(const unsigned char **p)
     FUNC_ENTER_NOAPI_NOINIT
 
     /* Buffer size is currently unknown. When buffer size can be known (i.e. H5Sdecode2()
-     * is added, refer to H5T_decode() to update this logic.
+     * is added) refer to H5T_decode() to update this logic.
      */
     if (H5_bcursor_init_size_unknown(*p, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
@@ -1608,13 +1609,17 @@ H5S_decode(const unsigned char **p)
         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     extent_size = tmp_u32;
 
-    if (!H5_bcursor_has_num_bytes(&byte_cursor, extent_size))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    /* Use temporary byte cursor bounded to declared extent size */
+    if (H5_bcursor_split(&byte_cursor, extent_size, &tmp_cursor) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
 
     /* Decode the extent part of dataspace */
     /* (pass mostly bogus file pointer) */
-    if (NULL == (extent = (H5S_extent_t *)H5O_msg_decode(f, NULL, H5O_SDSPACE_ID, &byte_cursor)))
+    if (NULL == (extent = (H5S_extent_t *)H5O_msg_decode(f, NULL, H5O_SDSPACE_ID, &tmp_cursor)))
         HGOTO_ERROR(H5E_DATASPACE, H5E_CANTDECODE, NULL, "can't decode object");
+
+    if (H5_bcursor_skip(&byte_cursor, extent_size) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Copy the extent into dataspace structure */
     if (NULL == (ds = H5FL_CALLOC(H5S_t)))

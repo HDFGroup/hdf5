@@ -606,7 +606,7 @@ H5SM__cache_list_deserialize(const void *_image, size_t len, void *_udata, bool 
         HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "number of SOHM messages exceeds list size");
 
     /* Read messages into the list array */
-    ctx.sizeof_addr = H5F_SIZEOF_ADDR(udata->f);
+    ctx.f = udata->f;
     for (u = 0; u < udata->header->num_messages; u++) {
         if (H5SM__message_decode(&byte_cursor, &(list->messages[u]), &ctx) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "can't decode shared message");
@@ -705,7 +705,7 @@ H5SM__cache_list_serialize(const H5F_t *f, void *_image, size_t H5_ATTR_NDEBUG_U
 
     /* serialize messages from the messages array */
     mesgs_serialized = 0;
-    ctx.sizeof_addr  = H5F_SIZEOF_ADDR(f);
+    ctx.f            = f;
     for (u = 0; ((u < list->header->list_max) && (mesgs_serialized < list->header->num_messages)); u++) {
         if (list->messages[u].location != H5SM_NO_LOC) {
             if (H5SM__message_encode(image, &(list->messages[u]), &ctx) < 0)

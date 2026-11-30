@@ -209,12 +209,21 @@ H5B__cache_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATT
     /* Child/key pairs */
     native = bt->native;
     for (u = 0; u < bt->nchildren; u++) {
+        H5_bcursor_t tmp_bcursor;
+
         if (!H5_bcursor_has_num_bytes(&byte_cursor_nkeys, udata->type->sizeof_nkey))
             HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
+        /* Use temporary byte cursor bounded to raw (disk) key size */
+        if (H5_bcursor_split(&byte_cursor, shared->sizeof_rkey, &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
         /* Decode native key value */
-        if ((udata->type->decode)(shared, &byte_cursor, native) < 0)
+        if ((udata->type->decode)(shared, &tmp_bcursor, native) < 0)
             HGOTO_ERROR(H5E_BTREE, H5E_CANTDECODE, NULL, "unable to decode key");
+
+        if (H5_bcursor_skip(&byte_cursor, shared->sizeof_rkey) < 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         native += udata->type->sizeof_nkey;
         if (H5_bcursor_skip(&byte_cursor_nkeys, udata->type->sizeof_nkey) < 0)

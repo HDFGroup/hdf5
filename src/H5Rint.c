@@ -63,27 +63,6 @@
         actual += __nalloc;                                                                                  \
     } while (0)
 
-/* Decode macro */
-#define H5R_DECODE(func, val, buf, buf_size, actual, m)                                                      \
-    do {                                                                                                     \
-        size_t __nbytes = buf_size;                                                                          \
-        if (func(buf, &__nbytes, val) < 0)                                                                   \
-            HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, m);                                             \
-        buf += __nbytes;                                                                                     \
-        buf_size -= __nbytes;                                                                                \
-        actual += __nbytes;                                                                                  \
-    } while (0)
-
-#define H5R_DECODE_VAR(func, var, size, buf, buf_size, actual, m)                                            \
-    do {                                                                                                     \
-        size_t __nbytes = buf_size;                                                                          \
-        if (func(buf, &__nbytes, var, size) < 0)                                                             \
-            HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, m);                                             \
-        p += __nbytes;                                                                                       \
-        buf_size -= __nbytes;                                                                                \
-        actual += __nbytes;                                                                                  \
-    } while (0)
-
 /* Debug */
 #ifdef H5R_DEBUG
 #define H5R_LOG_DEBUG(...)                                                                                   \
@@ -125,12 +104,11 @@ H5R__print_token(const H5O_token_t token)
 
 static herr_t H5R__encode_obj_token(const H5O_token_t *obj_token, size_t token_size, unsigned char *buf,
                                     size_t *nalloc);
-static herr_t H5R__decode_obj_token(const unsigned char *buf, size_t *nbytes, H5O_token_t *obj_token,
-                                    uint8_t *token_size);
+static herr_t H5R__decode_obj_token(H5_bcursor_t *byte_cursor, H5O_token_t *obj_token, uint8_t *token_size);
 static herr_t H5R__encode_region(H5S_t *space, unsigned char *buf, size_t *nalloc);
-static herr_t H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr);
+static herr_t H5R__decode_region(H5_bcursor_t *byte_cursor, H5S_t **space_ptr);
 static herr_t H5R__encode_string(const char *string, unsigned char *buf, size_t *nalloc);
-static herr_t H5R__decode_string(const unsigned char *buf, size_t *nbytes, char **string_ptr);
+static herr_t H5R__decode_string(H5_bcursor_t *byte_cursor, char **string_ptr);
 
 /*********************/
 /* Package Variables */
@@ -954,48 +932,49 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5R__decode(const unsigned char *buf, size_t *nbytes, H5R_ref_priv_t *ref)
+H5R__decode(const uint8_t *buf, size_t buf_size, H5R_ref_priv_t *ref)
 {
-    const uint8_t *p        = (const uint8_t *)buf;
-    size_t         buf_size = 0, decode_size = 0;
-    uint8_t        flags;
-    bool           decoded_filename  = false; /* Whether filename was decoded, for error handling */
-    bool           decoded_attrname  = false; /* Whether attribute name was decoded, for error handling */
-    bool           decoded_dataspace = false; /* Whether dataspace was decoded, for error handling */
-    herr_t         ret_value         = SUCCEED;
+    H5_bcursor_t byte_cursor;
+    uint8_t      byte;
+    uint8_t      flags;
+    bool         decoded_filename  = false; /* Whether filename was decoded, for error handling */
+    bool         decoded_attrname  = false; /* Whether attribute name was decoded, for error handling */
+    bool         decoded_dataspace = false; /* Whether dataspace was decoded, for error handling */
+    herr_t       ret_value         = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     /* Sanity checks */
     assert(buf);
-    assert(nbytes);
     assert(ref);
 
+    if (H5_bcursor_init(buf, buf_size, &byte_cursor) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
     /* Don't decode if buffer size isn't big enough */
-    buf_size = *nbytes;
-    if (buf_size < H5R_ENCODE_HEADER_SIZE)
+    if (!H5_bcursor_has_num_bytes(&byte_cursor, H5R_ENCODE_HEADER_SIZE))
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Buffer size is too small");
 
     /* Set new reference */
-    ref->type = (int8_t)*p++;
+    if (H5_bcursor_read(&byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    ref->type = (int8_t)byte;
     if (ref->type <= H5R_BADTYPE || ref->type >= H5R_MAXTYPE)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid reference type");
 
     /* Set flags */
-    flags = *p++;
-
-    buf_size -= H5R_ENCODE_HEADER_SIZE;
-    decode_size += H5R_ENCODE_HEADER_SIZE;
+    if (H5_bcursor_read(&byte_cursor, 1, &flags) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Decode object token */
-    H5R_DECODE_VAR(H5R__decode_obj_token, &ref->info.obj.token, &ref->token_size, p, buf_size, decode_size,
-                   "Cannot decode object address");
+    if (H5R__decode_obj_token(&byte_cursor, &ref->info.obj.token, &ref->token_size) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Cannot decode object address");
 
     /* We do not need to store the filename if the reference is internal */
     if (flags & H5R_IS_EXTERNAL) {
         /* Decode file name */
-        H5R_DECODE(H5R__decode_string, &ref->info.obj.filename, p, buf_size, decode_size,
-                   "Cannot decode filename");
+        if (H5R__decode_string(&byte_cursor, &ref->info.obj.filename) < 0)
+            HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Cannot decode filename");
         decoded_filename = true;
     }
     else
@@ -1007,15 +986,15 @@ H5R__decode(const unsigned char *buf, size_t *nbytes, H5R_ref_priv_t *ref)
 
         case H5R_DATASET_REGION2:
             /* Decode dataspace */
-            H5R_DECODE(H5R__decode_region, &ref->info.reg.space, p, buf_size, decode_size,
-                       "Cannot decode region");
+            if (H5R__decode_region(&byte_cursor, &ref->info.reg.space) < 0)
+                HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Cannot decode region");
             decoded_dataspace = true;
             break;
 
         case H5R_ATTR:
             /* Decode attribute name */
-            H5R_DECODE(H5R__decode_string, &ref->info.attr.name, p, buf_size, decode_size,
-                       "Cannot decode attribute name");
+            if (H5R__decode_string(&byte_cursor, &ref->info.attr.name) < 0)
+                HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Cannot decode attribute name");
             decoded_attrname = true;
             break;
 
@@ -1035,13 +1014,10 @@ H5R__decode(const unsigned char *buf, size_t *nbytes, H5R_ref_priv_t *ref)
     ref->loc_id = H5I_INVALID_HID;
 
     /* Set encoding size */
-    ref->encode_size = (uint32_t)decode_size;
+    ref->encode_size = (uint32_t)H5_bcursor_get_position(&byte_cursor);
 
     H5R_LOG_DEBUG("Decoded reference, filename=%s, obj_addr=%s, encode size=%u", ref->info.obj.filename,
                   H5R__print_token(ref->info.obj.token), ref->encode_size);
-
-    /* Set output info */
-    *nbytes = decode_size;
 
 done:
     if (ret_value < 0) {
@@ -1106,24 +1082,19 @@ H5R__encode_obj_token(const H5O_token_t *obj_token, size_t token_size, unsigned 
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5R__decode_obj_token(const unsigned char *buf, size_t *nbytes, H5O_token_t *obj_token, uint8_t *token_size)
+H5R__decode_obj_token(H5_bcursor_t *byte_cursor, H5O_token_t *obj_token, uint8_t *token_size)
 {
-    const uint8_t *p         = (const uint8_t *)buf;
-    herr_t         ret_value = SUCCEED;
+    herr_t ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
-    assert(buf);
-    assert(nbytes);
+    assert(byte_cursor);
     assert(obj_token);
     assert(token_size);
 
-    /* Don't decode if buffer size isn't big enough */
-    if (*nbytes < sizeof(uint8_t))
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Buffer size is too small");
-
     /* Get token size */
-    *token_size = *p++;
+    if (H5_bcursor_read(byte_cursor, 1, token_size) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (*token_size > sizeof(H5O_token_t))
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Invalid token size (%u)", *token_size);
 
@@ -1131,9 +1102,8 @@ H5R__decode_obj_token(const unsigned char *buf, size_t *nbytes, H5O_token_t *obj
     memset(obj_token, 0, sizeof(H5O_token_t));
 
     /* Decode token */
-    H5MM_memcpy(obj_token, p, *token_size);
-
-    *nbytes = (size_t)(*token_size + sizeof(uint8_t));
+    if (H5_bcursor_read(byte_cursor, *token_size, obj_token) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -1198,35 +1168,40 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr)
+H5R__decode_region(H5_bcursor_t *byte_cursor, H5S_t **space_ptr)
 {
-    H5_bcursor_t byte_cursor;
-    uint32_t     tmp_u32;
-    size_t       buf_size = 0;
-    unsigned     rank;
-    H5S_t       *space     = NULL;
-    herr_t       ret_value = SUCCEED;
+    uint32_t tmp_u32;
+    size_t   saved_pos;
+    size_t   sel_size;
+    size_t   buf_size = 0;
+    unsigned rank;
+    H5S_t   *space     = NULL;
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
-    assert(buf);
-    assert(nbytes);
+    assert(byte_cursor);
     assert(space_ptr);
 
-    if (H5_bcursor_init(buf, *nbytes, &byte_cursor) < 0)
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+    saved_pos = H5_bcursor_get_position(byte_cursor);
 
     /* Decode the selection size */
-    if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
-    buf_size = tmp_u32;
-    buf_size += sizeof(uint32_t);
+    sel_size = tmp_u32;
+
+    buf_size += sizeof(uint32_t) + sel_size;
 
     /* Decode the extent rank */
-    if (H5_bcursor_decode_u32(&byte_cursor, &tmp_u32) < 0)
+    if (H5_bcursor_decode_u32(byte_cursor, &tmp_u32) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     rank = tmp_u32;
+
     buf_size += sizeof(uint32_t);
+
+    /* Don't decode if buffer size isn't big enough */
+    if (!H5_bcursor_has_num_bytes(byte_cursor, sel_size))
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Deserialize the selection (dataspaces need the extent rank information) */
     if (NULL == (space = H5S_create(H5S_SIMPLE)))
@@ -1234,10 +1209,12 @@ H5R__decode_region(const unsigned char *buf, size_t *nbytes, H5S_t **space_ptr)
     if (H5S_set_extent_simple(space, rank, NULL, NULL) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTSET, FAIL, "can't set extent rank for selection");
 
-    if (H5S_SELECT_DESERIALIZE(&space, &byte_cursor) < 0)
+    if (H5S_SELECT_DESERIALIZE(&space, byte_cursor) < 0)
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "can't deserialize selection");
 
-    *nbytes    = buf_size;
+    if (H5_bcursor_seek(byte_cursor, saved_pos + buf_size) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+
     *space_ptr = space;
 
 done:
@@ -1299,25 +1276,22 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5R__decode_string(const unsigned char *buf, size_t *nbytes, char **string_ptr)
+H5R__decode_string(H5_bcursor_t *byte_cursor, char **string_ptr)
 {
-    const uint8_t *p = (const uint8_t *)buf;
-    size_t         string_len;
-    char          *string    = NULL;
-    herr_t         ret_value = SUCCEED;
+    uint16_t tmp_u16;
+    size_t   string_len;
+    char    *string    = NULL;
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
-    assert(buf);
-    assert(nbytes);
+    assert(byte_cursor);
     assert(string_ptr);
 
-    /* Don't decode if buffer size isn't big enough */
-    if (*nbytes < sizeof(uint16_t))
-        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTDECODE, FAIL, "Buffer size is too small");
-
     /* Get the string length */
-    UINT16DECODE(p, string_len);
+    if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    string_len = tmp_u16;
     assert(string_len <= H5R_MAX_STRING_LEN);
 
     /* Allocate the string */
@@ -1325,11 +1299,11 @@ H5R__decode_string(const unsigned char *buf, size_t *nbytes, char **string_ptr)
         HGOTO_ERROR(H5E_REFERENCE, H5E_CANTALLOC, FAIL, "Cannot allocate string");
 
     /* Copy the string */
-    H5MM_memcpy(string, p, string_len);
+    if (H5_bcursor_read(byte_cursor, string_len, string) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     string[string_len] = '\0';
 
     *string_ptr = string;
-    *nbytes     = sizeof(uint16_t) + string_len;
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)

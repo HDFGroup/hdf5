@@ -1050,6 +1050,7 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
 
             /* Loop over nodes of this size */
             for (u = 0; u < node_count; u++) {
+                H5_bcursor_t         tmp_bcursor;
                 H5FS_section_info_t *new_sect;      /* Section that was deserialized */
                 haddr_t              sect_addr = 0; /* Address of free space section in the address space */
                 unsigned             sect_type;     /* Type of free space section */
@@ -1072,13 +1073,21 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
                 if (sect_type >= fspace->nclasses)
                     HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "invalid free space section type");
 
+                /* Use temporary byte cursor bounded to serialized section size */
+                if (H5_bcursor_split(&byte_cursor, fspace->sect_cls[sect_type].serial_size, &tmp_bcursor) < 0)
+                    HGOTO_ERROR(H5E_FSPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
                 /* Call 'deserialize' callback for this section */
                 des_flags = 0;
                 assert(fspace->sect_cls[sect_type].deserialize);
                 if (NULL ==
                     (new_sect = (*fspace->sect_cls[sect_type].deserialize)(
-                         &fspace->sect_cls[sect_type], &byte_cursor, sect_addr, sect_size, &des_flags)))
+                         &fspace->sect_cls[sect_type], &tmp_bcursor, sect_addr, sect_size, &des_flags)))
                     HGOTO_ERROR(H5E_FSPACE, H5E_CANTDECODE, NULL, "can't deserialize section");
+
+                /* Update offset in serialization image */
+                if (H5_bcursor_skip(&byte_cursor, fspace->sect_cls[sect_type].serial_size) < 0)
+                    HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
                 /* Insert section in free space manager, unless requested not to */
                 if (!(des_flags & H5FS_DESERIALIZE_NO_ADD))
@@ -1090,8 +1099,7 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
             if (fspace->tot_sect_count == old_tot_sect_count)
                 break;
 
-        } while (H5_bcursor_get_buf_ptr(&byte_cursor) <
-                 (((const uint8_t *)_image + old_sect_size) - H5FS_SIZEOF_CHKSUM));
+        } while (H5_bcursor_get_position(&byte_cursor) < (old_sect_size - H5FS_SIZEOF_CHKSUM));
 
         /* Sanity check */
         assert(H5_bcursor_get_position(&byte_cursor) <= (old_sect_size - H5FS_SIZEOF_CHKSUM));

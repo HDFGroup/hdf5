@@ -58,7 +58,7 @@ test_H5_bcursor_init(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -95,7 +95,7 @@ test_H5_bcursor_init_size_unknown(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -123,7 +123,7 @@ test_H5_bcursor_get_buf_ptr(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -153,7 +153,7 @@ test_H5_bcursor_get_num_bytes(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -188,7 +188,7 @@ test_H5_bcursor_get_position(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -221,7 +221,106 @@ test_H5_bcursor_has_num_bytes(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
+}
+
+static herr_t
+test_H5_bcursor_split(void)
+{
+    H5_bcursor_t byte_cursor;
+    H5_bcursor_t sub_cursor;
+    uint8_t      buf[BYTE_CURSOR_TEST_COMMON_SIZE];
+    uint8_t      ref_buf[BYTE_CURSOR_TEST_COMMON_SIZE];
+    herr_t       ret;
+
+    TESTING("H5_bcursor_split()");
+
+    for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
+        buf[i] = (uint8_t)i;
+
+    if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
+        FAIL_STACK_ERROR;
+
+    H5E_BEGIN_TRY
+    {
+        ret = H5_bcursor_split(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE + 1, &sub_cursor);
+    }
+    H5E_END_TRY;
+    if (ret >= 0)
+        TEST_ERROR;
+
+    H5E_BEGIN_TRY
+    {
+        ret = H5_bcursor_split(&byte_cursor, SIZE_MAX, &sub_cursor);
+    }
+    H5E_END_TRY;
+    if (ret >= 0)
+        TEST_ERROR;
+
+    if (H5_bcursor_split(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor), &sub_cursor) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
+        TEST_ERROR;
+    if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor))
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != H5_bcursor_get_position(&byte_cursor))
+        TEST_ERROR;
+
+    if (H5_bcursor_read(&sub_cursor, BYTE_CURSOR_TEST_COMMON_SIZE, ref_buf) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_position(&byte_cursor) != 0)
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE)
+        TEST_ERROR;
+    if (0 != memcmp(buf, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE))
+        TEST_ERROR;
+
+    if (H5_bcursor_seek(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE - 1) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_split(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor), &sub_cursor) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
+        TEST_ERROR;
+    if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor))
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != 0)
+        TEST_ERROR;
+
+    if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_position(&byte_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE - 1)
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != 1)
+        TEST_ERROR;
+    if (0 != memcmp(&buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1], ref_buf, 1))
+        TEST_ERROR;
+
+    if (H5_bcursor_seek(&byte_cursor, 0) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_split(&byte_cursor, 1, &sub_cursor) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
+        TEST_ERROR;
+    if (H5_bcursor_get_num_bytes(&sub_cursor) != 1)
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != 0)
+        TEST_ERROR;
+
+    if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
+        FAIL_STACK_ERROR;
+    if (H5_bcursor_get_position(&byte_cursor) != 0)
+        TEST_ERROR;
+    if (H5_bcursor_get_position(&sub_cursor) != 1)
+        TEST_ERROR;
+    if (0 != memcmp(buf, ref_buf, 1))
+        TEST_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    return 1;
 }
 
 static herr_t
@@ -259,7 +358,7 @@ test_H5_bcursor_memcmp(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -305,7 +404,7 @@ test_H5_bcursor_strnlen(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -350,7 +449,7 @@ test_H5_bcursor_strncpy(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -413,7 +512,7 @@ test_H5_bcursor_strndup(void)
 error:
     H5MM_free(ref_buf);
 
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -475,7 +574,7 @@ test_H5_bcursor_read(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -526,7 +625,7 @@ test_H5_bcursor_skip(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -572,7 +671,7 @@ test_H5_bcursor_seek(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -615,7 +714,7 @@ test_H5_bcursor_decode_u16(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -658,7 +757,7 @@ test_H5_bcursor_decode_u32(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -701,7 +800,7 @@ test_H5_bcursor_decode_var_u32(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -744,7 +843,7 @@ test_H5_bcursor_decode_u64(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -787,7 +886,7 @@ test_H5_bcursor_decode_var_u64(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -830,7 +929,7 @@ test_H5_bcursor_decode_i32(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -873,7 +972,7 @@ test_H5_bcursor_decode_i64(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -927,7 +1026,7 @@ test_H5_bcursor_decode_file_addr(void)
 error:
     H5F_fake_free(f);
 
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -981,7 +1080,7 @@ test_H5_bcursor_decode_file_addr_len(void)
 error:
     H5F_fake_free(f);
 
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -1034,7 +1133,7 @@ test_H5_bcursor_decode_file_hsize(void)
 error:
     H5F_fake_free(f);
 
-    return FAIL;
+    return 1;
 }
 
 static herr_t
@@ -1077,7 +1176,7 @@ test_H5_bcursor_decode_len(void)
     return SUCCEED;
 
 error:
-    return FAIL;
+    return 1;
 }
 
 int
@@ -1097,6 +1196,7 @@ main(int argc, char **argv)
     nerrors += test_H5_bcursor_get_num_bytes();
     nerrors += test_H5_bcursor_get_position();
     nerrors += test_H5_bcursor_has_num_bytes();
+    nerrors += test_H5_bcursor_split();
     nerrors += test_H5_bcursor_memcmp();
     nerrors += test_H5_bcursor_strnlen();
     nerrors += test_H5_bcursor_strncpy();

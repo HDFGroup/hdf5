@@ -698,11 +698,21 @@ H5FA__cache_dblock_deserialize(const void *_image, size_t len, void *_udata, boo
 
     /* Only decode elements if the data block is not paged */
     if (!dblock->npages) {
+        H5_bcursor_t tmp_bcursor;
+        size_t       tot_elem_size = (udata->hdr->cparam.nelmts * udata->hdr->cparam.raw_elmt_size);
+
+        /* Use temporary byte cursor bounded to total element size */
+        if (H5_bcursor_split(&byte_cursor, tot_elem_size, &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
         /* Decode elements in data block */
         /* Convert from raw elements on disk into native elements in memory */
-        if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblock->elmts, (size_t)udata->hdr->cparam.nelmts,
+        if ((udata->hdr->cparam.cls->decode)(&tmp_bcursor, dblock->elmts, (size_t)udata->hdr->cparam.nelmts,
                                              udata->hdr->cb_ctx) < 0)
             HGOTO_ERROR(H5E_FARRAY, H5E_CANTDECODE, NULL, "can't decode fixed array data elements");
+
+        if (H5_bcursor_skip(&byte_cursor, tot_elem_size) < 0)
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     }
 
     /* Sanity check */
@@ -1058,7 +1068,9 @@ H5FA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     H5FA_dblk_page_cache_ud_t *udata =
         (H5FA_dblk_page_cache_ud_t *)_udata; /* User data for loading data block page */
     H5_bcursor_t byte_cursor;
+    H5_bcursor_t tmp_bcursor;
     uint32_t     stored_chksum; /* Stored metadata checksum value */
+    size_t       tot_elem_size;
     void        *ret_value = NULL;
 
     /* Sanity check */
@@ -1082,11 +1094,19 @@ H5FA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
 
     /* Internal information */
 
+    /* Use temporary byte cursor bounded to total element size */
+    tot_elem_size = (udata->nelmts * udata->hdr->cparam.raw_elmt_size);
+    if (H5_bcursor_split(&byte_cursor, tot_elem_size, &tmp_bcursor) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
     /* Decode elements in data block page */
     /* Convert from raw elements on disk into native elements in memory */
-    if ((udata->hdr->cparam.cls->decode)(&byte_cursor, dblk_page->elmts, udata->nelmts, udata->hdr->cb_ctx) <
+    if ((udata->hdr->cparam.cls->decode)(&tmp_bcursor, dblk_page->elmts, udata->nelmts, udata->hdr->cb_ctx) <
         0)
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTDECODE, NULL, "can't decode fixed array data elements");
+
+    if (H5_bcursor_skip(&byte_cursor, tot_elem_size) < 0)
+        HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Sanity check */
     /* (allow for checksum not decoded yet) */

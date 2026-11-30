@@ -567,6 +567,7 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Check for I/O filter information to decode */
     if (hdr->filter_len > 0) {
+        H5_bcursor_t tmp_bcursor;
         H5O_pline_t *pline; /* Pipeline information from the header on disk */
         uint32_t     tmp_u32;
         hsize_t      tmp_hsize;
@@ -590,9 +591,17 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
             HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
         hdr->pline_root_direct_filter_mask = tmp_u32;
 
+        /* Use temporary byte cursor bounded to size of encoded I/O filter info */
+        if (H5_bcursor_split(&byte_cursor, hdr->filter_len, &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
         /* Decode I/O filter information */
-        if (NULL == (pline = (H5O_pline_t *)H5O_msg_decode(hdr->f, NULL, H5O_PLINE_ID, &byte_cursor)))
+        if (NULL == (pline = (H5O_pline_t *)H5O_msg_decode(hdr->f, NULL, H5O_PLINE_ID, &tmp_bcursor)))
             HGOTO_ERROR(H5E_HEAP, H5E_CANTDECODE, NULL, "can't decode I/O pipeline filters");
+
+        /* Advance past filter info to checksum */
+        if (H5_bcursor_skip(&byte_cursor, hdr->filter_len) < 0)
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Copy the information into the header's I/O pipeline structure */
         if (NULL == H5O_msg_copy(H5O_PLINE_ID, pline, &(hdr->pline)))
