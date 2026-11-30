@@ -31,6 +31,8 @@ tools, and services at [The HDF Group's website](https://www.hdfgroup.org/).
 
 - **Running on HPC?** Check out [README_HPC.md](docs/README_HPC.md) for parallel HDF5 configuration.
 
+- **On Linux?** Install prebuilt packages for openSUSE, Fedora, RHEL-compatible distributions, Debian and Ubuntu from our package repositories. See [INSTALL_Linux_Packages.md](docs/INSTALL_Linux_Packages.md).
+
 ## Table of Contents
 
 - [What is HDF5?](#what-is-hdf5)
@@ -88,12 +90,10 @@ conversation. Please read the [quickstart guide](https://forum.hdfgroup.org/t/qu
 
 ## Release Schedule
 
-![HDF5 release schedule][u2]
-
 HDF5 does not follow a regular release schedule. Instead, updates are based on the
 introduction of new features and the resolution of bugs. However, we aim to have at
-least one annual release for each maintenance branch. The chart above shows **past HDF5 releases that
-have reached end of life (EOL)**.
+least one annual release for each maintenance branch. The chart at the end of this
+section shows **past HDF5 releases that have reached end of life (EOL)**.
 
 ### Release Progress
 
@@ -124,6 +124,10 @@ release date. The badges below them show the current progress of **critical**, *
 
 Click the badges to view the detailed project board with current release items.
 
+### EOL Releases
+
+![HDF5 release schedule][u2]
+
 ## Downloads and Source Code
 
 ### Snapshots and Releases
@@ -132,6 +136,7 @@ Click the badges to view the detailed project board with current release items.
 - **Latest Release**: https://github.com/HDFGroup/hdf5/releases
 - **Previous Releases**: https://support.hdfgroup.org/archive/support/ftp/HDF5/releases/index.html
 - **Development Code**: https://github.com/HDFGroup/hdf5.git
+- **Linux Package Repositories**: [docs/INSTALL_Linux_Packages.md](docs/INSTALL_Linux_Packages.md)
 
 ### HPC Testing Results
 
