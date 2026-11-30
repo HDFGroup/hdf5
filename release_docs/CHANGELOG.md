@@ -361,6 +361,10 @@ Fixes GitHub issue #6679.
 
    Fixes GitHub issue #6401 (CVE-2026-120756)
 
+### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
+
+   The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
+
 ### Fixed memory leaks and ID reference count issues when pushing an error to an error stack that is full
 
    When an error is pushed to an error stack, the library may make a copy of the file
