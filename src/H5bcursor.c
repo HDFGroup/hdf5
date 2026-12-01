@@ -20,6 +20,7 @@
 #include "H5module.h" /* This source code file is part of the H5 module */
 
 #include "H5private.h"
+#include "H5Fprivate.h"
 #include "H5bcursor.h"
 
 /* Initializes a byte cursor with the given buffer and buffer size. */
@@ -62,51 +63,6 @@ done:
     FUNC_LEAVE_NOAPI(ret_value)
 }
 
-/* Returns the byte cursor's current pointer into its buffer. */
-H5_ATTR_PURE const uint8_t *
-H5_bcursor_get_buf_ptr(const H5_bcursor_t *byte_cursor)
-{
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
-
-    FUNC_LEAVE_NOAPI(byte_cursor->buf_ptr)
-}
-
-/* Returns the number of bytes remaining in the byte cursor. */
-H5_ATTR_PURE size_t
-H5_bcursor_get_num_bytes(const H5_bcursor_t *byte_cursor)
-{
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
-
-    FUNC_LEAVE_NOAPI(byte_cursor->buf_bytes_left)
-}
-
-/* Returns the byte cursor's current offset from the initial buffer pointer. */
-H5_ATTR_PURE size_t
-H5_bcursor_get_position(const H5_bcursor_t *byte_cursor)
-{
-    size_t ret_value = 0;
-
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
-
-    if (!byte_cursor->buf_size_known)
-        ret_value = (size_t)(byte_cursor->buf_ptr - byte_cursor->buf_start_ptr);
-    else {
-        assert(byte_cursor->buf_bytes_left <= byte_cursor->buf_size);
-        ret_value = (byte_cursor->buf_size - byte_cursor->buf_bytes_left);
-    }
-
-    FUNC_LEAVE_NOAPI(ret_value)
-}
-
-/* Returns whether the byte cursor has the specified amount of bytes remaining. */
-H5_ATTR_PURE bool
-H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes)
-{
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
-
-    FUNC_LEAVE_NOAPI((num_bytes <= byte_cursor->buf_bytes_left))
-}
-
 /* Returns a copy of the given byte cursor which has the specified length. */
 herr_t
 H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte_cursor_out)
@@ -123,7 +79,7 @@ H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte
     if (!enough_space)
         HGOTO_ERROR(H5E_ARGS, H5E_OVERFLOW, FAIL, "not enough space left in buffer");
 
-    return H5_bcursor_init(byte_cursor->buf_ptr, len, byte_cursor_out);
+    ret_value = H5_bcursor_init(byte_cursor->buf_ptr, len, byte_cursor_out);
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -155,19 +111,6 @@ H5_bcursor_memcmp(const H5_bcursor_t *byte_cursor, const void *cmp_buf, size_t c
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
-}
-
-/* Performs strnlen() using the byte cursor's buffer pointer as the first argument. */
-H5_ATTR_PURE size_t
-H5_bcursor_strnlen(const H5_bcursor_t *byte_cursor, size_t maxlen)
-{
-    size_t num_bytes_to_search = 0;
-
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
-
-    num_bytes_to_search = (maxlen <= byte_cursor->buf_bytes_left) ? maxlen : byte_cursor->buf_bytes_left;
-
-    FUNC_LEAVE_NOAPI(strnlen((const char *)byte_cursor->buf_ptr, num_bytes_to_search))
 }
 
 /* Performs strncpy() using the byte cursor's buffer pointer as the second argument. */

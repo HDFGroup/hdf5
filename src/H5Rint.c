@@ -1306,6 +1306,11 @@ H5R__decode_string(H5_bcursor_t *byte_cursor, char **string_ptr)
     *string_ptr = string;
 
 done:
+    if (ret_value < 0) {
+        H5MM_free(string);
+        *string_ptr = NULL;
+    }
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5R__decode_string() */
 

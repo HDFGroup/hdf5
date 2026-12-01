@@ -501,13 +501,14 @@ H5S_select_valid(const H5S_t *space)
     Deserialize the current selection from a user-provided buffer into a real
         selection in the dataspace.
  USAGE
-    herr_t H5S_select_deserialize(space, p)
-        H5S_t **space;          IN/OUT: Dataspace pointer to place
-                                selection into.  Will be allocated if not
-                                provided.
-        uint8 **p;              OUT: Pointer to buffer holding serialized
-                                selection.  Will be advanced to end of
-                                serialized selection.
+    herr_t H5S_select_deserialize(space, byte_cursor)
+        H5S_t **space;              IN/OUT: Dataspace pointer to place
+                                    selection into.  Will be allocated if
+                                    not provided.
+        H5_bcursor_t *byte_cursor;  OUT: Pointer to byte cursor tracking
+                                    buffer holding serialized selection.
+                                    Will be advanced to end of serialized
+                                    selection.
  RETURNS
     Non-negative on success/Negative on failure
  DESCRIPTION

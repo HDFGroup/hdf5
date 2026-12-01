@@ -285,7 +285,7 @@ H5SM__message_encode(uint8_t *raw, const void *_nrecord, void *_ctx)
         *raw++ = 0; /* reserved (possible flags byte) */
         *raw++ = (uint8_t)message->msg_type_id;
         UINT16ENCODE(raw, message->u.mesg_loc.index);
-        H5F_addr_encode_len((size_t)H5F_SIZEOF_ADDR(ctx->f), &raw, message->u.mesg_loc.oh_addr);
+        H5F_addr_encode_len((size_t)ctx->sizeof_addr, &raw, message->u.mesg_loc.oh_addr);
     } /* end else */
 
     FUNC_LEAVE_NOAPI(SUCCEED)
@@ -307,12 +307,9 @@ H5SM__message_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void *_ctx)
     H5SM_bt2_ctx_t *ctx     = (H5SM_bt2_ctx_t *)_ctx; /* Callback context structure */
     H5SM_sohm_t    *message = (H5SM_sohm_t *)_nrecord;
     uint8_t         byte;
-    size_t          saved_pos;
     herr_t          ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
-
-    saved_pos = H5_bcursor_get_position(raw_byte_cursor);
 
     if (H5_bcursor_read(raw_byte_cursor, 1, &byte) < 0)
         HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
@@ -349,13 +346,10 @@ H5SM__message_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void *_ctx)
             HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
         message->u.mesg_loc.index = (H5O_msg_crt_idx_t)tmp_u16;
 
-        if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, H5F_SIZEOF_ADDR(ctx->f),
+        if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, (size_t)ctx->sizeof_addr,
                                             &message->u.mesg_loc.oh_addr) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     } /* end else */
-
-    if (H5_bcursor_seek(raw_byte_cursor, saved_pos + H5SM_SOHM_ENTRY_SIZE(ctx->f)) < 0)
-        HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)

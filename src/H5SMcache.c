@@ -278,7 +278,8 @@ H5SM__cache_table_deserialize(const void *_image, size_t len, void *_udata, bool
             HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
         table->indexes[u].list_max = tmp_u16;
         if (table->indexes[u].list_max > H5O_SHMESG_MAX_LIST_SIZE)
-            HGOTO_ERROR(H5E_SOHM, H5E_BADVALUE, NULL, "ran off end of buffer while decoding");
+            HGOTO_ERROR(H5E_SOHM, H5E_BADVALUE, NULL,
+                        "SOHM list max value greater than H5O_SHMESG_MAX_LIST_SIZE");
 
         /* B-tree cutoff; more than this number and index becomes a B-tree */
         if (H5_bcursor_decode_u16(&byte_cursor, &tmp_u16) < 0)
@@ -606,10 +607,19 @@ H5SM__cache_list_deserialize(const void *_image, size_t len, void *_udata, bool 
         HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "number of SOHM messages exceeds list size");
 
     /* Read messages into the list array */
-    ctx.f = udata->f;
+    ctx.sizeof_addr = H5F_SIZEOF_ADDR(udata->f);
     for (u = 0; u < udata->header->num_messages; u++) {
-        if (H5SM__message_decode(&byte_cursor, &(list->messages[u]), &ctx) < 0)
+        H5_bcursor_t tmp_bcursor;
+
+        /* Use temporary byte cursor bounded to SOHM entry size */
+        if (H5_bcursor_split(&byte_cursor, H5SM_SOHM_ENTRY_SIZE(udata->f), &tmp_bcursor) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+
+        if (H5SM__message_decode(&tmp_bcursor, &(list->messages[u]), &ctx) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "can't decode shared message");
+
+        if (H5_bcursor_skip(&byte_cursor, H5SM_SOHM_ENTRY_SIZE(udata->f)) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     } /* end for */
 
     /* checksum verification already done in verify_chksum cb */
@@ -705,7 +715,7 @@ H5SM__cache_list_serialize(const H5F_t *f, void *_image, size_t H5_ATTR_NDEBUG_U
 
     /* serialize messages from the messages array */
     mesgs_serialized = 0;
-    ctx.f            = f;
+    ctx.sizeof_addr  = H5F_SIZEOF_ADDR(f);
     for (u = 0; ((u < list->header->list_max) && (mesgs_serialized < list->header->num_messages)); u++) {
         if (list->messages[u].location != H5SM_NO_LOC) {
             if (H5SM__message_encode(image, &(list->messages[u]), &ctx) < 0)

@@ -979,6 +979,8 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
 
     /* initialize old_sect_size */
     H5_CHECKED_ASSIGN(old_sect_size, size_t, fspace->sect_size, hsize_t);
+    if (old_sect_size < H5FS_SIZEOF_CHKSUM)
+        HGOTO_ERROR(H5E_FSPACE, H5E_BADVALUE, NULL, "invalid free space section info size");
 
     if (H5_bcursor_init(_image, len, &byte_cursor) < 0)
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
@@ -1120,13 +1122,7 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
     if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
         HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-#ifndef NDEBUG
-    { /* Sanity check */
-        const uint8_t *chksum_image = (const uint8_t *)(_image) + old_sect_size - H5FS_SIZEOF_CHKSUM;
-        assert((H5_bcursor_get_buf_ptr(&byte_cursor) == chksum_image) ||
-               (H5_bcursor_get_position(&byte_cursor) == old_sect_size));
-    }
-#endif
+    assert(H5_bcursor_get_position(&byte_cursor) == old_sect_size);
 
     /* Set return value */
     ret_value = sinfo;
