@@ -1973,13 +1973,58 @@ H5F_open(bool try, H5F_t **_file, const char *name, unsigned flags, hid_t fcpl_i
              * open it are different than the desired flags. Close the tentative
              * file and open it for real.
              */
-            if (H5FD_close(lf) < 0)
-                HGOTO_ERROR(H5E_FILE, H5E_CANTOPENFILE, FAIL, "unable to close low-level file info");
+            H5FD_t *tent_lf = lf;
+            bool    lock_first;
+
             lf = NULL;
 
-            if (H5FD_open(false, &lf, name, flags, fapl_id, HADDR_UNDEF) < 0)
+            /*
+             * Opening the file with H5F_ACC_TRUNC discards its contents, and
+             * the advisory lock can only be requested on an open file. So
+             * that a file locked by another process is never truncated, take
+             * the lock on the tentative (non-truncating) file first and hold
+             * it until the truncating open has completed.
+             */
+            lock_first = use_file_locking && (flags & H5F_ACC_TRUNC) && drvr->lock;
+
+            if (lock_first) {
+                if (H5FD_lock(tent_lf, (bool)((tent_flags & H5F_ACC_RDWR) ? true : false)) < 0) {
+                    /* Locking failed - the file has not been modified */
+                    if (H5FD_close(tent_lf) < 0)
+                        HDONE_ERROR(H5E_FILE, H5E_CANTCLOSEFILE, FAIL, "unable to close low-level file info");
+                    HGOTO_ERROR(H5E_FILE, H5E_CANTLOCKFILE, FAIL, "unable to lock the file");
+                }
+            }
+            else {
+                if (H5FD_close(tent_lf) < 0)
+                    HGOTO_ERROR(H5E_FILE, H5E_CANTOPENFILE, FAIL, "unable to close low-level file info");
+                tent_lf = NULL;
+            }
+
+            if (H5FD_open(false, &lf, name, flags, fapl_id, HADDR_UNDEF) < 0) {
+                /* Closing the tentative file will remove the lock */
+                if (tent_lf && H5FD_close(tent_lf) < 0)
+                    HDONE_ERROR(H5E_FILE, H5E_CANTCLOSEFILE, FAIL, "unable to close low-level file info");
                 HGOTO_ERROR(H5E_FILE, H5E_CANTOPENFILE, FAIL, "unable to open file");
+            }
             assert(lf);
+
+            /*
+             * Release the tentative file's lock so that the lock can be
+             * placed on the file that will be kept. The lock must be
+             * explicitly removed before the close, since some locking
+             * implementations drop every lock a process holds on a file when
+             * any descriptor for that file is closed.
+             */
+            if (tent_lf) {
+                herr_t unlock_status = H5FD_unlock(tent_lf);
+
+                if (H5FD_close(tent_lf) < 0 || unlock_status < 0) {
+                    if (H5FD_close(lf) < 0)
+                        HDONE_ERROR(H5E_FILE, H5E_CANTCLOSEFILE, FAIL, "unable to close low-level file info");
+                    HGOTO_ERROR(H5E_FILE, H5E_CANTUNLOCKFILE, FAIL, "unable to release tentative file");
+                }
+            }
         } /* end if */
 
         /* Place an advisory lock on the file */

@@ -87,6 +87,7 @@ static int test_file_lock_swmr_same(hid_t fapl);
 
 /* Tests for file open flags/SWMR flags: concurrent process access */
 static int test_file_lock_concur(hid_t fapl);
+static int test_file_lock_trunc_concur(void);
 static int test_file_lock_swmr_concur(hid_t fapl);
 
 /* Test file lock environment variable */
@@ -5629,6 +5630,246 @@ error:
 
 /****************************************************************
 **
+**  test_file_lock_trunc_concur():
+**    Checks that a file which another process has open and locked
+**    is left intact when H5Fcreate() with H5F_ACC_TRUNC fails to
+**    lock it, and that the same call replaces the file once the
+**    other process has closed it. Run for each VFD that implements
+**    file locking and can be configured without external resources.
+**
+*****************************************************************/
+#if !(defined(H5_HAVE_FORK) && defined(H5_HAVE_WAITPID) && defined(H5_HAVE_FLOCK))
+
+static int
+test_file_lock_trunc_concur(void)
+{
+    TESTING("File truncation of a file locked by another process");
+    SKIPPED();
+    puts("    Test skipped due to fork, waitpid, or flock not defined.");
+    return 0;
+} /* end test_file_lock_trunc_concur() */
+
+#else /* !(defined(H5_HAVE_FORK) && defined(H5_HAVE_WAITPID) && defined(H5_HAVE_FLOCK)) */
+
+#define LOCK_TRUNC_GROUP_NAME "original"
+
+static int
+test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
+{
+    hid_t  fid = H5I_INVALID_HID;   /* File ID */
+    hid_t  gid = H5I_INVALID_HID;   /* Group ID */
+    char   filename[NAME_BUF_SIZE]; /* File name */
+    pid_t  childpid = 0;            /* Child process ID */
+    int    child_status;            /* Status passed to waitpid */
+    int    to_parent[2] = {-1, -1}; /* Child tells parent the file is open */
+    int    to_child[2]  = {-1, -1}; /* Parent tells child to close the file */
+    int    notify       = 0;
+    htri_t exists;
+
+    printf("    %s driver:", vfd_name);
+    fflush(stdout);
+
+    if (H5Pset_file_locking(fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    h5_fixname(FILENAME[1], fapl, filename, sizeof(filename));
+
+    /* Create a file with some content and close it, so that this process
+     * does not have the file open when the other process locks it.
+     */
+    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if ((gid = H5Gcreate2(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Gclose(gid) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Fclose(fid) < 0)
+        FAIL_STACK_ERROR;
+
+    if (pipe(to_parent) < 0)
+        FAIL_STACK_ERROR;
+    if (pipe(to_child) < 0)
+        FAIL_STACK_ERROR;
+
+    if ((childpid = fork()) < 0)
+        FAIL_STACK_ERROR;
+
+    if (childpid == 0) { /* Child process: holds the file open for reading */
+        hid_t child_fid;
+        int   child_notify = 1;
+
+        if (HDclose(to_parent[0]) < 0 || HDclose(to_child[1]) < 0)
+            exit(EXIT_FAILURE);
+
+        if ((child_fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+            exit(EXIT_FAILURE);
+
+        /* Tell the parent that the file is open and locked */
+        if (HDwrite(to_parent[1], &child_notify, sizeof(int)) < 0)
+            exit(EXIT_FAILURE);
+
+        /* Keep the file open until the parent has finished with it */
+        if (HDread(to_child[0], &child_notify, sizeof(int)) < 0)
+            exit(EXIT_FAILURE);
+
+        if (H5Fclose(child_fid) < 0)
+            exit(EXIT_FAILURE);
+
+        exit(EXIT_SUCCESS);
+    }
+
+    if (HDclose(to_parent[1]) < 0)
+        FAIL_STACK_ERROR;
+    to_parent[1] = -1;
+    if (HDclose(to_child[0]) < 0)
+        FAIL_STACK_ERROR;
+    to_child[0] = -1;
+
+    /* Wait until the child has the file open */
+    if (HDread(to_parent[0], &notify, sizeof(int)) != sizeof(int))
+        TEST_ERROR;
+
+    /* Replacing the file must fail while the child has it locked */
+    H5E_BEGIN_TRY
+    {
+        fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
+    }
+    H5E_END_TRY
+    if (fid >= 0)
+        TEST_ERROR;
+
+    /* Let the child close the file */
+    notify = 1;
+    if (HDwrite(to_child[1], &notify, sizeof(int)) < 0)
+        FAIL_STACK_ERROR;
+    if (waitpid(childpid, &child_status, 0) < 0)
+        FAIL_STACK_ERROR;
+    childpid = 0;
+    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0)
+        TEST_ERROR;
+
+    if (HDclose(to_parent[0]) < 0)
+        FAIL_STACK_ERROR;
+    to_parent[0] = -1;
+    if (HDclose(to_child[1]) < 0)
+        FAIL_STACK_ERROR;
+    to_child[1] = -1;
+
+    /* The failed attempt must not have modified the file */
+    if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if ((exists = H5Lexists(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT)) < 0)
+        FAIL_STACK_ERROR;
+    if (!exists)
+        TEST_ERROR;
+    if (H5Fclose(fid) < 0)
+        FAIL_STACK_ERROR;
+
+    /* With the lock released, the file can be replaced */
+    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        FAIL_STACK_ERROR;
+    if ((exists = H5Lexists(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT)) < 0)
+        FAIL_STACK_ERROR;
+    if (exists)
+        TEST_ERROR;
+    if (H5Fclose(fid) < 0)
+        FAIL_STACK_ERROR;
+
+    h5_delete_test_file(FILENAME[1], fapl);
+
+    puts(" ok");
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Gclose(gid);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+
+    /* Closing the write end releases a child that is still waiting */
+    if (to_child[1] >= 0)
+        HDclose(to_child[1]);
+    if (to_child[0] >= 0)
+        HDclose(to_child[0]);
+    if (to_parent[0] >= 0)
+        HDclose(to_parent[0]);
+    if (to_parent[1] >= 0)
+        HDclose(to_parent[1]);
+    if (childpid > 0)
+        waitpid(childpid, &child_status, 0);
+
+    return -1;
+} /* end test_file_lock_trunc_concur_vfd() */
+
+static int
+test_file_lock_trunc_concur(void)
+{
+    const char *vfd_names[] = {"sec2", "stdio", "log", "core", "family", "split"};
+    hid_t       fapl        = H5I_INVALID_HID;
+    int         nerrors     = 0;
+
+    TESTING_MULTIPART("File truncation of a file locked by another process");
+
+    for (size_t i = 0; i < NELMTS(vfd_names); i++) {
+        if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+            FAIL_STACK_ERROR;
+
+        if (!strcmp(vfd_names[i], "sec2")) {
+            if (H5Pset_fapl_sec2(fapl) < 0)
+                FAIL_STACK_ERROR;
+        }
+        else if (!strcmp(vfd_names[i], "stdio")) {
+            if (H5Pset_fapl_stdio(fapl) < 0)
+                FAIL_STACK_ERROR;
+        }
+        else if (!strcmp(vfd_names[i], "log")) {
+            if (H5Pset_fapl_log(fapl, NULL, 0, 0) < 0)
+                FAIL_STACK_ERROR;
+        }
+        else if (!strcmp(vfd_names[i], "core")) {
+            /* The core VFD only locks a file when it has a backing store */
+            if (H5Pset_fapl_core(fapl, (size_t)(64 * 1024), true) < 0)
+                FAIL_STACK_ERROR;
+        }
+        else if (!strcmp(vfd_names[i], "family")) {
+            if (H5Pset_fapl_family(fapl, (hsize_t)(1024 * 1024), H5P_DEFAULT) < 0)
+                FAIL_STACK_ERROR;
+        }
+        else {
+            if (H5Pset_fapl_split(fapl, "-m.h5", H5P_DEFAULT, "-r.h5", H5P_DEFAULT) < 0)
+                FAIL_STACK_ERROR;
+        }
+
+        if (test_file_lock_trunc_concur_vfd(fapl, vfd_names[i]) < 0)
+            nerrors++;
+
+        if (H5Pclose(fapl) < 0)
+            FAIL_STACK_ERROR;
+        fapl = H5I_INVALID_HID;
+    }
+
+    if (nerrors)
+        goto error;
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+
+    return -1;
+} /* end test_file_lock_trunc_concur() */
+
+#endif /* !(defined(H5_HAVE_FORK) && defined(H5_HAVE_WAITPID) && defined(H5_HAVE_FLOCK)) */
+
+/****************************************************************
+**
 **  test_file_lock_swmr_concur(): low-level file test routine.
 **    With the implementation of file locking, this test checks file
 **    open with different combinations of flags + SWMR flags.
@@ -7897,6 +8138,13 @@ main(void)
      */
     if (NULL == driver_name || !strcmp(driver_name, "") || !strcmp(driver_name, H5_DEFAULT_VFD_NAME))
         nerrors += test_swmr_vfd_flag();
+
+    /* Tests truncation of a locked file with each locking VFD.
+     * Selects its own VFDs, so only needs to run when the VFD is the default.
+     */
+    if (use_file_locking && file_locking_enabled)
+        if (NULL == driver_name || !strcmp(driver_name, "") || !strcmp(driver_name, H5_DEFAULT_VFD_NAME))
+            nerrors += test_file_lock_trunc_concur();
 
     /* Test multiple opens via different locking flags */
     if (use_file_locking && file_locking_enabled)

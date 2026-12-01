@@ -242,6 +242,17 @@ documented.
 
 Fixes GitHub issue #6757.
 
+### Fixed `H5Fcreate()` emptying a file that another process has locked
+
+When another process had a file open, `H5Fcreate()` with `H5F_ACC_TRUNC` failed
+with a file locking error as expected, but only after it had already discarded
+the file's contents. The library now acquires the file lock before truncating
+the file, so a create that fails because of a conflicting lock leaves the
+existing file intact. This applies to every file driver that supports file
+locking.
+
+Fixes GitHub issue #6919.
+
 ### Fixed an assertion failure when a filter pipeline contains `H5Z_MAX_NFILTERS` filters
 
    An `assert()` in the internal function `H5Z_pipeline()` caused a crash in debug builds
