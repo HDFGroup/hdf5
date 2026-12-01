@@ -1522,6 +1522,9 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, H5_bcursor
     ie_ptr->image_ptr            = image_ptr;
 
 done:
+    if (ret_value < 0)
+        H5MM_free(fd_parent_addrs);
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* H5C__decode_cache_image_entry() */
 #endif

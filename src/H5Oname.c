@@ -76,6 +76,7 @@ H5O__name_decode(H5F_t H5_ATTR_NDEBUG_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
                  H5_bcursor_t *msg_byte_cursor)
 {
     H5O_name_t *mesg      = NULL;
+    size_t      copy_size = 0;
     void       *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
@@ -86,8 +87,10 @@ H5O__name_decode(H5F_t H5_ATTR_NDEBUG_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
     if (NULL == (mesg = (H5O_name_t *)H5MM_calloc(sizeof(H5O_name_t))))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
-    if (NULL ==
-        (mesg->s = H5_bcursor_strndup(msg_byte_cursor, H5_bcursor_get_num_bytes(msg_byte_cursor) - 1)))
+    if (H5_bcursor_get_num_bytes(msg_byte_cursor) > 0)
+        copy_size = H5_bcursor_get_num_bytes(msg_byte_cursor) - 1;
+
+    if (NULL == (mesg->s = H5_bcursor_strndup(msg_byte_cursor, copy_size)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     ret_value = mesg;

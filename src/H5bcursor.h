@@ -40,7 +40,17 @@ H5_DLL herr_t H5_bcursor_init(const uint8_t *buf, size_t buf_size, H5_bcursor_t 
  *
  * Purpose:  Initializes a byte cursor with the given buffer of an unknown
  *           size. No buffer space checking will be performed during
- *           operations on the byte cursor.
+ *           operations on the byte cursor. A byte cursor initialized with
+ *           this function offers no protections when reading from buffers
+ *           and is only for compatibility with existing unsafe usages of
+ *           buffers.
+ *
+ * NOTE:     The following caveats apply to byte cursors initialized with
+ *           this function:
+ *           - Operations on these byte cursors will generally always
+ *             succeed
+ *           - H5_bcursor_get_num_bytes() returns SIZE_MAX
+ *           - H5_bcursor_has_num_bytes() returns true
  *
  * Return:   Non-negative on success/negative on failure
  *-------------------------------------------------------------------------
@@ -55,7 +65,11 @@ H5_DLL herr_t H5_bcursor_init_size_unknown(const uint8_t *buf, H5_bcursor_t *byt
  * Return:   Byte cursor's current pointer into its buffer
  *-------------------------------------------------------------------------
  */
-H5_DLL const uint8_t *H5_bcursor_get_buf_ptr(const H5_bcursor_t *byte_cursor);
+static inline const uint8_t *
+H5_bcursor_get_buf_ptr(const H5_bcursor_t *byte_cursor)
+{
+    return byte_cursor->buf_ptr;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_get_num_bytes
@@ -65,7 +79,11 @@ H5_DLL const uint8_t *H5_bcursor_get_buf_ptr(const H5_bcursor_t *byte_cursor);
  * Return:   Remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL size_t H5_bcursor_get_num_bytes(const H5_bcursor_t *byte_cursor);
+static inline size_t
+H5_bcursor_get_num_bytes(const H5_bcursor_t *byte_cursor)
+{
+    return byte_cursor->buf_bytes_left;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_get_position
@@ -76,7 +94,16 @@ H5_DLL size_t H5_bcursor_get_num_bytes(const H5_bcursor_t *byte_cursor);
  * Return:   Current offset from byte cursor's initial buffer pointer
  *-------------------------------------------------------------------------
  */
-H5_DLL size_t H5_bcursor_get_position(const H5_bcursor_t *byte_cursor);
+H5_ATTR_PURE static inline size_t
+H5_bcursor_get_position(const H5_bcursor_t *byte_cursor)
+{
+    if (!byte_cursor->buf_size_known)
+        return (size_t)(byte_cursor->buf_ptr - byte_cursor->buf_start_ptr);
+    else {
+        assert(byte_cursor->buf_bytes_left <= byte_cursor->buf_size);
+        return (byte_cursor->buf_size - byte_cursor->buf_bytes_left);
+    }
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_has_num_bytes
@@ -89,7 +116,11 @@ H5_DLL size_t H5_bcursor_get_position(const H5_bcursor_t *byte_cursor);
  *           false otherwise
  *-------------------------------------------------------------------------
  */
-H5_DLL bool H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes);
+static inline bool
+H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes)
+{
+    return (num_bytes <= byte_cursor->buf_bytes_left);
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_split
@@ -135,7 +166,15 @@ H5_DLL herr_t H5_bcursor_memcmp(const H5_bcursor_t *byte_cursor, const void *cmp
  * Return:   Return value of strnlen()
  *-------------------------------------------------------------------------
  */
-H5_DLL size_t H5_bcursor_strnlen(const H5_bcursor_t *byte_cursor, size_t maxlen);
+static inline size_t
+H5_bcursor_strnlen(const H5_bcursor_t *byte_cursor, size_t maxlen)
+{
+    size_t num_bytes_to_search = 0;
+
+    num_bytes_to_search = (maxlen <= byte_cursor->buf_bytes_left) ? maxlen : byte_cursor->buf_bytes_left;
+
+    return strnlen((const char *)byte_cursor->buf_ptr, num_bytes_to_search);
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_strncpy

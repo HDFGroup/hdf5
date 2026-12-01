@@ -204,7 +204,7 @@ typedef struct {
 
 /* v2 B-tree client callback context */
 typedef struct H5SM_bt2_ctx_t {
-    const H5F_t *f;
+    uint8_t sizeof_addr; /* Size of file addresses */
 } H5SM_bt2_ctx_t;
 
 /* Callback info for loading a shared message table index into the cache */

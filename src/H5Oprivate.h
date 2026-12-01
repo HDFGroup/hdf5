@@ -31,18 +31,19 @@ typedef struct H5O_fill_t H5O_fill_t;
 /* Public headers needed by this file */
 #include "H5Dpublic.h" /* Dataset functions                   */
 #include "H5Lpublic.h" /* Link functions                      */
-#include "H5Spublic.h" /* Dataspace functions			*/
+#include "H5Spublic.h" /* Dataspace functions                 */
 
 /* Private headers needed by this file */
 #include "H5private.h"   /* Generic Functions                   */
+#include "H5bcursor.h"   /* Byte cursor                         */
 #include "H5ACprivate.h" /* Metadata cache                      */
-#include "H5Fprivate.h"  /* File access				*/
+#include "H5Fprivate.h"  /* File access                         */
 #include "H5HGprivate.h" /* Global Heaps                        */
-#include "H5SLprivate.h" /* Skip lists				*/
-#include "H5Tprivate.h"  /* Datatype functions			*/
+#include "H5SLprivate.h" /* Skip lists                          */
+#include "H5Tprivate.h"  /* Datatype functions                  */
 #include "H5VLprivate.h" /* Virtual Object Layer                */
-#include "H5Zprivate.h"  /* I/O pipeline filters		*/
-#include "H5RTprivate.h" /* R-tree for virtual dataspaces      */
+#include "H5Zprivate.h"  /* I/O pipeline filters                */
+#include "H5RTprivate.h" /* R-tree for virtual dataspaces       */
 
 /* Forward references of package typedefs */
 typedef struct H5O_msg_class_t H5O_msg_class_t;
