@@ -1,0 +1,24 @@
+test/tfilter2.c
+  s_c07785f3c69a8e::t_348964a00c56f2 1791,1802
+  s_c07785f3c69a8e::t_044a29b912146d 1801
+  s_c07785f3c69a8e::t_15975644c87d5e 4020,4022-4024
+  s_c07785f3c69a8e::t_be5e3125e8d57d 1634-1643
+  s_c07785f3c69a8e::t_94440629cd1527 1605-1633
+  s_c07785f3c69a8e::t_8a8904dc43e454 1803
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "db9d628dedc6e9e402aca622efad6a04c64f7edd",
+  "prompts": {},
+  "sessions": {
+    "s_c07785f3c69a8e": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "185b4ac2-b662-4d1b-a2ec-fc27b17c9b5a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
