@@ -57,6 +57,12 @@ H5_DLL herr_t H5Z__szip_register(void);
 #endif /* H5_HAVE_FILTER_SZIP */
 
 /* Package internal routines */
+/* Per-pipeline-entry context passed to H5Z_func2_t callbacks.  Built on
+ * the stack for each call by H5Z__call_filter(). */
+struct H5Z_filter_ctx_t {
+    const H5Z_config_t *config; /* parsed config for H5Z_FEAT_FILTER_CONFIG filters, or NULL */
+};
+
 H5_DLL herr_t H5Z__unregister(H5Z_filter_t filter_id);
 H5_DLL herr_t H5Z__config_validate_keys(const H5Z_config_t *config, const char *const *known_keys);
 H5_DLL htri_t H5Z__config_has_key(const H5Z_config_t *config, const char *key);

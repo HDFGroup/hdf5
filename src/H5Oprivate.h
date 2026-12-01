@@ -761,10 +761,13 @@ typedef struct H5O_ginfo_t {
 #define H5O_PLINE_VERSION_3 3
 
 /* Extension block types.  There is no private range. */
-#define H5O_PLINE_EXT_CONFIG 0x0001 /* canonical key=value config string   */
-#define H5O_PLINE_EXT_BLOB   0x0002 /* reserved: critical, for a filter    */
-                                    /* configuration blob; this build does */
-                                    /* not define it, so decoding fails    */
+#define H5O_PLINE_EXT_CONFIG 0x0001          /* canonical key=value config string   */
+#define H5O_PLINE_EXT_BLOB   0x0002          /* reserved: critical, for a filter    */
+                                             /* configuration blob; this build does */
+                                             /* not define it, so decoding fails    */
+#define H5O_PLINE_EXT_CONFIG_REQUIRED 0x0003 /* critical: config string that the */
+                                             /* filter reads at execution time   */
+                                             /* (H5Z_FEAT_FILTER_CONFIG)         */
 
 /* Flags bits 1-7 are defined per block type.  An undefined bit set on a
  * known type is an error; on an unknown type, bits 1-7 are ignored. */
