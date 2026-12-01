@@ -606,11 +606,12 @@ H5S__all_serialize(H5S_t *space, uint8_t **p)
     Deserialize the current selection from a user-provided buffer.
  USAGE
     herr_t H5S_all_deserialize(space, p)
-        H5S_t **space;          IN/OUT: Dataspace pointer to place
-                                selection into
-        uint8 **p;              OUT: Pointer to buffer holding serialized
-                                selection.  Will be advanced to end of
-                                serialized selection.
+        H5S_t **space;              IN/OUT: Dataspace pointer to place
+                                    selection into
+        H5_bcursor_t *byte_cursor;  OUT: Pointer to byte cursor tracking
+                                    buffer holding serialized selection.
+                                    Will be advanced to end of serialized
+                                    selection.
  RETURNS
     Non-negative on success/Negative on failure
  DESCRIPTION
