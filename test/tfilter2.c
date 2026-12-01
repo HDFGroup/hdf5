@@ -1602,6 +1602,45 @@ rt_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmt
     return nbytes;
 }
 
+/* 2^exp from its bit pattern, since ldexp() can flush subnormals to zero */
+static double
+pow2_exact(int exp)
+{
+    uint64_t bits;
+    double   d;
+
+    if (exp >= -1022)
+        bits = (uint64_t)(exp + 1023) << 52; /* normal: implicit leading 1 */
+    else
+        bits = (uint64_t)1 << (exp + 1074); /* subnormal: explicit mantissa bit */
+
+    memcpy(&d, &bits, sizeof(d));
+    return d;
+}
+
+/* False where printf()/strtod() flush subnormals to zero (e.g. FTZ/DAZ builds) */
+static bool
+subnormals_round_trip(void)
+{
+    char   probe[32];
+    double smallest_subnormal = pow2_exact(-1074);
+    double roundtrip;
+
+    snprintf(probe, sizeof(probe), "%.16e", smallest_subnormal);
+    roundtrip = strtod(probe, NULL);
+    return memcmp(&roundtrip, &smallest_subnormal, sizeof(roundtrip)) == 0;
+}
+
+/* Tested on the bits: under DAZ a subnormal compares equal to zero */
+static bool
+is_subnormal(double d)
+{
+    uint64_t bits;
+
+    memcpy(&bits, &d, sizeof(bits));
+    return (bits & 0x7FF0000000000000ULL) == 0 && (bits & 0x000FFFFFFFFFFFFFULL) != 0;
+}
+
 static int
 test_get_config_roundtrip(void)
 {
@@ -1749,6 +1788,7 @@ test_get_config_roundtrip(void)
     {
         static const double rates[] = {0.1,    1.0 / 3.0, 0x1p-36, 8.0,       -2.5,
                                        1e-300, DBL_MIN,   DBL_MAX, 0x1p-1074, 0.0};
+        bool                subnormals_ok = subnormals_round_trip();
 
         if (H5Zregister(&rt_cls) < 0)
             TEST_ERROR;
@@ -1757,6 +1797,9 @@ test_get_config_roundtrip(void)
         for (u = 0; u < NELMTS(rates); u++) {
             unsigned cd[4];
             char     label[64];
+
+            if (!subnormals_ok && is_subnormal(rates[u]))
+                continue;
 
             cd[0] = (unsigned)(u * 7);
             memcpy(&cd[1], &rates[u], sizeof(rates[u]));
@@ -3845,22 +3888,6 @@ canon_stored_double(hid_t dcpl, double *out)
     return 0;
 }
 
-/* 2^exp from its bit pattern, since ldexp() can flush subnormals to zero */
-static double
-pow2_exact(int exp)
-{
-    uint64_t bits;
-    double   d;
-
-    if (exp >= -1022)
-        bits = (uint64_t)(exp + 1023) << 52; /* normal: implicit leading 1 */
-    else
-        bits = (uint64_t)1 << (exp + 1074); /* subnormal: explicit mantissa bit */
-
-    memcpy(&d, &bits, sizeof(d));
-    return d;
-}
-
 static int
 test_config_canonicalization(void)
 {
@@ -3990,20 +4017,11 @@ test_config_canonicalization(void)
         static const int exps[] = {-1074, -1073, -1022, -1021, -100, -37, -36, -35,
                                    -1,    0,     1,     52,    53,   100, 512, 1023};
         size_t           i;
-        bool             subnormals_ok;
+        bool             subnormals_ok = subnormals_round_trip();
 
-        {
-            char   probe[32];
-            double smallest_subnormal = pow2_exact(-1074);
-            double roundtrip;
-
-            snprintf(probe, sizeof(probe), "%.16e", smallest_subnormal);
-            roundtrip     = strtod(probe, NULL);
-            subnormals_ok = (memcmp(&roundtrip, &smallest_subnormal, sizeof(roundtrip)) == 0);
-            if (!subnormals_ok)
-                puts("    (skipping true-subnormal exponents: this platform's strtod()/printf() "
-                     "flush them to zero)");
-        }
+        if (!subnormals_ok)
+            puts("    (skipping true-subnormal exponents: this platform's strtod()/printf() "
+                 "flush them to zero)");
 
         for (i = 0; i < sizeof(exps) / sizeof(exps[0]); i++) {
             char   decstr[64];
