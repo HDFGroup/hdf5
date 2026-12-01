@@ -62,6 +62,19 @@
  */
 #define H5Z_FEAT_FILTER_NO_H5_CALLS 0x0000000000000002
 /**
+ * Defining the H5Z_FEAT_FILTER_CONFIG for an H5Z_class4_t filter means that
+ * the \p filter callback reads its configuration string at execution time,
+ * through H5Zctx_get_config(), instead of (or in addition to) \p cd_values.
+ * Such a filter may leave \c set_config NULL: the library then checks only
+ * the string's syntax.  Its pipeline entries store the string in a critical
+ * block, and raw \p cd_values edits of those entries are rejected.  Ignored
+ * for H5Z_class3_t.  For now this flag cannot be combined with
+ * #H5Z_FEAT_FILTER_NO_H5_CALLS, because the H5Zconfig_*() accessors are
+ * HDF5 calls.
+ * \since 3.0.0
+ */
+#define H5Z_FEAT_FILTER_CONFIG 0x0000000000000004
+/**
  * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
  * \since 3.0.0
  */
@@ -251,6 +264,15 @@ typedef struct H5Z_class2_t {
 typedef struct H5Z_config_t H5Z_config_t;
 
 /**
+ * Opaque per-pipeline-entry context passed to an H5Z_class4_t filter
+ * callback.  The library always passes a non-NULL context, valid only for
+ * the duration of the call.  Read it with the H5Zctx_*() functions.
+ *
+ * \since 3.0.0
+ */
+typedef struct H5Z_filter_ctx_t H5Z_filter_ctx_t;
+
+/**
  * \brief Callback to configure a filter from a key=value parameter string.
  *
  * \param[in]     config         Parsed parameter string, owned by the library
@@ -318,8 +340,10 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
 /**
  * \brief Extended filter callback type for H5Z_class4_t.
  *
- * Like \c H5Z_func_t, plus the data transfer property list \p dxpl_id and
- * the chunk's scaled coordinates \p scaled of rank \p ndims.  \p scaled is
+ * Like \c H5Z_func_t, plus the pipeline entry's context \p ctx, the data
+ * transfer property list \p dxpl_id and the chunk's scaled coordinates
+ * \p scaled of rank \p ndims.  \p ctx is never NULL; a filter that sets
+ * #H5Z_FEAT_FILTER_CONFIG reads its configuration with H5Zctx_get_config().  \p scaled is
  * NULL and \p ndims is 0 for data with no chunk position, such as a fractal
  * heap block, or the fill-value chunk that the library filters once and
  * writes to every chunk it allocates early; such a chunk is later decoded
@@ -342,8 +366,8 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * \since 3.0.0
  */
 typedef size_t (*H5Z_func2_t)(unsigned int flags, size_t cd_nelmts, const unsigned int cd_values[],
-                              hid_t dxpl_id, const hsize_t *scaled, size_t ndims, size_t nbytes,
-                              size_t *buf_size, void **buf);
+                              const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                              size_t nbytes, size_t *buf_size, void **buf);
 
 /**
  * \brief Version 4 filter class structure with optional string-configuration callbacks.
@@ -542,6 +566,29 @@ H5_DLL htri_t H5Zconfig_get_bool(const H5Z_config_t *config, const char *key, bo
  * \since 3.0.0
  */
 H5_DLL htri_t H5Zconfig_get_str(const H5Z_config_t *config, const char *key, char *buf, size_t *buf_size);
+
+/**
+ * \ingroup H5Z
+ *
+ * \brief Returns the configuration a filter callback runs with
+ *
+ * \param[in] ctx  Context passed to an #H5Z_func2_t filter callback
+ *
+ * \return Parsed configuration, or NULL
+ *
+ * \details For a filter class that sets #H5Z_FEAT_FILTER_CONFIG, returns the
+ *          parsed configuration string of the pipeline entry the callback
+ *          is running for; read it with the H5Zconfig_*() functions.
+ *          Returns NULL for a filter without that flag, or for an entry
+ *          appended without a string (for example with H5Pset_filter()),
+ *          in which case the filter uses its defaults.  The library owns
+ *          the configuration; it is valid only until the callback returns.
+ *
+ *          This function takes no lock and pushes no error.
+ *
+ * \since 3.0.0
+ */
+H5_DLL const H5Z_config_t *H5Zctx_get_config(const H5Z_filter_ctx_t *ctx);
 
 /**
  * \ingroup H5Z
