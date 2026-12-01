@@ -89,8 +89,9 @@ We would like to thank the many HDF5 community members who contributed to this r
    The `.deb` and `.rpm` files built on Ubuntu were not real distribution packages: they
    were CPack output with the layout and dependencies of the tarball, and they conflicted
    with the HDF5 packages the distributions themselves ship. Native packages come from the
-   distributions and from the HDF Group's build service project instead. The Linux tarballs
-   are unaffected.
+   distributions and from the HDF Group's Linux package repositories instead; see
+   [INSTALL_Linux_Packages.md](https://github.com/HDFGroup/hdf5/blob/develop/docs/INSTALL_Linux_Packages.md). The Linux tarballs are
+   unaffected.
 
 ### Added a Linux binary that runs on glibc 2.28 and newer
 
@@ -211,6 +212,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Documentation
 
+### Added instructions for the HDF Group's Linux package repositories
+
+   The HDF Group publishes HDF5 packages for openSUSE, Fedora, RHEL-compatible distributions
+   (AlmaLinux, Rocky, RHEL), Debian and Ubuntu through the openSUSE Build Service. They
+   replace the distribution's HDF5 with the current release and keep programs built against
+   the distribution's HDF5 working. [INSTALL_Linux_Packages.md](https://github.com/HDFGroup/hdf5/blob/develop/docs/INSTALL_Linux_Packages.md)
+   explains how to add the repositories, verify the signing key, and upgrade or install.
+
 
 # 🪲 Bug Fixes
 
@@ -228,6 +237,23 @@ We would like to thank the many HDF5 community members who contributed to this r
    cancellation APIs are available.
 
    Addresses GitHub issue #4987.
+
+### Fixed an uninitialized pointer read in H5Pget_fapl_ros3_token()
+
+`H5Pget_fapl_ros3_token()` declared its source pointer without an initializer
+and assigned it only when the file access property list actually carried a
+session token property. When no token had been set with
+`H5Pset_fapl_ros3_token()`, the function still dereferenced that pointer,
+reading uninitialized stack memory.
+
+The function now matches `H5Pget_fapl_ros3_endpoint()`: when no token is set,
+the destination buffer is zeroed and the call succeeds. Both getters also handle
+a NULL stored value, which previously left the caller's buffer untouched in
+`H5Pget_fapl_ros3_endpoint()`. The existing behavior of silently truncating a
+token value that does not fit the caller's buffer is unchanged, but is now
+documented.
+
+Fixes GitHub issue #6757.
 
 ### Fixed an assertion failure when a filter pipeline contains `H5Z_MAX_NFILTERS` filters
 
@@ -364,6 +390,10 @@ Fixes GitHub issue #6679.
    The size stored in an object header message header was checked against the chunk before the rest of that message header was decoded, allowing a message body to start up to four bytes further into the chunk than the check accounted for. A corrupted or fuzzed file could declare a size that passed the check and still extended past the end of the chunk image, and the message's decode callback was then handed a buffer end outside the allocation. `H5O__chunk_deserialize()` now checks the message size once the whole message header has been decoded.
 
    Fixes GitHub issue #6401 (CVE-2026-120756)
+
+### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
+
+   The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
 ### Fixed memory leaks and ID reference count issues when pushing an error to an error stack that is full
 
@@ -534,6 +564,15 @@ The "Shared/Static Fortran Library" and "Shared/Static C++ Library" lines in `li
 Fixes #5723.
 
 ## Tools
+
+### Fixed a heap buffer over-read in h5diff when comparing fixed-length strings
+
+   h5diff computed the length of fixed-length, null-terminated strings with `strlen()` and only
+   then clamped it to the string size. A string that fills its whole buffer has no terminator
+   inside it, so `strlen()` read past the end of the buffer. This could crash h5diff and the
+   h5repack tests, as seen on OpenBSD with the stdio, split and family drivers. The length is now
+   computed with `strnlen()` bounded by the string size, which gives the same result without the
+   over-read.
 
 ### Fixed a double free in h5repack
 
