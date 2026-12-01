@@ -76,9 +76,42 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed an uninitialized pointer read in H5Pget_fapl_ros3_token()
+
+`H5Pget_fapl_ros3_token()` declared its source pointer without an initializer
+and assigned it only when the file access property list actually carried a
+session token property. When no token had been set with
+`H5Pset_fapl_ros3_token()`, the function still dereferenced that pointer,
+reading uninitialized stack memory.
+
+The function now matches `H5Pget_fapl_ros3_endpoint()`: when no token is set,
+the destination buffer is zeroed and the call succeeds. Both getters also handle
+a NULL stored value, which previously left the caller's buffer untouched in
+`H5Pget_fapl_ros3_endpoint()`. The existing behavior of silently truncating a
+token value that does not fit the caller's buffer is unchanged, but is now
+documented.
+
+Fixes GitHub issue #6757.
+
+### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
+
+   The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
+
 ## Java Library
 
 ## Configuration
+
+### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
+
+   `H5_HAVE_DARWIN` was defined only when `CMAKE_SYSTEM_NAME` is `Darwin`, so builds for
+   iOS, tvOS, watchOS and visionOS called Apple's BSD-style `qsort_r()` with the GNU
+   argument order. The comparator and context pointers were swapped, and the R-tree code
+   used for virtual datasets crashed on its first comparison. These builds also skipped
+   Darwin's `INT_MAX` limit on the size of a single POSIX read or write.
+
+   `H5_HAVE_DARWIN` is now defined for these platforms too.
+
+   Fixes GitHub issue #6917
 
 ## Tools
 
