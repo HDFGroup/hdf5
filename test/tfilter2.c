@@ -1786,8 +1786,8 @@ test_get_config_roundtrip(void)
     /* --- class4 test filter: int, double, bool via H5Pset_filter --- */
     TESTING("get_config round-trip: test filter with int, double, bool");
     {
-        static const double rates[] = {0.1,    1.0 / 3.0, 0x1p-36, 8.0,       -2.5,
-                                       1e-300, DBL_MIN,   DBL_MAX, 0x1p-1074, 0.0};
+        static const double rates[]       = {0.1,    1.0 / 3.0, 0x1p-36, 8.0,       -2.5,
+                                             1e-300, DBL_MIN,   DBL_MAX, 0x1p-1074, 0.0};
         bool                subnormals_ok = subnormals_round_trip();
 
         if (H5Zregister(&rt_cls) < 0)
