@@ -102,7 +102,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -114,7 +114,7 @@ jobs:
           cmake --version
 
       - name: Set up JDK 21
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -135,7 +135,7 @@ jobs:
 
       # Get files created by release script
       - name: Get zip-tarball (Windows)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: zip-tarball
               path: ${{ github.workspace }}
@@ -165,7 +165,7 @@ jobs:
 
       - name: create-json
         id: create-json
-        uses: jsdaniell/create-json@b8e77fa01397ca39cc4a6198cc29a3be5481afef # v1.2.3
+        uses: jsdaniell/create-json@938ec496e0f6d88bccb05409cbc40a23a7697337 # v1.2.4
         with:
             name: "credentials.json"
             dir: '${{ steps.set-file-base.outputs.SOURCE_BASE }}'
@@ -229,14 +229,14 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Windows)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: zip-vs2026_cl-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl.zip
               if-no-files-found: error # 'warn' or 'ignore' are also available, defaults to `warn`
 
       - name: Save published msi binary (Windows)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: msi-vs2026_cl-binary
               path: ${{ runner.workspace }}/buildmsi/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl.msi
@@ -264,7 +264,7 @@ jobs:
           arch: arm64
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -276,7 +276,7 @@ jobs:
           cmake --version
 
       - name: Set up JDK 21
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -304,7 +304,7 @@ jobs:
 
       # Get files created by release script
       - name: Get zip-tarball (Windows ARM64)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: zip-tarball
               path: ${{ github.workspace }}
@@ -334,7 +334,7 @@ jobs:
 
       - name: create-json
         id: create-json
-        uses: jsdaniell/create-json@b8e77fa01397ca39cc4a6198cc29a3be5481afef # v1.2.3
+        uses: jsdaniell/create-json@938ec496e0f6d88bccb05409cbc40a23a7697337 # v1.2.4
         with:
             name: "credentials.json"
             dir: '${{ steps.set-file-base.outputs.SOURCE_BASE }}'
@@ -401,14 +401,14 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Windows ARM64)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: zip-vs2026_cl_arm64-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl_arm64.zip
               if-no-files-found: error # 'warn' or 'ignore' are also available, defaults to `warn`
 
       - name: Save published msi binary (Windows ARM64)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: msi-vs2026_cl_arm64-binary
               path: ${{ runner.workspace }}/buildmsi/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl_arm64.msi
@@ -435,7 +435,7 @@ jobs:
         uses: ./.github/actions/setup-doxygen
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -447,7 +447,7 @@ jobs:
           cmake --version
 
       - name: Set up JDK 21
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -467,7 +467,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: tgz-tarball
               path: ${{ github.workspace }}
@@ -519,7 +519,7 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Linux)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-ubuntu-2404_gcc-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-ubuntu-2404_gcc.tar.gz
@@ -542,7 +542,7 @@ jobs:
 
       # Save doxygen files created by CTest script
       - name: Save published doxygen (Linux)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: docs-doxygen
               path: ${{ runner.workspace }}/hdf5/build/${{ steps.run-ctest.outputs.ACTIVE_PRESET }}/hdf5lib_docs/html
@@ -573,7 +573,7 @@ jobs:
 
       - name: Upload Maven artifacts (Linux)
         if: ${{ inputs.maven_enabled == true }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: Linux-${{ inputs.preset_name }}-artifacts
               path: ${{ runner.workspace }}/maven-artifacts
@@ -593,7 +593,7 @@ jobs:
           clang -v
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -627,7 +627,7 @@ jobs:
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
       - name: Set up JDK 19
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -647,7 +647,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (MacOS_latest)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: tgz-tarball
               path: ${{ github.workspace }}
@@ -662,7 +662,7 @@ jobs:
 
       # symlinks the compiler executables to a common location 
       - name: Setup GNU Fortran
-        uses: fortran-lang/setup-fortran@be037f0a45b1160f139d4ccd0b96f9e9bfd6a682 # v1
+        uses: fortran-lang/setup-fortran@1f630c95fa9e0c941248f52e4674260139020365 # v1
         id: setup-fortran
         with:
           compiler: gcc
@@ -675,7 +675,12 @@ jobs:
           SIGNER: ${{ secrets.SIGNER }}
         run: |
           cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
-          cmake --workflow --preset=${{ inputs.preset_name }}-macos-Clang --fresh
+          major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
+          minor=$(grep '^#define H5_VERS_MINOR' src/H5public.h | awk '{print $3}')
+          release=$(grep '^#define H5_VERS_RELEASE' src/H5public.h | awk '{print $3}')
+          H5_VERSION="${major}.${minor}.${release}"
+          cmake --preset=${{ inputs.preset_name }}-macos-Clang --fresh -DH5_DEFAULT_PLUGINDIR="/Applications/HDF_Group/HDF5/${H5_VERSION}/lib/plugin"
+          cmake --workflow --preset=${{ inputs.preset_name }}-macos-Clang
         shell: bash
 
       - name: Sign dmg (MacOS_latest)
@@ -790,14 +795,14 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (MacOS_latest)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-macos26_clang-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-macos26_clang.tar.gz
               if-no-files-found: error # 'warn' or 'ignore' are also available, defaults to `warn`
 
       - name: Save published dmg binary (MacOS_latest)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-macos26_clang-dmg-binary
               path: ${{ runner.workspace }}/builddmg/${{ steps.set-file-base.outputs.FILE_BASE }}-macos26_clang.dmg
@@ -817,7 +822,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -905,7 +910,7 @@ jobs:
         shell: bash
 
       - name: Set up JDK 21
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -932,7 +937,7 @@ jobs:
 
       # Get files created by release script
       - name: Get zip-tarball (Windows)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: zip-tarball
               path: ${{ github.workspace }}
@@ -962,7 +967,7 @@ jobs:
 
       - name: create-json
         id: create-json
-        uses: jsdaniell/create-json@b8e77fa01397ca39cc4a6198cc29a3be5481afef # v1.2.3
+        uses: jsdaniell/create-json@938ec496e0f6d88bccb05409cbc40a23a7697337 # v1.2.4
         with:
             name: "credentials.json"
             dir: '${{ steps.set-file-base.outputs.SOURCE_BASE }}'
@@ -1028,14 +1033,14 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Windows S3)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: zip-vs2026_cl_s3-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl_s3.zip
               if-no-files-found: error # 'warn' or 'ignore' are also available, defaults to `warn`
 
       - name: Save published msi binary (Windows S3)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: msi-vs2026_cl_s3-binary
               path: ${{ runner.workspace }}/buildmsi/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2026_cl_s3.msi
@@ -1086,7 +1091,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux glibc 2.28)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: tgz-tarball
               path: ${{ github.workspace }}
@@ -1126,6 +1131,24 @@ jobs:
           echo "Linux x86_64 binary requires ${needs} or newer" >> "${GITHUB_STEP_SUMMARY}"
         shell: bash
 
+      # Use the binary the way a user would, on the runner rather than in the
+      # build container, so a path that only exists in the container (such as
+      # gcc-toolset's compilers or the install prefix) fails the job.
+      # gfortran-14 matches the toolset's gfortran, so the .mod files load.
+      - name: Test binary outside the build container (Linux glibc 2.28)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ gfortran-14 pkg-config
+          mkdir -p "${RUNNER_TEMP}/compilers"
+          ln -sf "$(command -v gfortran-14)" "${RUNNER_TEMP}/compilers/gfortran"
+          export PATH="${RUNNER_TEMP}/compilers:${PATH}"
+
+          mkdir "${RUNNER_TEMP}/binary"
+          tar -xzf ${{ github.workspace }}/build/${GLIBC228_PRESET}/HDF5-*-Linux.tar.gz -C "${RUNNER_TEMP}/binary"
+          root=$(dirname "$(dirname "$(find "${RUNNER_TEMP}/binary" -path '*/bin/h5cc' | head -1)")")
+          ${{ github.workspace }}/.github/scripts/test-linux-binary.sh "${root}" "${RUNNER_TEMP}/binary-test"
+        shell: bash
+
       - name: Publish binary (Linux glibc 2.28)
         id: publish-ctest-binary
         run: |
@@ -1140,7 +1163,7 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Linux glibc 2.28)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-linux-x86_64_gcc-binary
               path: ${{ runner.workspace }}/buildlinux/${{ steps.set-file-base.outputs.FILE_BASE }}-linux-x86_64_gcc.tar.gz
@@ -1158,13 +1181,13 @@ jobs:
           sudo apt-get install ninja-build
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
 
       - name: Install aws-c-s3 (Cached installation)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
           name: libaws-c-s3-Release
 
@@ -1197,7 +1220,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux S3)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: tgz-tarball
               path: ${{ github.workspace }}
@@ -1235,7 +1258,7 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Linux S3)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-ubuntu-2404_gcc_s3-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-ubuntu-2404_gcc_s3.tar.gz
@@ -1252,21 +1275,22 @@ jobs:
       - name: Install Dependencies (Windows_intel)
         run: choco install ninja
 
-      - name: add oneAPI to env
-        uses: fortran-lang/setup-fortran@be037f0a45b1160f139d4ccd0b96f9e9bfd6a682 # v1
-        id: setup-fortran
+      - name: Get Actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          compiler: intel
-          version: '2025.0'
+          sparse-checkout: .github/actions
+
+      - name: Install oneAPI (Windows_intel)
+        uses: ./.github/actions/setup-oneapi-windows
 
       - name: Setup Java
-        uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
         with:
           java-version: 21
           distribution: 'temurin'
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -1287,7 +1311,7 @@ jobs:
 
       # Get files created by release script
       - name: Get zip-tarball (Windows_intel)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: zip-tarball
               path: ${{ github.workspace }}
@@ -1317,24 +1341,33 @@ jobs:
 
       - name: create-json
         id: create-json
-        uses: jsdaniell/create-json@b8e77fa01397ca39cc4a6198cc29a3be5481afef # v1.2.3
+        uses: jsdaniell/create-json@938ec496e0f6d88bccb05409cbc40a23a7697337 # v1.2.4
         with:
             name: "credentials.json"
             dir: '${{ steps.set-file-base.outputs.SOURCE_BASE }}'
             json: '{"Endpoint": "${{ secrets.AZURE_ENDPOINT }}","CodeSigningAccountName": "${{ secrets.AZURE_CODE_SIGNING_NAME }}","CertificateProfileName": "${{ secrets.AZURE_CERT_PROFILE_NAME }}"}'
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
+      - name: Get HDF5 version (Windows_intel)
+        id: h5-version
+        run: |
+          major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
+          minor=$(grep '^#define H5_VERS_MINOR' src/H5public.h | awk '{print $3}')
+          release=$(grep '^#define H5_VERS_RELEASE' src/H5public.h | awk '{print $3}')
+          echo "H5_VERSION=${major}.${minor}.${release}" >> $GITHUB_OUTPUT
+        working-directory: ${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}
+        shell: bash
+
       - name: Run CTest (Windows_intel) with oneapi
         env:
-          FC: ${{ steps.setup-fortran.outputs.fc }}
-          CC: ${{ steps.setup-fortran.outputs.cc }}
-          
           BINSIGN: ${{ needs.check-secret.outputs.sign-state }}
           SIGNTOOLDIR: ${{ github.workspace }}/Microsoft.Windows.SDK.BuildTools/bin/10.0.22621.0/x64
         run: |
-          cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
-          cmake --workflow --preset=${{ inputs.preset_name }}-win-Intel --fresh
-        shell: pwsh
+          call "%ONEAPI_VARS%" || exit /b 1
+          cmake --preset=${{ inputs.preset_name }}-Intel --fresh -DH5_DEFAULT_PLUGINDIR="C:\\Program Files\\HDF_Group\\HDF5\\${{ steps.h5-version.outputs.H5_VERSION }}\\lib\\plugin;%%ALLUSERSPROFILE%%\\hdf5\\lib\\plugin" || exit /b 1
+          cmake --workflow --preset=${{ inputs.preset_name }}-win-Intel
+        working-directory: ${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}
+        shell: cmd
 
       - name: Sign files with Trusted Signing (Windows_intel)
         uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
@@ -1379,14 +1412,14 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Windows_intel)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: zip-vs2022_intel-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2022_intel.zip
               if-no-files-found: error # 'warn' or 'ignore' are also available, defaults to `warn`
 
       - name: Save published msi binary (Windows_intel)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: msi-vs2022_intel-binary
               path: ${{ runner.workspace }}/buildmsi/${{ steps.set-file-base.outputs.FILE_BASE }}-win-vs2022_intel.msi
@@ -1399,20 +1432,26 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [check-secret]
     steps:
+      - name: Get Actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
       - name: Install Dependencies (Linux_intel)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build graphviz pkg-config
 
       - name: add oneAPI to env
-        uses: fortran-lang/setup-fortran@be037f0a45b1160f139d4ccd0b96f9e9bfd6a682 # v1
+        uses: fortran-lang/setup-fortran@1f630c95fa9e0c941248f52e4674260139020365 # v1
         id: setup-fortran
         with:
           compiler: intel
           version: '2025.0'
 
       - name: Install CMake
-        uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
+        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -1432,7 +1471,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux_intel)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v6
         with:
               name: tgz-tarball
               path: ${{ github.workspace }}
@@ -1451,7 +1490,24 @@ jobs:
           CC: ${{ steps.setup-fortran.outputs.cc }}
         run: |
           cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
-          cmake --workflow --preset=${{ inputs.preset_name }}-Intel --fresh
+          # Record the compilers by name, so the published wrappers run the
+          # oneAPI compilers on PATH rather than this runner's install path.
+          # Set here rather than in the preset, which Windows Intel shares.
+          cmake --preset=${{ inputs.preset_name }}-Intel --fresh \
+            -DHDF5_H5CC_C_COMPILER=icx \
+            -DHDF5_H5CC_CXX_COMPILER=icpx \
+            -DHDF5_H5CC_Fortran_COMPILER=ifx
+          cmake --workflow --preset=${{ inputs.preset_name }}-Intel
+        shell: bash
+
+      # Use the binary the way a user would. The oneAPI compilers are on PATH
+      # from setup-fortran, as they are for a user who sources setvars.sh.
+      - name: Test binary (Linux_intel)
+        run: |
+          mkdir "${RUNNER_TEMP}/binary"
+          tar -xzf ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-Intel/HDF5-*-Linux.tar.gz -C "${RUNNER_TEMP}/binary"
+          root=$(dirname "$(dirname "$(find "${RUNNER_TEMP}/binary" -path '*/bin/h5cc' | head -1)")")
+          ${{ github.workspace }}/.github/scripts/test-linux-binary.sh "${root}" "${RUNNER_TEMP}/binary-test"
         shell: bash
 
       - name: Publish binary (Linux_intel)
@@ -1473,7 +1529,7 @@ jobs:
 
       # Save files created by CTest script
       - name: Save published binary (Linux_intel)
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
         with:
               name: tgz-ubuntu-2404_intel-binary
               path: ${{ runner.workspace }}/build/${{ steps.set-file-base.outputs.FILE_BASE }}-ubuntu-2404_intel.tar.gz
