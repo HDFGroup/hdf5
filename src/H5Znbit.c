@@ -34,9 +34,9 @@ typedef struct {
 /* Local function prototypes */
 static htri_t H5Z__can_apply_nbit(hid_t dcpl_id, hid_t type_id, hid_t space_id);
 static herr_t H5Z__set_local_nbit(hid_t dcpl_id, hid_t type_id, hid_t space_id);
-static size_t H5Z__filter_nbit(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], hid_t dxpl_id,
-                               const hsize_t *scaled, size_t ndims, size_t nbytes, size_t *buf_size,
-                               void **buf);
+static size_t H5Z__filter_nbit(unsigned flags, size_t cd_nelmts, const unsigned cd_values[],
+                               const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled,
+                               size_t ndims, size_t nbytes, size_t *buf_size, void **buf);
 
 static void   H5Z__calc_parms_nooptype(size_t *cd_values_actual_nparms);
 static void   H5Z__calc_parms_atomic(size_t *cd_values_actual_nparms);
@@ -958,7 +958,8 @@ done:
  *-------------------------------------------------------------------------
  */
 static size_t
-H5Z__filter_nbit(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], hid_t H5_ATTR_UNUSED dxpl_id,
+H5Z__filter_nbit(unsigned flags, size_t cd_nelmts, const unsigned cd_values[],
+                 const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
                  size_t *buf_size, void **buf)
 {

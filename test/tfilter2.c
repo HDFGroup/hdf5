@@ -1110,8 +1110,9 @@ error:
 
 static size_t
 title_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                  hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                  size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                  const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                  size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1187,8 +1188,9 @@ error:
 
 static size_t
 name_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                 hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                 size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                 const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                 const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                 size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1306,8 +1308,9 @@ error:
 
 static size_t
 longtitle_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                      hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                      size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                      const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                      const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                      size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1525,6 +1528,7 @@ error:
  * H5Zget_filter_class_info: registry-level info incl. name + description
  * ---------------------------------------------------------------------- */
 #define CLASSINFO_FILTER_ID 538
+#define CTXBAD_FILTER_ID    542
 
 static int
 test_filter_class_info(void)
@@ -1695,6 +1699,31 @@ test_filter_class_info(void)
     }
     PASSED();
 
+    TESTING("H5Zregister: H5Z_FEAT_FILTER_CONFIG with NO_H5_CALLS is rejected");
+    {
+        H5Z_class4_t c = {H5Z_CLASS_T_VERS_4,
+                          CTXBAD_FILTER_ID,
+                          1,
+                          1,
+                          "ctx_bad_filter",
+                          NULL,
+                          NULL,
+                          longtitle_filter_func,
+                          H5Z_FEAT_FILTER_CONFIG | H5Z_FEAT_FILTER_NO_H5_CALLS,
+                          NULL,
+                          NULL,
+                          NULL};
+
+        H5E_BEGIN_TRY
+        {
+            ret = H5Zregister(&c);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+    }
+    PASSED();
+
 #undef RESET_INFO
     return 0;
 
@@ -1724,13 +1753,16 @@ typedef struct {
     bool   ndims_ok;
     bool   scaled_ok;
     bool   scaled_seen[2][2]; /* [row_chunk][col_chunk] */
+    bool   ctx_null_seen;     /* the library must always pass a context */
+    bool   config_seen;       /* a filter without H5Z_FEAT_FILTER_CONFIG gets none */
 } ctxpass_state_t;
 
 static ctxpass_state_t g_ctxpass;
 
 static size_t
-ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values, hid_t dxpl_id,
-                  const hsize_t *scaled, size_t ndims, size_t nbytes, size_t *buf_size, void **buf)
+ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
+                  const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                  size_t nbytes, size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -1739,6 +1771,11 @@ ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_v
     (void)buf;
 
     g_ctxpass.count++;
+
+    if (ctx == NULL)
+        g_ctxpass.ctx_null_seen = true;
+    else if (H5Zctx_get_config(ctx) != NULL)
+        g_ctxpass.config_seen = true;
 
     if (dxpl_id != g_ctxpass.expected_dxpl)
         g_ctxpass.dxpl_ok = false;
@@ -1773,6 +1810,8 @@ static int
 check_ctxpass_state(void)
 {
     if (g_ctxpass.count != CTXPASS_NCHUNKS)
+        return -1;
+    if (g_ctxpass.ctx_null_seen || g_ctxpass.config_seen)
         return -1;
     if (!g_ctxpass.dxpl_ok)
         return -1;
