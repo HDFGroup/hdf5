@@ -25,8 +25,8 @@
 #define H5Z_FILTER_DYNLIB3 261
 
 static size_t H5Z_filter_dynlib3(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                                 hid_t dxpl_id, const hsize_t *scaled, size_t ndims, size_t nbytes,
-                                 size_t *buf_size, void **buf);
+                                 const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled,
+                                 size_t ndims, size_t nbytes, size_t *buf_size, void **buf);
 static herr_t H5Z_dynlib3_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelmts,
                                      unsigned cd_values[], size_t cd_values_size);
 static herr_t H5Z_dynlib3_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], char *buf,
@@ -136,10 +136,12 @@ H5Z_dynlib3_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_value
  *-------------------------------------------------------------------------
  */
 static size_t
-H5Z_filter_dynlib3(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values, hid_t dxpl_id,
-                   const hsize_t *scaled, size_t ndims, size_t nbytes, size_t *buf_size, void **buf)
+H5Z_filter_dynlib3(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
+                   const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                   size_t nbytes, size_t *buf_size, void **buf)
 {
     (void)flags;
+    (void)ctx;
     (void)cd_nelmts;
     (void)cd_values;
     (void)dxpl_id;
