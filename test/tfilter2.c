@@ -1594,9 +1594,10 @@ rt_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigned cd
 
 static size_t
 rt_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-               const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-               const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-               size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+               const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+               hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+               size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+               void H5_ATTR_UNUSED **buf)
 {
     return nbytes;
 }
@@ -1983,9 +1984,9 @@ fastpath_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelm
 
 static size_t
 fastpath_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
-                     hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                     size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                     const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                     size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2132,9 +2133,9 @@ error:
 
 static size_t
 cdvals_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                   const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
-                   hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                   size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                   const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                   const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                   size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2258,9 +2259,9 @@ cdvals_clean_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_
 
 static size_t
 cdvals_clean_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                         const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
-                         hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                         size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                         const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                         const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                         size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2335,9 +2336,9 @@ error:
 
 static size_t
 persist_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                    const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
-                    hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                    size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                    const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                    const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                    size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -2797,9 +2798,9 @@ callback_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[]
 
 static size_t
 callback_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
-                     hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
-                     size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t *buf_size, void **buf)
+                     const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
+                     const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                     size_t *buf_size, void **buf)
 {
     (void)flags;
     (void)cd_nelmts;
@@ -3310,9 +3311,10 @@ cfgstr_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigne
 
 static size_t
 cfgstr_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-                   const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                   const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-                   size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+                   const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                   hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                   size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                   void H5_ATTR_UNUSED **buf)
 {
     return nbytes; /* pass-through */
 }
@@ -3748,9 +3750,10 @@ canon_get_config(unsigned H5_ATTR_UNUSED flags, size_t cd_nelmts, const unsigned
 
 static size_t
 canon_filter_func(unsigned int H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
-                  const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
-                  size_t H5_ATTR_UNUSED *buf_size, void H5_ATTR_UNUSED **buf)
+                  const unsigned int H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                  hid_t H5_ATTR_UNUSED dxpl_id, const hsize_t H5_ATTR_UNUSED *scaled,
+                  size_t H5_ATTR_UNUSED ndims, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                  void H5_ATTR_UNUSED **buf)
 {
     return nbytes; /* pass-through */
 }
