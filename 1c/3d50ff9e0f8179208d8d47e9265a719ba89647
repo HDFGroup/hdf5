@@ -1,0 +1,19 @@
+tools/test/h5repack/dynlib_rpk3.c
+  s_51d23d661422a3::t_2e09dd96d19c2d 28-29,139-141,144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1c3d50ff9e0f8179208d8d47e9265a719ba89647",
+  "prompts": {},
+  "sessions": {
+    "s_51d23d661422a3": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "95b7f718-3b74-4fe9-bc18-af19a4715457",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
