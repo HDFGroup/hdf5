@@ -1290,6 +1290,302 @@ error:
 
     return 1;
 }
+
+/*---------------------------------------------------------------------------
+ * Function:    test_token_and_endpoint_getters
+ *
+ * Purpose:     Verify H5Pget_fapl_ros3_token() and H5Pget_fapl_ros3_endpoint()
+ *              against a File Access Property List on which no token or
+ *              endpoint url has been set, and verify that both round-trip a
+ *              value that has been set. Performs no I/O, so it needs neither
+ *              credentials nor a reachable bucket.
+ *
+ * Return:      PASS : 0
+ *              FAIL : 1
+ *---------------------------------------------------------------------------
+ */
+static int
+test_token_and_endpoint_getters(void)
+{
+    hid_t fapl_id = H5I_INVALID_HID;
+    char  buf[64];
+    char  small_buf[8];
+
+    TESTING("ros3 token and endpoint getters");
+
+    if ((fapl_id = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        TEST_ERROR;
+    if (H5Pset_fapl_ros3(fapl_id, &anonymous_fa) < 0)
+        TEST_ERROR;
+
+    /* Neither property has been set yet. Both getters should succeed and return
+     * an empty string rather than reading an unset value.
+     */
+    memset(buf, 'x', sizeof(buf));
+    if (H5Pget_fapl_ros3_token(fapl_id, sizeof(buf), buf) < 0)
+        TEST_ERROR;
+    if (buf[0] != '\0')
+        FAIL_PUTS_ERROR("token should be empty when none has been set");
+
+    memset(buf, 'x', sizeof(buf));
+    if (H5Pget_fapl_ros3_endpoint(fapl_id, sizeof(buf), buf) < 0)
+        TEST_ERROR;
+    if (buf[0] != '\0')
+        FAIL_PUTS_ERROR("endpoint url should be empty when none has been set");
+
+    /* A token that has been set round-trips */
+    if (H5Pset_fapl_ros3_token(fapl_id, "0123456789") < 0)
+        TEST_ERROR;
+    memset(buf, 'x', sizeof(buf));
+    if (H5Pget_fapl_ros3_token(fapl_id, sizeof(buf), buf) < 0)
+        TEST_ERROR;
+    if (strcmp(buf, "0123456789") != 0)
+        FAIL_PUTS_ERROR("token did not round-trip");
+
+    /* A destination buffer that is too small truncates, and stays NUL-terminated */
+    memset(small_buf, 'x', sizeof(small_buf));
+    if (H5Pget_fapl_ros3_token(fapl_id, sizeof(small_buf), small_buf) < 0)
+        TEST_ERROR;
+    if (strlen(small_buf) != sizeof(small_buf) - 1)
+        FAIL_PUTS_ERROR("truncated token should fill the buffer and be NUL-terminated");
+    if (strncmp(small_buf, "0123456789", sizeof(small_buf) - 1) != 0)
+        FAIL_PUTS_ERROR("truncated token has the wrong contents");
+
+    /* An endpoint url that has been set round-trips */
+    if (H5Pset_fapl_ros3_endpoint(fapl_id, "https://endpoint.example.org:9000") < 0)
+        TEST_ERROR;
+    memset(buf, 'x', sizeof(buf));
+    if (H5Pget_fapl_ros3_endpoint(fapl_id, sizeof(buf), buf) < 0)
+        TEST_ERROR;
+    if (strcmp(buf, "https://endpoint.example.org:9000") != 0)
+        FAIL_PUTS_ERROR("endpoint url did not round-trip");
+
+    if (H5Pclose(fapl_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(fapl_id);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_token_and_endpoint_getters() */
+
+#define ROS3_TEST_CONFIG_FILE "tmp_ros3_aws_config"
+
+/* Names of the environment variables the endpoint resolution consults. These are saved
+ * and restored around the test, since the test harness itself sets some of them.
+ */
+static const char *ros3_endpoint_env_names[] = {"AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_ENDPOINT_URL",
+                                                "AWS_ENDPOINT_URL_S3", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"};
+#define ROS3_N_ENDPOINT_ENV_NAMES (sizeof(ros3_endpoint_env_names) / sizeof(ros3_endpoint_env_names[0]))
+
+static char *ros3_endpoint_env_saved[ROS3_N_ENDPOINT_ENV_NAMES];
+
+/*-------------------------------------------------------------------------
+ * Function:    write_ros3_test_config
+ *
+ * Purpose:     Write a throwaway AWS configuration file for the endpoint
+ *              resolution test.
+ *
+ * Return:      SUCCEED/FAIL
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+write_ros3_test_config(const char *contents)
+{
+    FILE *f = NULL;
+
+    if (NULL == (f = fopen(ROS3_TEST_CONFIG_FILE, "w")))
+        return FAIL;
+    if (fputs(contents, f) == EOF) {
+        fclose(f);
+        return FAIL;
+    }
+    if (fclose(f) != 0)
+        return FAIL;
+
+    return SUCCEED;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    check_ros3_endpoint
+ *
+ * Purpose:     Resolve an endpoint URL and compare it against the expected
+ *              value, where NULL means "nothing should resolve".
+ *
+ * Return:      0 on match, -1 otherwise
+ *-------------------------------------------------------------------------
+ */
+static int
+check_ros3_endpoint(const char *expected, const char *what)
+{
+    char *actual    = NULL;
+    int   ret_value = 0;
+
+    if (H5FD__s3comms_get_aws_endpoint(&actual) < 0) {
+        fprintf(stderr, "    %s: endpoint resolution failed\n", what);
+        return -1;
+    }
+
+    if (expected == NULL) {
+        if (actual != NULL) {
+            fprintf(stderr, "    %s: expected no endpoint, got '%s'\n", what, actual);
+            ret_value = -1;
+        }
+    }
+    else if (actual == NULL) {
+        fprintf(stderr, "    %s: expected '%s', got no endpoint\n", what, expected);
+        ret_value = -1;
+    }
+    else if (strcmp(expected, actual) != 0) {
+        fprintf(stderr, "    %s: expected '%s', got '%s'\n", what, expected, actual);
+        ret_value = -1;
+    }
+
+    free(actual);
+
+    return ret_value;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_endpoint_resolution
+ *
+ * Purpose:     Test that an alternate S3 endpoint URL is resolved from the
+ *              AWS environment variables and configuration file in the order
+ *              documented by AWS. Performs no I/O, so it needs neither
+ *              credentials nor a reachable bucket.
+ *
+ * Return:      0 on success, 1 otherwise
+ *-------------------------------------------------------------------------
+ */
+static int
+test_endpoint_resolution(void)
+{
+    size_t i;
+    int    nerrors = 0;
+
+    TESTING("endpoint resolution");
+
+    /* The test harness sets some of these, so take control of all of them */
+    for (i = 0; i < ROS3_N_ENDPOINT_ENV_NAMES; i++) {
+        const char *val = getenv(ros3_endpoint_env_names[i]);
+
+        ros3_endpoint_env_saved[i] = val ? strdup(val) : NULL;
+        if (val && !ros3_endpoint_env_saved[i])
+            TEST_ERROR;
+        HDunsetenv(ros3_endpoint_env_names[i]);
+    }
+
+    /* Name the profile explicitly rather than relying on its absence. On Windows
+     * HDunsetenv() sets a variable to an empty string instead of removing it, and
+     * whether aws_get_profile_name() reads that as "use the default profile" is not
+     * something this test should depend on.
+     */
+    HDsetenv("AWS_PROFILE", "default", 1);
+
+    /* No configuration file and no environment variables */
+    HDsetenv("AWS_CONFIG_FILE", "this_file_does_not_exist", 1);
+    nerrors += (check_ros3_endpoint(NULL, "no config file") < 0);
+
+    HDsetenv("AWS_CONFIG_FILE", ROS3_TEST_CONFIG_FILE, 1);
+
+    /* An 'endpoint_url' directly in the profile */
+    if (write_ros3_test_config("[default]\nregion = us-east-1\n"
+                               "endpoint_url = http://profile.example.org:1\n") < 0)
+        TEST_ERROR;
+    nerrors += (check_ros3_endpoint("http://profile.example.org:1", "profile endpoint_url") < 0);
+
+    /* A profile with no 'endpoint_url' at all */
+    if (write_ros3_test_config("[default]\nregion = us-east-1\n") < 0)
+        TEST_ERROR;
+    nerrors += (check_ros3_endpoint(NULL, "profile without endpoint_url") < 0);
+
+    /* The '[services ...]' form takes precedence over the profile entry */
+    if (write_ros3_test_config("[default]\nregion = us-east-1\n"
+                               "endpoint_url = http://profile.example.org:1\n"
+                               "services = my-services\n\n"
+                               "[services my-services]\n"
+                               "s3 =\n  endpoint_url = http://services.example.org:2\n") < 0)
+        TEST_ERROR;
+    nerrors += (check_ros3_endpoint("http://services.example.org:2", "services endpoint_url") < 0);
+
+    /* AWS_PROFILE selects which profile is read */
+    if (write_ros3_test_config("[default]\nregion = us-east-1\n"
+                               "endpoint_url = http://profile.example.org:1\n\n"
+                               "[profile alt]\nregion = us-east-1\n"
+                               "endpoint_url = http://alt.example.org:3\n") < 0)
+        TEST_ERROR;
+    nerrors += (check_ros3_endpoint("http://profile.example.org:1", "default profile") < 0);
+    HDsetenv("AWS_PROFILE", "alt", 1);
+    nerrors += (check_ros3_endpoint("http://alt.example.org:3", "AWS_PROFILE") < 0);
+    HDsetenv("AWS_PROFILE", "default", 1);
+
+    /* The environment variables take precedence over the configuration file,
+     * and the S3-specific one takes precedence over the general one
+     */
+    HDsetenv("AWS_ENDPOINT_URL", "http://env.example.org:4", 1);
+    nerrors += (check_ros3_endpoint("http://env.example.org:4", "AWS_ENDPOINT_URL") < 0);
+    HDsetenv("AWS_ENDPOINT_URL_S3", "http://env-s3.example.org:5", 1);
+    nerrors += (check_ros3_endpoint("http://env-s3.example.org:5", "AWS_ENDPOINT_URL_S3") < 0);
+
+    /* Everything above is suppressed by the ignore setting */
+    HDsetenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "true", 1);
+    nerrors += (check_ros3_endpoint(NULL, "ignore via environment") < 0);
+    HDunsetenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS");
+    HDunsetenv("AWS_ENDPOINT_URL");
+    HDunsetenv("AWS_ENDPOINT_URL_S3");
+
+    /* The ignore setting also works from the profile ... */
+    if (write_ros3_test_config("[default]\nregion = us-east-1\n"
+                               "endpoint_url = http://profile.example.org:1\n"
+                               "ignore_configured_endpoint_urls = true\n") < 0)
+        TEST_ERROR;
+    nerrors += (check_ros3_endpoint(NULL, "ignore via profile") < 0);
+
+    /* ... but the environment variable overrides it */
+    HDsetenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "false", 1);
+    nerrors += (check_ros3_endpoint("http://profile.example.org:1", "environment overrides profile") < 0);
+    HDunsetenv("AWS_IGNORE_CONFIGURED_ENDPOINT_URLS");
+
+    remove(ROS3_TEST_CONFIG_FILE);
+
+    for (i = 0; i < ROS3_N_ENDPOINT_ENV_NAMES; i++) {
+        if (ros3_endpoint_env_saved[i]) {
+            HDsetenv(ros3_endpoint_env_names[i], ros3_endpoint_env_saved[i], 1);
+            free(ros3_endpoint_env_saved[i]);
+            ros3_endpoint_env_saved[i] = NULL;
+        }
+        else
+            HDunsetenv(ros3_endpoint_env_names[i]);
+    }
+
+    if (nerrors)
+        FAIL_PUTS_ERROR("endpoint resolution did not follow the documented order");
+
+    PASSED();
+    return 0;
+
+error:
+    remove(ROS3_TEST_CONFIG_FILE);
+
+    for (i = 0; i < ROS3_N_ENDPOINT_ENV_NAMES; i++) {
+        if (ros3_endpoint_env_saved[i]) {
+            HDsetenv(ros3_endpoint_env_names[i], ros3_endpoint_env_saved[i], 1);
+            free(ros3_endpoint_env_saved[i]);
+            ros3_endpoint_env_saved[i] = NULL;
+        }
+        else
+            HDunsetenv(ros3_endpoint_env_names[i]);
+    }
+
+    return 1;
+} /* end test_endpoint_resolution() */
+
 #endif /* H5_HAVE_ROS3_VFD */
 
 /*-------------------------------------------------------------------------
@@ -1451,6 +1747,8 @@ main(void)
     }
 
     if (nerrors == 0) {
+        nerrors += test_token_and_endpoint_getters();
+        nerrors += test_endpoint_resolution();
         nerrors += test_fapl_config_validation();
         nerrors += test_ros3_fapl_driver_flags();
         nerrors += test_vfl_open();
