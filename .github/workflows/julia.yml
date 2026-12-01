@@ -78,6 +78,6 @@ jobs:
       - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # latest
 
       - name: Julia Run Tests
-        uses: julia-actions/julia-runtest@6e050c8013b833b1195105ff2fce9cd802f53271 # latest
+        uses: julia-actions/julia-runtest@e89ac6c957d7c4d7e0cb3162f12d8290a008f9d1 # latest
         env:
           JULIA_DEBUG: Main

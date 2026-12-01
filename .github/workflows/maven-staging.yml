@@ -264,7 +264,7 @@ jobs:
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
       - name: Set up JDK (Java 25 for FFM builds)
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
         with:
           java-version: ${{ matrix.implementation == 'ffm' && '25' || '21' }}
           distribution: ${{ matrix.implementation == 'ffm' && 'oracle' || 'temurin' }}
@@ -696,7 +696,7 @@ jobs:
       version: ${{ steps.extract-version.outputs.version }}
     steps:
       - name: Set up JDK 21
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -827,7 +827,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up JDK (Java 25 for FFM builds)
-        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v5
         with:
           java-version: ${{ matrix.implementation == 'ffm' && '25' || '21' }}
           distribution: ${{ matrix.implementation == 'ffm' && 'oracle' || 'temurin' }}
