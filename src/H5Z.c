@@ -576,6 +576,13 @@ H5Z_register4(const H5Z_class4_t *cls)
     assert(cls);
     assert(cls->version == H5Z_CLASS_T_VERS_4);
 
+    /* A filter that reads its configuration at execution time calls the
+     * H5Zconfig_*() accessors, which are HDF5 API calls */
+    if ((cls->feature_flags & H5Z_FEAT_FILTER_CONFIG) && (cls->feature_flags & H5Z_FEAT_FILTER_NO_H5_CALLS))
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                    "H5Z_FEAT_FILTER_CONFIG cannot be combined with H5Z_FEAT_FILTER_NO_H5_CALLS "
+                    "(lock-free configuration accessors are future work)");
+
     /* Plugins reach here without going through H5Zregister() */
     if (cls->id < 0 || cls->id > H5Z_FILTER_MAX)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid filter identification number");
@@ -1803,6 +1810,29 @@ done:
 } /* end H5Z__find_idx_load() */
 
 /*-------------------------------------------------------------------------
+ * Function: H5Zctx_get_config
+ *
+ * Purpose:  Return the parsed configuration of the pipeline entry a filter
+ *           callback is running for, or NULL.  Takes no lock and pushes no
+ *           error, so it is safe inside a filter callback.
+ *
+ * Return:   Parsed configuration, or NULL
+ *-------------------------------------------------------------------------
+ */
+const H5Z_config_t *
+H5Zctx_get_config(const H5Z_filter_ctx_t *ctx)
+{
+    const H5Z_config_t *ret_value = NULL;
+
+    FUNC_ENTER_API_NOINIT_NOERR_NOLOCK
+
+    if (ctx)
+        ret_value = ctx->config;
+
+    FUNC_LEAVE_API_NOERR_NOLOCK(ret_value)
+} /* end H5Zctx_get_config() */
+
+/*-------------------------------------------------------------------------
  * Function: H5Z__call_filter
  *
  * Purpose:  Call a filter's callback: the H5Z_func2_t of a class4 filter,
@@ -1821,9 +1851,14 @@ H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info
 
     assert((scaled == NULL) == (ndims == 0));
 
-    if (entry->filter2)
-        ret_value = (entry->filter2)(flags, filter->cd_nelmts, filter->cd_values, dxpl_id, scaled, ndims,
-                                     nbytes, buf_size, buf);
+    if (entry->filter2) {
+        H5Z_filter_ctx_t ctx;
+
+        /* No configuration string reaches the filter yet */
+        ctx.config = NULL;
+        ret_value  = (entry->filter2)(flags, filter->cd_nelmts, filter->cd_values, &ctx, dxpl_id, scaled,
+                                     ndims, nbytes, buf_size, buf);
+    }
     else
         ret_value = (entry->base.filter)(flags, filter->cd_nelmts, filter->cd_values, nbytes, buf_size, buf);
 
