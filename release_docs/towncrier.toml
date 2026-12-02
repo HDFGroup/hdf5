@@ -1,0 +1,91 @@
+# towncrier configuration for HDF5 changelog fragments.
+#
+# Each pull request describes its change in a fragment file under
+# release_docs/changes/<component>/ instead of editing CHANGELOG.md.
+# See release_docs/changes/README.md.
+#
+# Run from the top of the source tree, for example:
+#   towncrier check --config release_docs/towncrier.toml --compare-with origin/develop
+#   towncrier build --config release_docs/towncrier.toml --draft --version 2.4.0
+
+[tool.towncrier]
+directory = "changes"
+filename = "CHANGELOG.md"
+template = "changelog_template.md.j2"
+# The template writes the type headings itself; there is no version title
+title_format = false
+# The entries are inserted after this line of CHANGELOG.md
+start_string = "<!-- towncrier release notes start -->\n"
+# Keep each fragment's text exactly as written
+all_bullets = false
+wrap = false
+ignore = ["README.md"]
+
+# Component directories under release_docs/changes/, in rendering order
+[[tool.towncrier.section]]
+name = "Configuration"
+path = "configuration"
+
+[[tool.towncrier.section]]
+name = "Library"
+path = "library"
+
+[[tool.towncrier.section]]
+name = "Parallel Library"
+path = "parallel"
+
+[[tool.towncrier.section]]
+name = "Fortran Library"
+path = "fortran"
+
+[[tool.towncrier.section]]
+name = "C++ Library"
+path = "cxx"
+
+[[tool.towncrier.section]]
+name = "Java Library"
+path = "java"
+
+[[tool.towncrier.section]]
+name = "High-Level Library"
+path = "hl"
+
+[[tool.towncrier.section]]
+name = "Tools"
+path = "tools"
+
+[[tool.towncrier.section]]
+name = "Documentation"
+path = "documentation"
+
+[[tool.towncrier.section]]
+name = "Testing"
+path = "testing"
+
+# Fragment types (the <type> in <issue#>.<type>.md), in rendering order. The
+# headings must stay as they are: .github/workflows/tarball.yml finds the end
+# of the Executive Summary by the "Breaking Changes" heading.
+[[tool.towncrier.type]]
+directory = "breaking"
+name = "⚠️ Breaking Changes"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "deprecation"
+name = "🪦 Deprecations"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "feature"
+name = "🚀 New Features & Improvements"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "bugfix"
+name = "🪲 Bug Fixes"
+showcontent = true
+
+[[tool.towncrier.type]]
+directory = "platform"
+name = "✨ Support for new platforms and languages"
+showcontent = true

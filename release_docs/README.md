@@ -23,6 +23,16 @@ Examples:
 * The file in `develop` includes all the changes since the last major release
 * The file in `hdf5_1_14` includes all the changes since the last minor HDF5 1.14 release
 
+The entry sections of `CHANGELOG.md` (Breaking Changes through Support for new
+platforms) are assembled by towncrier from the fragments in
+[`changes/`](changes/README.md); each pull request adds a fragment instead of
+editing `CHANGELOG.md`. In `develop` those sections hold only a placeholder.
+Use the `CHANGELOG.md` committed to the release branch by the release workflow
+when copying it into a `HISTORY` file. "Clear out `CHANGELOG.md`" below means
+deleting the released fragments (keep `changes/README.md`), restoring the
+placeholder between the `towncrier release notes start` and `end` markers, and
+resetting the hand-written sections.
+
 ### HISTORY files
 
 The `HISTORY` files contain the history of this branch of HDF5. They fall into

@@ -41,8 +41,55 @@ jobs:
         TAG: ${{ inputs.use_tag }}
       run: echo "RELEASE_TAG=$TAG" >> $GITHUB_OUTPUT
 
-  call-workflow-tarball:
+  # Assemble the fragments in release_docs/changes/ into
+  # release_docs/CHANGELOG.md and commit the result to the release branch, so
+  # that the branch, the tag and the tarballs all carry the same CHANGELOG.md.
+  # Nothing is pushed to the default branch (develop), which is protected.
+  # The job always runs (only its steps are conditional) so that the jobs
+  # that need it are not skipped.
+  commit-changelog:
     needs: log-the-inputs
+    name: Commit assembled CHANGELOG.md to the release branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # In order to push the assembled CHANGELOG.md
+    outputs:
+      sha: ${{ steps.commit.outputs.SHA }}
+    steps:
+      - name: Get Sources
+        if: ${{ github.repository_owner == 'HDFGroup' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true # Needed to push the assembled file
+
+      - name: Assemble and push CHANGELOG.md
+        id: commit
+        if: ${{ github.repository_owner == 'HDFGroup' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ -f release_docs/towncrier.toml ]; then
+            pipx install towncrier==24.8.0
+            major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
+            minor=$(grep '^#define H5_VERS_MINOR' src/H5public.h | awk '{print $3}')
+            release=$(grep '^#define H5_VERS_RELEASE' src/H5public.h | awk '{print $3}')
+            sed -i '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/{//!d}' release_docs/CHANGELOG.md
+            towncrier build --config release_docs/towncrier.toml --keep --version "${major}.${minor}.${release}"
+          fi
+          if git diff --quiet -- release_docs/CHANGELOG.md; then
+            echo "release_docs/CHANGELOG.md is up to date"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add release_docs/CHANGELOG.md
+            git commit -m "Assemble CHANGELOG.md from release_docs/changes [skip ci]"
+            git push origin "HEAD:$BRANCH"
+          fi
+          echo "SHA=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
+
+  call-workflow-tarball:
+    needs: [log-the-inputs, commit-changelog]
     uses: ./.github/workflows/tarball.yml
     with:
       use_tag: ${{ needs.log-the-inputs.outputs.rel_tag }}
@@ -93,14 +140,15 @@ jobs:
       use_environ: release
 
   call-workflow-release:
-    needs: [log-the-inputs, call-workflow-tarball, call-workflow-ctest, call-workflow-abi]
+    needs: [log-the-inputs, commit-changelog, call-workflow-tarball, call-workflow-ctest, call-workflow-abi]
     permissions:
       contents: write # In order to allow tag creation
     uses: ./.github/workflows/release-files.yml
     with:
       file_base: ${{ needs.call-workflow-tarball.outputs.file_base }}
       file_branch: ${{ needs.call-workflow-tarball.outputs.file_branch }}
-      file_sha: ${{ needs.call-workflow-tarball.outputs.file_sha }}
+      # Tag the commit with the assembled CHANGELOG.md when there is one
+      file_sha: ${{ needs.commit-changelog.outputs.sha || needs.call-workflow-tarball.outputs.file_sha }}
       use_tag: ${{ needs.log-the-inputs.outputs.rel_tag }}
       use_environ: release
 

@@ -1,0 +1,93 @@
+name: Changelog
+
+# Every pull request describes its change in a fragment under
+# release_docs/changes/ (see the README there) instead of editing
+# release_docs/CHANGELOG.md. This check validates the fragment names and
+# fails if a pull request adds none, unless the pull request has the
+# 'skip-changelog' label. It runs on every pull request, without path
+# filters, so that it can be a required status check.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    name: Check changelog fragments
+    runs-on: ubuntu-latest
+    steps:
+      # Checks out the merge commit of the pull request into its base branch
+      - name: Get Sources
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # Prevents tokens from being written to Git config files
+          fetch-depth: 0 # towncrier check compares with the base branch
+
+      # towncrier silently leaves out a fragment in an unknown component
+      # directory, so check every file against release_docs/towncrier.toml
+      - name: Check fragment directories and names
+        run: |
+          python3 - <<'EOF'
+          import os, re, sys, tomllib
+          with open("release_docs/towncrier.toml", "rb") as f:
+              conf = tomllib.load(f)["tool"]["towncrier"]
+          root = os.path.join("release_docs", conf["directory"])
+          components = {s["path"] for s in conf["section"]}
+          types = "|".join(re.escape(t["directory"]) for t in conf["type"])
+          name_re = re.compile(r"^([0-9]+|\+[A-Za-z0-9][A-Za-z0-9._-]*)\.(%s)(\.[0-9]+)?\.md$" % types)
+          errors = []
+          for dirpath, _, files in os.walk(root):
+              rel_dir = os.path.relpath(dirpath, root)
+              for name in files:
+                  rel = os.path.join(dirpath, name)
+                  if rel_dir == ".":
+                      if name not in conf.get("ignore", []):
+                          errors.append(f"{rel}: fragments go in a component directory")
+                  elif rel_dir not in components:
+                      errors.append(f"{rel}: unknown component directory '{rel_dir}' "
+                                    f"(expected one of: {', '.join(sorted(components))})")
+                  elif not name_re.match(name):
+                      errors.append(f"{rel}: invalid name; use <issue#>.<type>.md or "
+                                    f"+<branch-name>.<type>.md, with <type> one of: {types.replace('|', ', ')}")
+          for e in errors:
+              print(f"::error file={e.split(':')[0]}::{e}")
+          sys.exit(1 if errors else 0)
+          EOF
+
+      - name: Install towncrier
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        run: pipx install towncrier==24.8.0
+
+      # towncrier check also validates the type of each new fragment. It skips
+      # the check when CHANGELOG.md itself is changed, e.g. to edit the
+      # Executive Summary; the next step keeps such a change out of the
+      # generated block.
+      - name: Require a changelog fragment
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if ! towncrier check --config release_docs/towncrier.toml --compare-with "origin/$BASE_REF"; then
+            echo "::error::This pull request adds no valid changelog fragment (see the towncrier output above). Describe the change in a new file under release_docs/changes/ (see release_docs/changes/README.md), or ask a maintainer to add the 'skip-changelog' label if no entry is needed."
+            exit 1
+          fi
+
+      - name: Check that the generated block of CHANGELOG.md is not edited
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          block() {
+            git show "$1:release_docs/CHANGELOG.md" \
+              | sed -n '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/p'
+          }
+          if ! diff -u <(block "origin/$BASE_REF") <(block HEAD); then
+            echo "::error::This pull request edits the generated entries in release_docs/CHANGELOG.md. Put the entry in a fragment under release_docs/changes/ instead (see release_docs/changes/README.md)."
+            exit 1
+          fi
