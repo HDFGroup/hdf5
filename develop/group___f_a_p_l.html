@@ -47,7 +47,7 @@
  <tr id="projectrow">
   <td id="projectlogo"><img alt="Logo" src="HDFG-logo.png"/></td>
   <td id="projectalign">
-   <div id="projectname">HDF5<span id="projectnumber">&#160;Last Updated on 2026-11-26</span>
+   <div id="projectname">HDF5<span id="projectnumber">&#160;Last Updated on 2026-12-02</span>
    </div>
    <div id="projectbrief">The HDF5 Field Guide</div>
   </td>
@@ -1350,6 +1350,7 @@ For optimum performance, the <code class="param">page_size</code> parameter shou
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Returns a non-negative value if successful; otherwise, returns a negative value.</dd></dl>
+<p>If no endpoint url has been set on the property list, <code class="param">endpoint</code> is set to an empty string and the call succeeds. If the url is longer than <code class="param">size</code> - 1 characters it is silently truncated; <code class="param">endpoint</code> is always NUL-terminated.</p>
 <dl class="section since"><dt>Since</dt><dd>2.0.0 </dd></dl>
 
 </div>
@@ -1388,6 +1389,7 @@ For optimum performance, the <code class="param">page_size</code> parameter shou
   </dd>
 </dl>
 <dl class="section return"><dt>Returns</dt><dd>Returns a non-negative value if successful; otherwise, returns a negative value.</dd></dl>
+<p>If no session/security token has been set on the property list, <code class="param">token</code> is set to an empty string and the call succeeds. If the token is longer than <code class="param">size</code> - 1 characters it is silently truncated; <code class="param">token</code> is always NUL-terminated.</p>
 <dl class="section since"><dt>Since</dt><dd>1.14.2 </dd></dl>
 
 </div>
