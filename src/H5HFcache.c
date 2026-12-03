@@ -264,6 +264,8 @@ H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *d
     if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     dtable->cparam.width = tmp_u16;
+    if (!POWER_OF_TWO(dtable->cparam.width))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "decoded table width isn't a power of two");
 
     /* Starting block size */
     bc_ret = H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize);
@@ -272,6 +274,8 @@ H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *d
     else if (H5_BCURSOR_BADARGS == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     dtable->cparam.start_block_size = tmp_hsize;
+    if (!POWER_OF_TWO(dtable->cparam.start_block_size))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "decoded table starting block size isn't a power of two");
 
     /* Maximum direct block size */
     bc_ret = H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize);
@@ -280,6 +284,9 @@ H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *d
     else if (H5_BCURSOR_BADARGS == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     dtable->cparam.max_direct_size = tmp_hsize;
+    if (!POWER_OF_TWO(dtable->cparam.max_direct_size))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL,
+                    "decoded table maximum direct block size isn't a power of two");
 
     /* Maximum heap size (as # of bits) */
     if (H5_bcursor_decode_u16(dtable_byte_cursor, &tmp_u16) < 0)
