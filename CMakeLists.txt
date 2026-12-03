@@ -883,6 +883,9 @@ if (HDF5_ENABLE_PARALLEL)
   # the definition and library for the Fortran C stubs (fortran/src/H5Pf.c).
   set (H5_MPI_FORTRAN_INTEROP_DEFINE)
   if (NOT H5_HAVE_MPI_MULTI_LANG_Comm OR NOT H5_HAVE_MPI_MULTI_LANG_Info)
+    # Look for libmpifort next to the MPI libraries, headers and compiler
+    # wrapper.  When the wrapper is the C compiler, FindMPI leaves
+    # MPI_C_LIBRARIES empty, so also parse the -L paths from its -show output.
     set (_h5_mpi_lib_dirs)
     foreach (_h5_mpi_lib IN LISTS MPI_C_LIBRARIES)
       if (IS_ABSOLUTE "${_h5_mpi_lib}")
@@ -890,6 +893,34 @@ if (HDF5_ENABLE_PARALLEL)
         list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_lib_dir}")
       endif ()
     endforeach ()
+    foreach (_h5_mpi_dir IN LISTS MPI_C_HEADER_DIR MPI_C_INCLUDE_DIRS)
+      list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_dir}/../lib" "${_h5_mpi_dir}/../lib64")
+    endforeach ()
+    foreach (_h5_mpi_cc IN LISTS MPI_C_COMPILER CMAKE_C_COMPILER)
+      if (IS_ABSOLUTE "${_h5_mpi_cc}")
+        get_filename_component (_h5_mpi_lib_dir "${_h5_mpi_cc}" DIRECTORY)
+        list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_lib_dir}/../lib" "${_h5_mpi_lib_dir}/../lib64")
+      endif ()
+    endforeach ()
+    if (MPI_C_COMPILER)
+      execute_process (
+          COMMAND ${MPI_C_COMPILER} -show
+          OUTPUT_VARIABLE _h5_mpi_show
+          ERROR_QUIET
+          RESULT_VARIABLE _h5_mpi_show_result
+          OUTPUT_STRIP_TRAILING_WHITESPACE
+      )
+      if (_h5_mpi_show_result EQUAL 0)
+        string (REGEX MATCHALL "-L[^ ]+" _h5_mpi_show_libdirs "${_h5_mpi_show}")
+        foreach (_h5_mpi_dir IN LISTS _h5_mpi_show_libdirs)
+          string (SUBSTRING "${_h5_mpi_dir}" 2 -1 _h5_mpi_dir)
+          list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_dir}")
+        endforeach ()
+      endif ()
+      unset (_h5_mpi_show)
+      unset (_h5_mpi_show_result)
+      unset (_h5_mpi_show_libdirs)
+    endif ()
     find_library (H5_MPI_FORTRAN_INTEROP_LIBRARY NAMES mpifort HINTS ${_h5_mpi_lib_dirs})
     if (H5_MPI_FORTRAN_INTEROP_LIBRARY)
       set (CMAKE_REQUIRED_DEFINITIONS "-DMPI_FORTRAN")
@@ -907,6 +938,7 @@ if (HDF5_ENABLE_PARALLEL)
     endif ()
     unset (_h5_mpi_lib_dirs)
     unset (_h5_mpi_lib_dir)
+    unset (_h5_mpi_dir)
   endif ()
 
   # Used by Parallel Compression feature
