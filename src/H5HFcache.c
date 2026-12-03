@@ -250,7 +250,7 @@ H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *d
 {
     H5_bcursor_ret_t bc_ret;
     uint16_t         tmp_u16;
-    hsize_t          tmp_hsize;
+    hsize_t          tmp_hsize = 0;
     herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -590,7 +590,7 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
         H5_bcursor_t tmp_bcursor = {0};
         H5O_pline_t *pline; /* Pipeline information from the header on disk */
         uint32_t     tmp_u32;
-        hsize_t      tmp_hsize;
+        hsize_t      tmp_hsize = 0;
 
         /* Sanity check */
         if (len <= hdr->heap_size) /* A header with filter info is > than a standard header */
@@ -1131,7 +1131,7 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
             /* Decode extra information for direct blocks */
             if (u < (hdr->man_dtable.max_direct_rows * hdr->man_dtable.cparam.width)) {
                 uint32_t tmp_u32;
-                hsize_t  tmp_hsize;
+                hsize_t  tmp_hsize = 0;
 
                 /* Size of filtered direct block */
                 if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &tmp_hsize) < 0)

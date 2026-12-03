@@ -2720,7 +2720,7 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
 #endif
     uint16_t           tmp_u16;
     uint8_t            byte;
-    hsize_t            tmp_hsize;
+    hsize_t            tmp_hsize = 0;
     size_t             start_pos, end_pos;
     bool               file_is_rw;
     H5_bcursor_ret_t   bc_ret;

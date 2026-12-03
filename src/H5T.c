@@ -55,6 +55,9 @@
 #include "H5Tconv_array.h"
 #include "H5Tconv_complex.h"
 
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                              */
+
 /****************/
 /* Local Macros */
 /****************/

@@ -19,12 +19,15 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5Fprivate.h"  /* File access				*/
-#include "H5Gpkg.h"      /* Groups		  		*/
-#include "H5HLprivate.h" /* Local Heaps				*/
-#include "H5MMprivate.h" /* Memory management			*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5Eprivate.h"  /* Error handling                       */
+#include "H5Fprivate.h"  /* File access                          */
+#include "H5Gpkg.h"      /* Groups                               */
+#include "H5HLprivate.h" /* Local Heaps                          */
+#include "H5MMprivate.h" /* Memory management                    */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /****************/
 /* Local Macros */
@@ -108,7 +111,7 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
 {
     H5_bcursor_ret_t bc_ret;
     uint32_t         tmp_u32;
-    hsize_t          tmp_hsize;
+    hsize_t          tmp_hsize = 0;
     size_t           saved_pos;
     herr_t           ret_value = SUCCEED;
 

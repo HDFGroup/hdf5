@@ -480,6 +480,9 @@
 
 /* Private typedefs */
 
+/* Forward declaration for H5_bcursor_t to avoid circular dependencies */
+typedef struct H5_bcursor_t H5_bcursor_t;
+
 /* Union for const/non-const pointer for use by functions that manipulate
  * pointers but do not write to their targets or return pointers to const
  * specified locations.  Also used for I/O functions that work for read and

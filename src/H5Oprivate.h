@@ -35,7 +35,6 @@ typedef struct H5O_fill_t H5O_fill_t;
 
 /* Private headers needed by this file */
 #include "H5private.h"   /* Generic Functions                   */
-#include "H5bcursor.h"   /* Byte cursor                         */
 #include "H5ACprivate.h" /* Metadata cache                      */
 #include "H5Fprivate.h"  /* File access                         */
 #include "H5HGprivate.h" /* Global Heaps                        */

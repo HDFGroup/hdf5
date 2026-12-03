@@ -81,8 +81,8 @@ H5O__cont_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
                  unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
     H5_bcursor_ret_t bc_ret;
-    H5O_cont_t      *cont = NULL;
-    hsize_t          tmp_hsize;
+    H5O_cont_t      *cont      = NULL;
+    hsize_t          tmp_hsize = 0;
     void            *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE

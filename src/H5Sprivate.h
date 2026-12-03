@@ -24,7 +24,6 @@
 
 /* Private headers needed by this file */
 #include "H5private.h"  /* Generic Functions                */
-#include "H5bcursor.h"  /* Byte cursor                      */
 #include "H5Fprivate.h" /* Files                            */
 #include "H5Gprivate.h" /* Groups                           */
 #include "H5Pprivate.h" /* Property lists                   */

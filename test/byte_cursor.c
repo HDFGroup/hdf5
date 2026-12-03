@@ -21,6 +21,9 @@
 
 #include "h5test.h"
 
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h"
+
 #define BYTE_CURSOR_TEST_COMMON_SIZE   10
 #define BYTE_CURSOR_TEST_ENC_DEC_NELEM 7
 

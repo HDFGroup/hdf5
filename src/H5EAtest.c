@@ -29,11 +29,14 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
-#include "H5EApkg.h"     /* Extensible Arrays			*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5Eprivate.h"  /* Error handling                       */
+#include "H5EApkg.h"     /* Extensible Arrays                    */
 #include "H5FLprivate.h" /* Free Lists                           */
-#include "H5VMprivate.h" /* Vector functions			*/
+#include "H5VMprivate.h" /* Vector functions                     */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /****************/
 /* Local Macros */

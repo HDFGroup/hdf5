@@ -21,9 +21,11 @@
 #include "H5Oprivate.h" /* Object headers		  	*/
 
 /* Other private headers needed by this file */
-#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5ACprivate.h" /* Metadata cache                       */
 #include "H5FLprivate.h" /* Free Lists                           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /* Object header macros */
 #define H5O_NMESGS  8 /*initial number of messages	     */
