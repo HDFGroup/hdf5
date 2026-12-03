@@ -222,6 +222,8 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         }
     }
     else {
+        H5_bcursor_ret_t bc_ret;
+
         /* Layout & storage class */
         if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
@@ -261,8 +263,11 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
                 /* Contiguous storage size */
-                if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &mesg->storage.u.contig.size) < 0)
+                bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &mesg->storage.u.contig.size);
+                if (H5_BCURSOR_OVERFLOW == bc_ret)
                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                else if (H5_BCURSOR_BADARGS == bc_ret)
+                    HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
                 /* Set the layout operations */
                 mesg->ops = H5D_LOPS_CONTIG;
@@ -389,9 +394,12 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
                             if (mesg->u.chunk.flags & H5O_LAYOUT_CHUNK_SINGLE_INDEX_WITH_FILTER) {
                                 hsize_t chunk_file_size = 0;
 
-                                if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &chunk_file_size) < 0)
+                                bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &chunk_file_size);
+                                if (H5_BCURSOR_OVERFLOW == bc_ret)
                                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL,
                                                 "ran off end of buffer while decoding");
+                                else if (H5_BCURSOR_BADARGS == bc_ret)
+                                    HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
                                 mesg->storage.u.chunk.u.single.nbytes = chunk_file_size;
 
                                 if (H5_bcursor_decode_u32(msg_byte_cursor,

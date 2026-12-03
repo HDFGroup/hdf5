@@ -1565,16 +1565,16 @@ done:
 H5S_t *
 H5S_decode(const unsigned char **p)
 {
-    H5_bcursor_t  byte_cursor;      /* Byte cursor for decoding */
-    H5_bcursor_t  tmp_cursor;       /* Byte cursor for decoding */
-    H5F_t        *f = NULL;         /* Fake file structure*/
-    H5S_t        *ds;               /* Decoded dataspace */
-    H5S_extent_t *extent;           /* Extent of decoded dataspace */
-    size_t        extent_size;      /* size of the extent message*/
-    uint8_t       sizeof_size;      /* 'Size of sizes' for file */
-    uint32_t      tmp_u32;          /* Temporary for storing values */
-    uint8_t       byte;             /* Temporary for storing values */
-    H5S_t        *ret_value = NULL; /* Return value */
+    H5_bcursor_t  byte_cursor;       /* Byte cursor for decoding */
+    H5_bcursor_t  tmp_cursor = {0};  /* Byte cursor for decoding */
+    H5F_t        *f          = NULL; /* Fake file structure*/
+    H5S_t        *ds;                /* Decoded dataspace */
+    H5S_extent_t *extent;            /* Extent of decoded dataspace */
+    size_t        extent_size;       /* size of the extent message*/
+    uint8_t       sizeof_size;       /* 'Size of sizes' for file */
+    uint32_t      tmp_u32;           /* Temporary for storing values */
+    uint8_t       byte;              /* Temporary for storing values */
+    H5S_t        *ret_value = NULL;  /* Return value */
 
     FUNC_ENTER_NOAPI_NOINIT
 
@@ -1611,7 +1611,7 @@ H5S_decode(const unsigned char **p)
 
     /* Use temporary byte cursor bounded to declared extent size */
     if (H5_bcursor_split(&byte_cursor, extent_size, &tmp_cursor) < 0)
-        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode the extent part of dataspace */
     /* (pass mostly bogus file pointer) */

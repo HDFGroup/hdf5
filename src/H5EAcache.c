@@ -282,6 +282,7 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     H5EA_cls_id_t        id;           /* ID of extensible array class, as found in file */
     H5EA_hdr_t          *hdr   = NULL; /* Extensible array info */
     H5EA_hdr_cache_ud_t *udata = (H5EA_hdr_cache_ud_t *)_udata;
+    H5_bcursor_ret_t     bc_ret;
     H5_bcursor_t         byte_cursor;
     uint32_t             stored_chksum; /* Stored metadata checksum value */
     uint8_t              byte;
@@ -362,8 +363,13 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     hdr->stats.computed.hdr_size = len;
 
     /* Number of super blocks created */
-    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.nsuper_blks) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.nsuper_blks);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADVALUE, NULL, "invalid size of file sizes");
+
+    /* Assume "size of file sizes" is valid for following operations */
 
     /* Size of super blocks created */
     if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->stats.stored.super_blk_size) < 0)
@@ -782,12 +788,12 @@ H5EA__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
 
     /* Decode elements in index block */
     if (hdr->cparam.idx_blk_elmts > 0) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor   = {0};
         size_t       tot_elem_size = ((size_t)hdr->cparam.idx_blk_elmts * hdr->cparam.raw_elmt_size);
 
         /* Use temporary byte cursor bounded to total element size */
         if (H5_bcursor_split(&byte_cursor, tot_elem_size, &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Convert from raw elements on disk into native elements in memory */
         if ((hdr->cparam.cls->decode)(&tmp_bcursor, iblock->elmts, (size_t)hdr->cparam.idx_blk_elmts,
@@ -1654,12 +1660,12 @@ H5EA__cache_dblock_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED 
 
     /* Only decode elements if the data block is not paged */
     if (!dblock->npages) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor   = {0};
         size_t       tot_elem_size = (udata->nelmts * udata->hdr->cparam.raw_elmt_size);
 
         /* Use temporary byte cursor bounded to total element size */
         if (H5_bcursor_split(&byte_cursor, tot_elem_size, &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Decode elements in data block */
         /* Convert from raw elements on disk into native elements in memory */
@@ -2040,7 +2046,7 @@ H5EA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     H5EA_dblk_page_cache_ud_t *udata =
         (H5EA_dblk_page_cache_ud_t *)_udata; /* User data for loading data block page */
     H5_bcursor_t byte_cursor;
-    H5_bcursor_t tmp_bcursor;
+    H5_bcursor_t tmp_bcursor = {0};
     uint32_t     stored_chksum; /* Stored metadata checksum value */
     size_t       tot_elem_size;
     void        *ret_value = NULL;
@@ -2069,7 +2075,7 @@ H5EA__cache_dblk_page_deserialize(const void *_image, size_t len, void *_udata, 
     /* Use temporary byte cursor bounded to total element size */
     tot_elem_size = (udata->hdr->dblk_page_nelmts * udata->hdr->cparam.raw_elmt_size);
     if (H5_bcursor_split(&byte_cursor, tot_elem_size, &tmp_bcursor) < 0)
-        HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+        HGOTO_ERROR(H5E_EARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode elements in data block page */
     /* Convert from raw elements on disk into native elements in memory */

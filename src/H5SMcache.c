@@ -609,11 +609,11 @@ H5SM__cache_list_deserialize(const void *_image, size_t len, void *_udata, bool 
     /* Read messages into the list array */
     ctx.sizeof_addr = H5F_SIZEOF_ADDR(udata->f);
     for (u = 0; u < udata->header->num_messages; u++) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor = {0};
 
         /* Use temporary byte cursor bounded to SOHM entry size */
         if (H5_bcursor_split(&byte_cursor, H5SM_SOHM_ENTRY_SIZE(udata->f), &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_SOHM, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_SOHM, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         if (H5SM__message_decode(&tmp_bcursor, &(list->messages[u]), &ctx) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_CANTLOAD, NULL, "can't decode shared message");

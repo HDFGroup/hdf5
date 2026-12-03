@@ -1343,9 +1343,9 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
             merged_null_msgs++;
         }
         else {
-            H5_bcursor_t tmp_bcursor; /* Temporary byte cursor */
-            H5O_mesg_t  *mesg;        /* Pointer to new message */
-            unsigned     ioflags = 0; /* Flags for decode routine */
+            H5_bcursor_t tmp_bcursor = {0}; /* Temporary byte cursor */
+            H5O_mesg_t  *mesg;              /* Pointer to new message */
+            unsigned     ioflags = 0;       /* Flags for decode routine */
 
             /* Check if we need to extend message table to hold the new message */
             if (oh->nmesgs >= oh->alloc_nmesgs)
@@ -1441,7 +1441,7 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
 
                 /* Use temporary byte cursor bounded to message size */
                 if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
-                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 /* Decode continuation message */
                 if (NULL ==
@@ -1463,7 +1463,7 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
 
                 /* Use temporary byte cursor bounded to message size */
                 if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
-                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 /* Decode ref. count message */
                 if (oh->version <= H5O_VERSION_1)
@@ -1487,7 +1487,7 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
 
                 /* Use temporary byte cursor bounded to message size */
                 if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
-                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 /* Decode mtime message */
                 mtime = (time_t *)(H5O_MSG_MTIME->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
@@ -1506,7 +1506,7 @@ H5O__chunk_deserialize(H5O_t *oh, haddr_t addr, size_t chunk_size, const uint8_t
 
                 /* Use temporary byte cursor bounded to message size */
                 if (H5_bcursor_split(&byte_cursor, mesg->raw_size, &tmp_bcursor) < 0)
-                    HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 /* Decode mtime message */
                 mtime = (time_t *)(H5O_MSG_MTIME_NEW->decode)(udata->f, NULL, 0, &ioflags, &tmp_bcursor);
