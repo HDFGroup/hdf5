@@ -174,6 +174,10 @@ H5O__sdspace_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UN
 
     /* Decode dimension sizes */
     if (sdim->rank > 0) {
+        /* Check "size of file sizes" before decoding */
+        if (!H5_bcursor_file_sizes_valid((size_t)H5F_sizeof_size(f)))
+            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
+
         /* Check that we have space to decode sdim->rank values */
         if (!H5_bcursor_has_num_bytes(msg_byte_cursor, H5F_sizeof_size(f) * sdim->rank))
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");

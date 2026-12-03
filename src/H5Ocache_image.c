@@ -89,9 +89,10 @@ static void *
 H5O__mdci_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
                  unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_mdci_t *mesg = NULL; /* New cache image message */
-    uint8_t     byte;
-    void       *ret_value = NULL;
+    H5_bcursor_ret_t bc_ret;
+    H5O_mdci_t      *mesg = NULL; /* New cache image message */
+    uint8_t          byte;
+    void            *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -112,8 +113,11 @@ H5O__mdci_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
     if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(mesg->addr)) < 0)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &mesg->size) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &mesg->size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
     if (H5_addr_defined(mesg->addr) && mesg->size) {
         if (mesg->addr >= (HADDR_UNDEF - mesg->size))

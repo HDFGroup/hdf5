@@ -226,6 +226,7 @@ H5B2__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 {
     H5B2_hdr_t          *hdr   = NULL; /* B-tree header */
     H5B2_hdr_cache_ud_t *udata = (H5B2_hdr_cache_ud_t *)_udata;
+    H5_bcursor_ret_t     bc_ret;        /* Byte cursor operation return value */
     H5B2_create_t        cparam;        /* B-tree creation parameters */
     H5B2_subid_t         id;            /* ID of B-tree class, as found in file */
     H5_bcursor_t         byte_cursor;   /* Byte cursor for decoding */
@@ -294,8 +295,11 @@ H5B2__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (H5_bcursor_decode_u16(&byte_cursor, &hdr->root.node_nrec) < 0)
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
-    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->root.all_nrec) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->root.all_nrec);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
     /* checksum verification already done in verify_chksum cb */
 
@@ -704,11 +708,11 @@ H5B2__cache_int_deserialize(const void *_image, size_t len, void *_udata, bool H
     /* Deserialize records for internal node */
     native = internal->int_native;
     for (u = 0; u < internal->nrec; u++) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor = {0};
 
         /* Use temporary byte cursor bounded to raw (disk) record size */
         if (H5_bcursor_split(&byte_cursor, udata->hdr->rrec_size, &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Decode record */
         if ((udata->hdr->cls->decode)(&tmp_bcursor, native, udata->hdr->cb_ctx) < 0)
@@ -1137,11 +1141,11 @@ H5B2__cache_leaf_deserialize(const void *_image, size_t len, void *_udata, bool 
     /* Deserialize records for leaf node */
     native = leaf->leaf_native;
     for (u = 0; u < leaf->nrec; u++) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor = {0};
 
         /* Use temporary byte cursor bounded to raw (disk) record size */
         if (H5_bcursor_split(&byte_cursor, udata->hdr->rrec_size, &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Decode record */
         if ((udata->hdr->cls->decode)(&tmp_bcursor, native, udata->hdr->cb_ctx) < 0)

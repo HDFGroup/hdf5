@@ -1296,13 +1296,14 @@ H5C__cache_image_block_header_size(const H5F_t *f)
 static herr_t
 H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *header_byte_cursor)
 {
-    uint8_t version;
-    uint8_t flags;
-    bool    have_resize_status = false;
-    size_t  actual_header_len;
-    size_t  expected_header_len;
-    int     memcmp_ret = 0;
-    herr_t  ret_value  = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    uint8_t          version;
+    uint8_t          flags;
+    bool             have_resize_status = false;
+    size_t           actual_header_len;
+    size_t           expected_header_len;
+    int              memcmp_ret = 0;
+    herr_t           ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -1334,8 +1335,11 @@ H5C__decode_cache_image_header(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *h
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "MDC resize status not yet supported");
 
     /* Read image data length */
-    if (H5_bcursor_decode_file_hsize(header_byte_cursor, f, &cache_ptr->image_data_len) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(header_byte_cursor, f, &cache_ptr->image_data_len);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
     /* For now -- will become <= eventually */
     if (cache_ptr->image_data_len != cache_ptr->image_len)
@@ -1396,6 +1400,7 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, H5_bcursor
     haddr_t           *fd_parent_addrs = NULL;
     int32_t            lru_rank;
     size_t             start_pos, end_pos;
+    H5_bcursor_ret_t   bc_ret;
     H5C_image_entry_t *ie_ptr    = NULL;
     herr_t             ret_value = SUCCEED; /* Return value */
 
@@ -1467,8 +1472,11 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, H5_bcursor
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid entry offset");
 
     /* Decode entry length */
-    if (H5_bcursor_decode_file_hsize(entry_byte_cursor, f, &size) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(entry_byte_cursor, f, &size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     if (size == 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, FAIL, "invalid entry size");
 
@@ -2715,6 +2723,7 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
     hsize_t            tmp_hsize;
     size_t             start_pos, end_pos;
     bool               file_is_rw;
+    H5_bcursor_ret_t   bc_ret;
     H5C_cache_entry_t *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
@@ -2823,8 +2832,11 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid entry address range");
 
     /* Decode entry length */
-    if (H5_bcursor_decode_file_hsize(byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid size of file sizes");
     pf_entry_ptr->size = tmp_hsize;
     if (pf_entry_ptr->size == 0)
         HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "invalid entry size");

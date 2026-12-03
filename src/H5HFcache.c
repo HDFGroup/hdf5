@@ -248,9 +248,10 @@ done:
 static herr_t
 H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *dtable)
 {
-    uint16_t tmp_u16;
-    hsize_t  tmp_hsize;
-    herr_t   ret_value = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    uint16_t         tmp_u16;
+    hsize_t          tmp_hsize;
+    herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -265,13 +266,19 @@ H5HF__dtable_decode(H5F_t *f, H5_bcursor_t *dtable_byte_cursor, H5HF_dtable_t *d
     dtable->cparam.width = tmp_u16;
 
     /* Starting block size */
-    if (H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     dtable->cparam.start_block_size = tmp_hsize;
 
     /* Maximum direct block size */
-    if (H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(dtable_byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     dtable->cparam.max_direct_size = tmp_hsize;
 
     /* Maximum heap size (as # of bits) */
@@ -479,6 +486,7 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 {
     H5HF_hdr_t          *hdr   = NULL;                          /* Fractal heap info */
     H5HF_hdr_cache_ud_t *udata = (H5HF_hdr_cache_ud_t *)_udata; /* User data for callback */
+    H5_bcursor_ret_t     bc_ret;
     H5_bcursor_t         byte_cursor;
     uint32_t             stored_chksum;    /* Stored metadata checksum value */
     uint8_t              heap_flags;       /* Status flags for heap */
@@ -518,8 +526,13 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Next ID to use for "huge" object */
-    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->huge_next_id) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &hdr->huge_next_id);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "invalid size of file sizes");
+
+    /* Assume "size of file sizes" is valid for following operations */
 
     /* Address of "huge" object tracker B-tree */
     if (H5_bcursor_decode_file_addr(&byte_cursor, udata->f, &hdr->huge_bt2_addr) < 0)
@@ -567,7 +580,7 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Check for I/O filter information to decode */
     if (hdr->filter_len > 0) {
-        H5_bcursor_t tmp_bcursor;
+        H5_bcursor_t tmp_bcursor = {0};
         H5O_pline_t *pline; /* Pipeline information from the header on disk */
         uint32_t     tmp_u32;
         hsize_t      tmp_hsize;
@@ -593,7 +606,7 @@ H5HF__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
         /* Use temporary byte cursor bounded to size of encoded I/O filter info */
         if (H5_bcursor_split(&byte_cursor, hdr->filter_len, &tmp_bcursor) < 0)
-            HGOTO_ERROR(H5E_HEAP, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+            HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         /* Decode I/O filter information */
         if (NULL == (pline = (H5O_pline_t *)H5O_msg_decode(hdr->f, NULL, H5O_PLINE_ID, &tmp_bcursor)))
@@ -1093,6 +1106,10 @@ H5HF__cache_iblock_deserialize(const void *_image, size_t len, void *_udata, boo
     } /* end if */
     else
         iblock->filt_ents = NULL;
+
+    /* Check "size of file sizes" before decoding */
+    if (!H5_bcursor_file_sizes_valid(H5F_SIZEOF_SIZE(udata->f)))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
     for (u = 0; u < (iblock->nrows * hdr->man_dtable.cparam.width); u++) {
         /* Decode child block address */
