@@ -877,6 +877,37 @@ if (HDF5_ENABLE_PARALLEL)
   # Used by Fortran + MPI
   CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Comm)
   CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Info)
+  # MPICH 5 (MPI ABI) moves MPI_Fint and the MPI_*_c2f/MPI_*_f2c API out of
+  # mpi.h into mpi_fortran.h, which mpi.h only includes when MPI_FORTRAN is
+  # defined, and puts the symbols in libmpifort.  Re-probe that way and keep
+  # the definition and library for the Fortran C stubs (fortran/src/H5Pf.c).
+  set (H5_MPI_FORTRAN_INTEROP_DEFINE)
+  if (NOT H5_HAVE_MPI_MULTI_LANG_Comm OR NOT H5_HAVE_MPI_MULTI_LANG_Info)
+    set (_h5_mpi_lib_dirs)
+    foreach (_h5_mpi_lib IN LISTS MPI_C_LIBRARIES)
+      if (IS_ABSOLUTE "${_h5_mpi_lib}")
+        get_filename_component (_h5_mpi_lib_dir "${_h5_mpi_lib}" DIRECTORY)
+        list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_lib_dir}")
+      endif ()
+    endforeach ()
+    find_library (H5_MPI_FORTRAN_INTEROP_LIBRARY NAMES mpifort HINTS ${_h5_mpi_lib_dirs})
+    if (H5_MPI_FORTRAN_INTEROP_LIBRARY)
+      set (CMAKE_REQUIRED_DEFINITIONS "-DMPI_FORTRAN")
+      set (CMAKE_REQUIRED_LIBRARIES "${H5_MPI_FORTRAN_INTEROP_LIBRARY};${MPI_C_LIBRARIES}")
+      CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_FORTRAN_MULTI_LANG_Comm)
+      CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_FORTRAN_MULTI_LANG_Info)
+      set (CMAKE_REQUIRED_DEFINITIONS)
+      set (CMAKE_REQUIRED_LIBRARIES "${MPI_C_LIBRARIES}")
+      if (H5_HAVE_MPI_FORTRAN_MULTI_LANG_Comm AND H5_HAVE_MPI_FORTRAN_MULTI_LANG_Info)
+        set (H5_HAVE_MPI_MULTI_LANG_Comm 1)
+        set (H5_HAVE_MPI_MULTI_LANG_Info 1)
+        set (H5_MPI_FORTRAN_INTEROP_DEFINE "MPI_FORTRAN")
+        message (VERBOSE "MPI Fortran interoperability API requires -DMPI_FORTRAN and ${H5_MPI_FORTRAN_INTEROP_LIBRARY}")
+      endif ()
+    endif ()
+    unset (_h5_mpi_lib_dirs)
+    unset (_h5_mpi_lib_dir)
+  endif ()
 
   # Used by Parallel Compression feature
   set (PARALLEL_FILTERED_WRITES ON)
