@@ -107,7 +107,7 @@ H5HG__hdr_deserialize(H5HG_heap_t *heap, H5_bcursor_t *hdr_byte_cursor, const H5
 {
     H5_bcursor_ret_t bc_ret;
     uint8_t          byte;
-    hsize_t          tmp_hsize;
+    hsize_t          tmp_hsize  = 0;
     int              memcmp_ret = 0;
     herr_t           ret_value  = SUCCEED;
 
@@ -296,10 +296,10 @@ H5HG__cache_heap_deserialize(const void *_image, size_t len, void *_udata, bool 
         else {
             ptrdiff_t padding;
             uint16_t  tmp_u16;
-            hsize_t   tmp_hsize;
-            size_t    need = 0; /* # bytes needed to store the object */
-            unsigned  idx;      /* Heap object index */
-            uint8_t  *begin;    /* Pointer to start of object */
+            hsize_t   tmp_hsize = 0;
+            size_t    need      = 0; /* # bytes needed to store the object */
+            unsigned  idx;           /* Heap object index */
+            uint8_t  *begin;         /* Pointer to start of object */
 
             begin = heap->chunk + H5_bcursor_get_position(&byte_cursor);
 

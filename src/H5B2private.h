@@ -23,7 +23,6 @@
 #define H5B2private_H
 
 /* Private headers needed by this file */
-#include "H5bcursor.h"   /* Byte cursor                      */
 #include "H5ACprivate.h" /* Metadata cache                   */
 #include "H5Fprivate.h"  /* File access                      */
 

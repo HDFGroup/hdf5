@@ -33,6 +33,9 @@
 #include "H5MFprivate.h" /* File space management        */
 #include "H5VMprivate.h" /* Vector functions             */
 
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                  */
+
 /****************/
 /* Local Macros */
 /****************/

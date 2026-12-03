@@ -10,21 +10,29 @@
  * help@hdfgroup.org.                                                        *
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 
+/*-------------------------------------------------------------------------
+ *
+ * Purpose: Byte cursor implementation for reading from buffers
+ *
+ *-------------------------------------------------------------------------
+ */
+
 #ifndef H5bcursor_H
 #define H5bcursor_H
 
 #include "H5private.h"
 #include "H5encode.h"
+#include "H5Fprivate.h"
 #include "H5MMprivate.h"
 
 /* Structure for a byte cursor object */
-typedef struct H5_bcursor_t {
+struct H5_bcursor_t {
     const uint8_t *buf_ptr;          /* Byte cursor's current pointer into its buffer         */
     const uint8_t *buf_start_ptr;    /* Pointer to start of the byte cursor's buffer          */
     size_t         buf_size;         /* Size of the byte cursor's buffer                      */
     size_t         buf_bytes_left;   /* Number of bytes remaining in the byte cursor's buffer */
     bool           buf_size_unknown; /* Is the size of the byte cursor's buffer unknown?      */
-} H5_bcursor_t;
+};
 
 /* Return values for H5_bcursor_t operations */
 typedef enum {
@@ -697,8 +705,27 @@ H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out)
  *           the remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f,
-                                                    haddr_t *file_addr_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f, haddr_t *file_addr_out)
+{
+    size_t file_addr_size = (size_t)H5F_SIZEOF_ADDR(f);
+    bool   enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(f);
+    assert(file_addr_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (file_addr_size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    H5F_addr_decode(f, &byte_cursor->buf_ptr, file_addr_out);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= file_addr_size;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_file_addr_len
@@ -716,8 +743,25 @@ H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, c
  *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr,
-                                                        haddr_t *file_addr_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr, haddr_t *file_addr_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(file_addr_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof_addr <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    H5F_addr_decode_len(sizeof_addr, &byte_cursor->buf_ptr, file_addr_out);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof_addr;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_file_hsize
@@ -736,8 +780,31 @@ H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_curso
  *           2, 4, or 8
  *-------------------------------------------------------------------------
  */
-H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f,
-                                                     hsize_t *file_hsize_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f, hsize_t *file_hsize_out)
+{
+    size_t file_hsize_size = (size_t)H5F_SIZEOF_SIZE(f);
+    bool   enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(f);
+    assert(file_hsize_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (file_hsize_size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    /* Check for sizes currently used by H5F_DECODE_LENGTH macro */
+    if (!H5_bcursor_file_sizes_valid(file_hsize_size))
+        return H5_BCURSOR_BADARGS;
+
+    H5F_DECODE_LENGTH(f, byte_cursor->buf_ptr, *file_hsize_out);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= file_hsize_size;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_len
