@@ -105,10 +105,11 @@ const H5AC_class_t H5AC_GHEAP[1] = {{
 static herr_t
 H5HG__hdr_deserialize(H5HG_heap_t *heap, H5_bcursor_t *hdr_byte_cursor, const H5F_t *f)
 {
-    uint8_t byte;
-    hsize_t tmp_hsize;
-    int     memcmp_ret = 0;
-    herr_t  ret_value  = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    uint8_t          byte;
+    hsize_t          tmp_hsize;
+    int              memcmp_ret = 0;
+    herr_t           ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -135,8 +136,11 @@ H5HG__hdr_deserialize(H5HG_heap_t *heap, H5_bcursor_t *hdr_byte_cursor, const H5
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Size */
-    if (H5_bcursor_decode_file_hsize(hdr_byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(hdr_byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     heap->size = tmp_hsize;
     if (heap->size < H5HG_MINSIZE)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "global heap size is too small");
@@ -269,6 +273,10 @@ H5HG__cache_heap_deserialize(const void *_image, size_t len, void *_udata, bool 
     if (NULL == (heap->obj = H5FL_SEQ_CALLOC(H5HG_obj_t, nalloc)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
     heap->nalloc = nalloc;
+
+    /* Check "size of file sizes" before decoding */
+    if (!H5_bcursor_file_sizes_valid(H5F_SIZEOF_SIZE(f)))
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
     while (H5_bcursor_get_position(&byte_cursor) < heap->size) {
 

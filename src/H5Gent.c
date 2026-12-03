@@ -106,10 +106,11 @@ done:
 herr_t
 H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
 {
-    uint32_t tmp_u32;
-    hsize_t  tmp_hsize;
-    size_t   saved_pos;
-    herr_t   ret_value = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    uint32_t         tmp_u32;
+    hsize_t          tmp_hsize;
+    size_t           saved_pos;
+    herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_NOAPI(FAIL)
 
@@ -121,8 +122,11 @@ H5G_ent_decode(const H5F_t *f, H5_bcursor_t *ent_byte_cursor, H5G_entry_t *ent)
     saved_pos = H5_bcursor_get_position(ent_byte_cursor);
 
     /* decode header */
-    if (H5_bcursor_decode_file_hsize(ent_byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(ent_byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     ent->name_off = tmp_hsize;
 
     if (H5_bcursor_decode_file_addr(ent_byte_cursor, f, &(ent->header)) < 0)

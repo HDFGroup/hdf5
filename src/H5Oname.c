@@ -75,9 +75,10 @@ H5O__name_decode(H5F_t H5_ATTR_NDEBUG_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
                  unsigned H5_ATTR_UNUSED mesg_flags, unsigned H5_ATTR_UNUSED *ioflags,
                  H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_name_t *mesg      = NULL;
-    size_t      copy_size = 0;
-    void       *ret_value = NULL;
+    H5_bcursor_ret_t bc_ret;
+    H5O_name_t      *mesg      = NULL;
+    size_t           copy_size = 0;
+    void            *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -90,7 +91,10 @@ H5O__name_decode(H5F_t H5_ATTR_NDEBUG_UNUSED *f, H5O_t H5_ATTR_UNUSED *open_oh,
     if (H5_bcursor_get_num_bytes(msg_byte_cursor) > 0)
         copy_size = H5_bcursor_get_num_bytes(msg_byte_cursor) - 1;
 
-    if (NULL == (mesg->s = H5_bcursor_strndup(msg_byte_cursor, copy_size)))
+    bc_ret = H5_bcursor_strndup(msg_byte_cursor, copy_size, &mesg->s);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_NOSPACE == bc_ret)
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     ret_value = mesg;

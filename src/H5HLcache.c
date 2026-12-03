@@ -146,10 +146,11 @@ const H5AC_class_t H5AC_LHEAP_DBLK[1] = {{
 static herr_t
 H5HL__hdr_deserialize(H5HL_t *heap, H5_bcursor_t *hdr_byte_cursor, H5HL_cache_prfx_ud_t *udata)
 {
-    uint8_t byte;
-    size_t  tmp_size;
-    int     memcmp_ret = 0;
-    herr_t  ret_value  = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    uint8_t          byte;
+    size_t           tmp_size   = 0;
+    int              memcmp_ret = 0;
+    herr_t           ret_value  = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -180,12 +181,18 @@ H5HL__hdr_deserialize(H5HL_t *heap, H5_bcursor_t *hdr_byte_cursor, H5HL_cache_pr
     heap->prfx_size = udata->sizeof_prfx;
 
     /* Heap data size */
-    if (H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &heap->dblk_size) < 0)
+    bc_ret = H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &heap->dblk_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
     /* Free list head */
-    if (H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(hdr_byte_cursor, udata->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     H5_CHECKED_ASSIGN(heap->free_block, hsize_t, tmp_size, size_t);
     if (heap->free_block != H5HL_FREE_NULL && heap->free_block >= heap->dblk_size)
         HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "bad heap free list");
@@ -216,10 +223,11 @@ done:
 static herr_t
 H5HL__fl_deserialize(H5HL_t *heap)
 {
-    H5_bcursor_t byte_cursor;
-    H5HL_free_t *fl = NULL, *tail = NULL; /* Heap free block nodes */
-    hsize_t      free_block;              /* Offset of free block */
-    herr_t       ret_value = SUCCEED;     /* Return value */
+    H5_bcursor_ret_t bc_ret;
+    H5_bcursor_t     byte_cursor;
+    H5HL_free_t     *fl = NULL, *tail = NULL; /* Heap free block nodes */
+    hsize_t          free_block;              /* Offset of free block */
+    herr_t           ret_value = SUCCEED;     /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -234,7 +242,7 @@ H5HL__fl_deserialize(H5HL_t *heap)
     /* Build free list */
     free_block = heap->free_block;
     while (H5HL_FREE_NULL != free_block) {
-        size_t tmp_size;
+        size_t tmp_size = 0;
 
         /* Sanity check */
 
@@ -254,15 +262,21 @@ H5HL__fl_deserialize(H5HL_t *heap)
         /* Decode offset of next free block */
         if (H5_bcursor_seek(&byte_cursor, free_block) < 0)
             HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
-        if (H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &tmp_size) < 0)
+        bc_ret = H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &tmp_size);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
         free_block = tmp_size;
         if (0 == free_block)
             HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "decoded free block offset is zero");
 
         /* Decode length of this free block */
-        if (H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &fl->size) < 0)
+        bc_ret = H5_bcursor_decode_len(&byte_cursor, heap->sizeof_size, &fl->size);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
         if ((fl->offset + fl->size) > heap->dblk_size)
             HGOTO_ERROR(H5E_HEAP, H5E_BADRANGE, FAIL, "bad heap free list");
 

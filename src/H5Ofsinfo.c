@@ -91,11 +91,12 @@ static void *
 H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
                    unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    uint8_t        byte;
-    H5O_fsinfo_t  *fsinfo = NULL; /* File space info message */
-    H5F_mem_page_t ptype;         /* Memory type for iteration */
-    unsigned       vers;          /* Message version */
-    void          *ret_value = NULL;
+    H5_bcursor_ret_t bc_ret;
+    uint8_t          byte;
+    H5O_fsinfo_t    *fsinfo = NULL; /* File space info message */
+    H5F_mem_page_t   ptype;         /* Memory type for iteration */
+    unsigned         vers;          /* Message version */
+    void            *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -130,8 +131,11 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         strategy = (H5F_file_space_type_t)byte;
 
         /* Free-space section threshold */
-        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &threshold) < 0)
+        bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &threshold);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
         /* Map version 0 (deprecated) to version 1 message */
         switch (strategy) {
@@ -188,12 +192,18 @@ H5O__fsinfo_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
         fsinfo->persist = byte;
 
         /* Free-space section threshold */
-        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->threshold) < 0)
+        bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->threshold);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
         /* File space page size */
-        if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->page_size) < 0)
+        bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &fsinfo->page_size);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
 
         /* Basic sanity check */
         if (fsinfo->page_size == 0 || fsinfo->page_size > H5F_FILE_SPACE_PAGE_SIZE_MAX)

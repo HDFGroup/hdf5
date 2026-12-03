@@ -674,15 +674,16 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
 
     /* Decode heap block if it exists and we don't already have the list of mappings */
     if (!layout->storage.u.virt.list && layout->storage.u.virt.serial_list_hobjid.addr != HADDR_UNDEF) {
-        H5_bcursor_t byte_cursor;
-        uint8_t      heap_vers;
-        size_t       block_size = 0;
-        size_t       tmp_size;
-        hsize_t      tmp_hsize = 0;
-        uint32_t     stored_chksum;
-        uint32_t     computed_chksum;
-        size_t       first_same_file       = SIZE_MAX;
-        bool         clear_file_hash_table = false;
+        H5_bcursor_ret_t bc_ret;
+        H5_bcursor_t     byte_cursor;
+        uint8_t          heap_vers;
+        size_t           block_size = 0;
+        size_t           tmp_size;
+        hsize_t          tmp_hsize = 0;
+        uint32_t         stored_chksum;
+        uint32_t         computed_chksum;
+        size_t           first_same_file       = SIZE_MAX;
+        bool             clear_file_hash_table = false;
 
         /* Read heap */
         if (NULL == (heap_block = (uint8_t *)H5HG_read(f, &(layout->storage.u.virt.serial_list_hobjid), NULL,
@@ -703,8 +704,11 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                         (unsigned)H5O_LAYOUT_VDS_GH_ENC_VERS_1, (unsigned)heap_vers);
 
         /* Number of entries */
-        if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+        bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
             HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
         /* Validate entry count before allocation */
         if (tmp_hsize > (hsize_t)(SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)))
@@ -770,8 +774,11 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                 if (flags & H5O_LAYOUT_VDS_SOURCE_FILE_SHARED) {
                     /* Source file is shared (stored in another entry), decode origin entry number
                      */
-                    if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+                    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+                    if (H5_BCURSOR_OVERFLOW == bc_ret)
                         HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                    else if (H5_BCURSOR_BADARGS == bc_ret)
+                        HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
                     H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                     if ((size_t)tmp_hsize >= i)
@@ -805,8 +812,11 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             if (flags & H5O_LAYOUT_VDS_SOURCE_DSET_SHARED) {
                 /* Source dataset is shared (stored in another entry), decode origin entry number
                  */
-                if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize) < 0)
+                bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+                if (H5_BCURSOR_OVERFLOW == bc_ret)
                     HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                else if (H5_BCURSOR_BADARGS == bc_ret)
+                    HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
                 H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                 if ((size_t)tmp_hsize >= i)

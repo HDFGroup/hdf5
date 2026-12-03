@@ -376,7 +376,8 @@ H5HF__huge_bt2_indir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void 
 {
     H5HF_huge_bt2_ctx_t       *ctx     = (H5HF_huge_bt2_ctx_t *)_ctx; /* Callback context structure */
     H5HF_huge_bt2_indir_rec_t *nrecord = (H5HF_huge_bt2_indir_rec_t *)_nrecord;
-    size_t                     tmp_size;
+    H5_bcursor_ret_t           bc_ret;
+    size_t                     tmp_size  = 0;
     herr_t                     ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -388,12 +389,18 @@ H5HF__huge_bt2_indir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void 
     if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->sizeof_addr, &nrecord->addr) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->len = tmp_size;
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->id = tmp_size;
 
 done:
@@ -565,8 +572,9 @@ H5HF__huge_bt2_filt_indir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, 
 {
     H5HF_huge_bt2_ctx_t            *ctx     = (H5HF_huge_bt2_ctx_t *)_ctx; /* Callback context structure */
     H5HF_huge_bt2_filt_indir_rec_t *nrecord = (H5HF_huge_bt2_filt_indir_rec_t *)_nrecord;
+    H5_bcursor_ret_t                bc_ret;
     uint32_t                        tmp_u32;
-    size_t                          tmp_size;
+    size_t                          tmp_size  = 0;
     herr_t                          ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -578,20 +586,29 @@ H5HF__huge_bt2_filt_indir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, 
     if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->sizeof_addr, &nrecord->addr) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->len = tmp_size;
 
     if (H5_bcursor_decode_u32(raw_byte_cursor, &tmp_u32) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     nrecord->filter_mask = tmp_u32;
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->obj_size = tmp_size;
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->id = tmp_size;
 
 done:
@@ -750,7 +767,8 @@ H5HF__huge_bt2_dir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void *_
 {
     H5HF_huge_bt2_ctx_t     *ctx     = (H5HF_huge_bt2_ctx_t *)_ctx; /* Callback context structure */
     H5HF_huge_bt2_dir_rec_t *nrecord = (H5HF_huge_bt2_dir_rec_t *)_nrecord;
-    size_t                   tmp_size;
+    H5_bcursor_ret_t         bc_ret;
+    size_t                   tmp_size  = 0;
     herr_t                   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -762,8 +780,11 @@ H5HF__huge_bt2_dir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, void *_
     if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->sizeof_addr, &nrecord->addr) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->len = tmp_size;
 
 done:
@@ -945,8 +966,9 @@ H5HF__huge_bt2_filt_dir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, vo
 {
     H5HF_huge_bt2_ctx_t          *ctx     = (H5HF_huge_bt2_ctx_t *)_ctx; /* Callback context structure */
     H5HF_huge_bt2_filt_dir_rec_t *nrecord = (H5HF_huge_bt2_filt_dir_rec_t *)_nrecord;
+    H5_bcursor_ret_t              bc_ret;
     uint32_t                      tmp_u32;
-    size_t                        tmp_size;
+    size_t                        tmp_size  = 0;
     herr_t                        ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -958,16 +980,22 @@ H5HF__huge_bt2_filt_dir_decode(H5_bcursor_t *raw_byte_cursor, void *_nrecord, vo
     if (H5_bcursor_decode_file_addr_len(raw_byte_cursor, ctx->sizeof_addr, &nrecord->addr) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->len = tmp_size;
 
     if (H5_bcursor_decode_u32(raw_byte_cursor, &tmp_u32) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     nrecord->filter_mask = tmp_u32;
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_HEAP, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_HEAP, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     nrecord->obj_size = tmp_size;
 
 done:

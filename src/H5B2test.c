@@ -256,8 +256,9 @@ H5B2__test_encode(uint8_t *raw, const void *nrecord, void *_ctx)
 static herr_t
 H5B2__test_decode(H5_bcursor_t *raw_byte_cursor, void *nrecord, void *_ctx)
 {
-    H5B2_test_ctx_t *ctx = (H5B2_test_ctx_t *)_ctx; /* Callback context structure */
-    size_t           tmp_size;
+    H5_bcursor_ret_t bc_ret;
+    H5B2_test_ctx_t *ctx       = (H5B2_test_ctx_t *)_ctx; /* Callback context structure */
+    size_t           tmp_size  = 0;
     herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -265,8 +266,11 @@ H5B2__test_decode(H5_bcursor_t *raw_byte_cursor, void *nrecord, void *_ctx)
     /* Sanity check */
     assert(ctx);
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     *(hsize_t *)nrecord = tmp_size;
 
 done:
@@ -375,8 +379,9 @@ H5B2__test2_encode(uint8_t *raw, const void *nrecord, void *_ctx)
 static herr_t
 H5B2__test2_decode(H5_bcursor_t *raw_byte_cursor, void *nrecord, void *_ctx)
 {
-    H5B2_test_ctx_t *ctx = (H5B2_test_ctx_t *)_ctx; /* Callback context structure */
-    size_t           tmp_size;
+    H5_bcursor_ret_t bc_ret;
+    H5B2_test_ctx_t *ctx       = (H5B2_test_ctx_t *)_ctx; /* Callback context structure */
+    size_t           tmp_size  = 0;
     herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -384,12 +389,18 @@ H5B2__test2_decode(H5_bcursor_t *raw_byte_cursor, void *nrecord, void *_ctx)
     /* Sanity check */
     assert(ctx);
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     ((H5B2_test_rec_t *)nrecord)->key = tmp_size;
 
-    if (H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_byte_cursor, ctx->sizeof_size, &tmp_size);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_BTREE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid size of file sizes");
     ((H5B2_test_rec_t *)nrecord)->val = tmp_size;
 
 done:

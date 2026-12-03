@@ -219,6 +219,7 @@ H5FS__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 {
     H5FS_t              *fspace = NULL;                          /* Free space header info */
     H5FS_hdr_cache_ud_t *udata  = (H5FS_hdr_cache_ud_t *)_udata; /* User data for callback */
+    H5_bcursor_ret_t     bc_ret;                                 /* Byte cursor operation return value */
     H5_bcursor_t         byte_cursor;                            /* Byte cursor for decoding */
     uint32_t             stored_chksum;                          /* Stored metadata checksum value */
     unsigned             nclasses;                               /* Number of section classes */
@@ -266,8 +267,13 @@ H5FS__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
         HGOTO_ERROR(H5E_FSPACE, H5E_CANTLOAD, NULL, "unknown client ID in free space header");
 
     /* Total space tracked */
-    if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->tot_space) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->tot_space);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_FSPACE, H5E_BADVALUE, NULL, "invalid size of file sizes");
+
+    /* Assume "size of file sizes" is valid for following operations */
 
     /* Total # of free space sections tracked */
     if (H5_bcursor_decode_file_hsize(&byte_cursor, udata->f, &fspace->tot_sect_count) < 0)
@@ -1052,7 +1058,7 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
 
             /* Loop over nodes of this size */
             for (u = 0; u < node_count; u++) {
-                H5_bcursor_t         tmp_bcursor;
+                H5_bcursor_t         tmp_bcursor = {0};
                 H5FS_section_info_t *new_sect;      /* Section that was deserialized */
                 haddr_t              sect_addr = 0; /* Address of free space section in the address space */
                 unsigned             sect_type;     /* Type of free space section */
@@ -1077,7 +1083,7 @@ H5FS__cache_sinfo_deserialize(const void *_image, size_t len, void *_udata, bool
 
                 /* Use temporary byte cursor bounded to serialized section size */
                 if (H5_bcursor_split(&byte_cursor, fspace->sect_cls[sect_type].serial_size, &tmp_bcursor) < 0)
-                    HGOTO_ERROR(H5E_FSPACE, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+                    HGOTO_ERROR(H5E_FSPACE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
                 /* Call 'deserialize' callback for this section */
                 des_flags = 0;

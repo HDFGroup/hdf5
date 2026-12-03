@@ -14,15 +14,40 @@
 #define H5bcursor_H
 
 #include "H5private.h"
+#include "H5encode.h"
+#include "H5MMprivate.h"
 
 /* Structure for a byte cursor object */
 typedef struct H5_bcursor_t {
-    const uint8_t *buf_ptr;        /* Byte cursor's current pointer into its buffer         */
-    const uint8_t *buf_start_ptr;  /* Pointer to start of the byte cursor's buffer          */
-    size_t         buf_size;       /* Size of the byte cursor's buffer                      */
-    size_t         buf_bytes_left; /* Number of bytes remaining in the byte cursor's buffer */
-    bool           buf_size_known; /* Is the size of the byte cursor's buffer known?        */
+    const uint8_t *buf_ptr;          /* Byte cursor's current pointer into its buffer         */
+    const uint8_t *buf_start_ptr;    /* Pointer to start of the byte cursor's buffer          */
+    size_t         buf_size;         /* Size of the byte cursor's buffer                      */
+    size_t         buf_bytes_left;   /* Number of bytes remaining in the byte cursor's buffer */
+    bool           buf_size_unknown; /* Is the size of the byte cursor's buffer unknown?      */
 } H5_bcursor_t;
+
+/* Return values for H5_bcursor_t operations */
+typedef enum {
+    H5_BCURSOR_NOSPACE  = -3,
+    H5_BCURSOR_BADARGS  = -2,
+    H5_BCURSOR_OVERFLOW = -1,
+    H5_BCURSOR_SUCCESS  = 0,
+} H5_bcursor_ret_t;
+
+/*-------------------------------------------------------------------------
+ * Function: H5_bcursor_file_sizes_valid
+ *
+ * Purpose:  Checks whether a given "size of file sizes" value is valid for
+ *           use in byte cursor operations.
+ *
+ * Return:   true / false
+ *-------------------------------------------------------------------------
+ */
+static inline bool
+H5_bcursor_file_sizes_valid(size_t file_sizes)
+{
+    return (file_sizes == 2 || file_sizes == 4 || file_sizes == 8);
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_init
@@ -30,10 +55,26 @@ typedef struct H5_bcursor_t {
  * Purpose:  Initializes a byte cursor with the given buffer and buffer
  *           size.
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_BADARGS if `buf` is NULL
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_init(const uint8_t *buf, size_t buf_size, H5_bcursor_t *byte_cursor);
+static inline H5_bcursor_ret_t
+H5_bcursor_init(const uint8_t *buf, size_t buf_size, H5_bcursor_t *byte_cursor)
+{
+    assert(byte_cursor);
+
+    if (!buf)
+        return H5_BCURSOR_BADARGS;
+
+    byte_cursor->buf_ptr          = buf;
+    byte_cursor->buf_start_ptr    = buf;
+    byte_cursor->buf_size         = buf_size;
+    byte_cursor->buf_bytes_left   = buf_size;
+    byte_cursor->buf_size_unknown = false;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_init_size_unknown
@@ -52,10 +93,23 @@ H5_DLL herr_t H5_bcursor_init(const uint8_t *buf, size_t buf_size, H5_bcursor_t 
  *           - H5_bcursor_get_num_bytes() returns SIZE_MAX
  *           - H5_bcursor_has_num_bytes() returns true
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_BADARGS if `buf` is NULL
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_init_size_unknown(const uint8_t *buf, H5_bcursor_t *byte_cursor);
+static inline H5_bcursor_ret_t
+H5_bcursor_init_size_unknown(const uint8_t *buf, H5_bcursor_t *byte_cursor)
+{
+    H5_bcursor_ret_t ret_value;
+
+    assert(byte_cursor);
+
+    ret_value = H5_bcursor_init(buf, SIZE_MAX, byte_cursor);
+    if (ret_value >= 0)
+        byte_cursor->buf_size_unknown = true;
+
+    return ret_value;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_get_buf_ptr
@@ -97,7 +151,7 @@ H5_bcursor_get_num_bytes(const H5_bcursor_t *byte_cursor)
 H5_ATTR_PURE static inline size_t
 H5_bcursor_get_position(const H5_bcursor_t *byte_cursor)
 {
-    if (!byte_cursor->buf_size_known)
+    if (byte_cursor->buf_size_unknown)
         return (size_t)(byte_cursor->buf_ptr - byte_cursor->buf_start_ptr);
     else {
         assert(byte_cursor->buf_bytes_left <= byte_cursor->buf_size);
@@ -132,25 +186,63 @@ H5_bcursor_has_num_bytes(const H5_bcursor_t *byte_cursor, size_t num_bytes)
  *
  * NOTE:     Does NOT advance byte cursor's buffer pointer
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `len` is greater than the remaining
+ *           number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte_cursor_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_split(const H5_bcursor_t *byte_cursor, size_t len, H5_bcursor_t *byte_cursor_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(byte_cursor_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (len <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    return H5_bcursor_init(byte_cursor->buf_ptr, len, byte_cursor_out);
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_memcmp
  *
  * Purpose:  Performs memcmp() using the byte cursor's buffer pointer as
  *           the first argument. The return value of memcmp() is returned
- *           in `cmp_ret`.
+ *           in `cmp_ret`. Fails if `cmp_size` is non-zero and greater than
+ *           the remaining number of bytes in the byte cursor.
  *
  * NOTE:     Does NOT advance byte cursor's buffer pointer
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `cmp_size` is non-zero and greater than
+ *           the remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_memcmp(const H5_bcursor_t *byte_cursor, const void *cmp_buf, size_t cmp_size,
-                                int *cmp_ret);
+static inline H5_bcursor_ret_t
+H5_bcursor_memcmp(const H5_bcursor_t *byte_cursor, const void *cmp_buf, size_t cmp_size, int *cmp_ret)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(cmp_buf);
+    assert(cmp_ret);
+
+    if (cmp_size == 0) {
+        *cmp_ret = 0;
+        return H5_BCURSOR_SUCCESS;
+    }
+
+    enough_space = byte_cursor->buf_size_unknown || (cmp_size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    *cmp_ret = memcmp(byte_cursor->buf_ptr, cmp_buf, cmp_size);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_strnlen
@@ -185,10 +277,27 @@ H5_bcursor_strnlen(const H5_bcursor_t *byte_cursor, size_t maxlen)
  *
  * NOTE:     Does NOT advance byte cursor's buffer pointer
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `size` is greater than the remaining
+ *           number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_strncpy(const H5_bcursor_t *byte_cursor, char *dest, size_t size);
+static inline H5_bcursor_ret_t
+H5_bcursor_strncpy(const H5_bcursor_t *byte_cursor, char *dest, size_t size)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(dest);
+
+    enough_space = byte_cursor->buf_size_unknown || (size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    strncpy(dest, (const char *)byte_cursor->buf_ptr, size);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_strndup
@@ -200,11 +309,31 @@ H5_DLL herr_t H5_bcursor_strncpy(const H5_bcursor_t *byte_cursor, char *dest, si
  *
  * NOTE:     Does NOT advance byte cursor's buffer pointer
  *
- * Return:   Return value of H5MM_strndup()
- *           NULL on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `size` is greater than the remaining
+ *           number of bytes in the byte cursor
+ *           H5_BCURSOR_NOSPACE if memory couldn't be allocated for the
+ *           duplicate string
  *-------------------------------------------------------------------------
  */
-H5_DLL char *H5_bcursor_strndup(const H5_bcursor_t *byte_cursor, size_t size) H5_ATTR_MALLOC;
+static inline H5_bcursor_ret_t
+H5_bcursor_strndup(const H5_bcursor_t *byte_cursor, size_t size, char **str_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(str_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    *str_out = H5MM_strndup((const char *)byte_cursor->buf_ptr, size);
+    if (NULL == *str_out)
+        return H5_BCURSOR_NOSPACE;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_read
@@ -217,10 +346,31 @@ H5_DLL char *H5_bcursor_strndup(const H5_bcursor_t *byte_cursor, size_t size) H5
  * NOTE:     Advances the byte cursor's buffer pointer by `num_bytes` bytes
  *           on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `num_bytes` is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_read(H5_bcursor_t *byte_cursor, size_t num_bytes, void *buf_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_read(H5_bcursor_t *byte_cursor, size_t num_bytes, void *buf_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(buf_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (num_bytes <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    memcpy(buf_out, byte_cursor->buf_ptr, num_bytes);
+    byte_cursor->buf_ptr += num_bytes;
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= num_bytes;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_skip
@@ -232,10 +382,29 @@ H5_DLL herr_t H5_bcursor_read(H5_bcursor_t *byte_cursor, size_t num_bytes, void 
  * NOTE:     Advances the byte cursor's buffer pointer by `num_bytes` bytes
  *           on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `num_bytes` is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_skip(H5_bcursor_t *byte_cursor, size_t num_bytes);
+static inline H5_bcursor_ret_t
+H5_bcursor_skip(H5_bcursor_t *byte_cursor, size_t num_bytes)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+
+    enough_space = byte_cursor->buf_size_unknown || (num_bytes <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    byte_cursor->buf_ptr += num_bytes;
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= num_bytes;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_seek
@@ -244,10 +413,27 @@ H5_DLL herr_t H5_bcursor_skip(H5_bcursor_t *byte_cursor, size_t num_bytes);
  *           from its initial buffer pointer. Fails if `offset` is greater
  *           than the byte cursor's buffer size.
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `offset` is greater than the byte
+ *           cursor's buffer size.
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_seek(H5_bcursor_t *byte_cursor, size_t offset);
+static inline H5_bcursor_ret_t
+H5_bcursor_seek(H5_bcursor_t *byte_cursor, size_t offset)
+{
+    assert(byte_cursor && byte_cursor->buf_ptr);
+
+    /* Last offset is 1 past the end when no bytes are left in buffer */
+    if (offset > byte_cursor->buf_size)
+        return H5_BCURSOR_OVERFLOW;
+
+    byte_cursor->buf_ptr = byte_cursor->buf_start_ptr + offset;
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left = byte_cursor->buf_size - offset;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_u16
@@ -259,10 +445,30 @@ H5_DLL herr_t H5_bcursor_seek(H5_bcursor_t *byte_cursor, size_t offset);
  * NOTE:     Advances the byte cursor's buffer pointer by sizeof(uint16_t)
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if sizeof(uint16_t) is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u16_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(uint16_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    UINT16DECODE(byte_cursor->buf_ptr, *u16_out);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(uint16_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_u32
@@ -274,10 +480,30 @@ H5_DLL herr_t H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out
  * NOTE:     Advances the byte cursor's buffer pointer by sizeof(uint32_t)
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if sizeof(uint32_t) is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u32_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(uint32_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    UINT32DECODE(byte_cursor->buf_ptr, *u32_out);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(uint32_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_var_u32
@@ -290,10 +516,30 @@ H5_DLL herr_t H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out
  * NOTE:     Advances the byte cursor's buffer pointer by `size` bytes on
  *           success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `size` is greater than the remaining
+ *           number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, uint32_t *u32_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, uint32_t *u32_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u32_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    UINT32DECODE_VAR(byte_cursor->buf_ptr, (*u32_out), size);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= size;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_u64
@@ -305,10 +551,30 @@ H5_DLL herr_t H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, 
  * NOTE:     Advances the byte cursor's buffer pointer by sizeof(uint64_t)
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if sizeof(uint64_t) is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u64_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(uint64_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    UINT64DECODE(byte_cursor->buf_ptr, (*u64_out));
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(uint64_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_var_u64
@@ -321,10 +587,30 @@ H5_DLL herr_t H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out
  * NOTE:     Advances the byte cursor's buffer pointer by `size` bytes on
  *           success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `size` is greater than the remaining
+ *           number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, uint64_t *u64_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, uint64_t *u64_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u64_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (size <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    UINT64DECODE_VAR(byte_cursor->buf_ptr, (*u64_out), size);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= size;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_i32
@@ -336,10 +622,30 @@ H5_DLL herr_t H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, 
  * NOTE:     Advances the byte cursor's buffer pointer by sizeof(int32_t)
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if sizeof(int32_t) is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(i32_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(int32_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    INT32DECODE(byte_cursor->buf_ptr, (*i32_out));
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(int32_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_i64
@@ -351,25 +657,48 @@ H5_DLL herr_t H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out)
  * NOTE:     Advances the byte cursor's buffer pointer by sizeof(int64_t)
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if sizeof(int64_t) is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(i64_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(int64_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    INT64DECODE(byte_cursor->buf_ptr, (*i64_out));
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(int64_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_file_addr
  *
  * Purpose:  Uses H5F_addr_decode() to decode a haddr_t value from the byte
- *           cursor's buffer pointer. Fails if H5F_sizeof_addr(`f`) is
+ *           cursor's buffer pointer. Fails if H5F_SIZEOF_ADDR(`f`) is
  *           greater than the remaining number of bytes in the byte cursor.
  *
  * NOTE:     Advances the byte cursor's buffer pointer by
- *           H5F_sizeof_addr(`f`) bytes on success
+ *           H5F_SIZEOF_ADDR(`f`) bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if H5F_SIZEOF_ADDR(`f`) is greater than
+ *           the remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f, haddr_t *file_addr_out);
+H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f,
+                                                    haddr_t *file_addr_out);
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_file_addr_len
@@ -382,27 +711,33 @@ H5_DLL herr_t H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t
  * NOTE:     Advances the byte cursor's buffer pointer by `sizeof_addr`
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `sizeof_addr` is greater than the
+ *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr,
-                                              haddr_t *file_addr_out);
+H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr,
+                                                        haddr_t *file_addr_out);
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_file_hsize
  *
  * Purpose:  Uses H5F_DECODE_LENGTH() to decode a hsize_t value from the
- *           byte cursor's buffer pointer. Fails if H5F_sizeof_size(`f`) is
+ *           byte cursor's buffer pointer. Fails if H5F_SIZEOF_SIZE(`f`) is
  *           greater than the remaining number of bytes in the byte cursor.
  *
  * NOTE:     Advances the byte cursor's buffer pointer by
- *           H5F_sizeof_size(`f`) bytes on success
+ *           H5F_SIZEOF_SIZE(`f`) bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if H5F_SIZEOF_SIZE(`f`) is greater than
+ *           the remaining number of bytes in the byte cursor
+ *           H5_BCURSOR_BADARGS if H5F_SIZEOF_SIZE(`f`) is not equal to
+ *           2, 4, or 8
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f,
-                                           hsize_t *file_hsize_out);
+H5_DLL H5_bcursor_ret_t H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f,
+                                                     hsize_t *file_hsize_out);
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_len
@@ -416,9 +751,34 @@ H5_DLL herr_t H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_
  * NOTE:     Advances the byte cursor's buffer pointer by `sizeof_len`
  *           bytes on success
  *
- * Return:   Non-negative on success/negative on failure
+ * Return:   H5_BCURSOR_SUCCESS on success
+ *           H5_BCURSOR_OVERFLOW if `sizeof_len` is greater than the
+ *           remaining number of bytes in the byte cursor
+ *           H5_BCURSOR_BADARGS if `sizeof_len` is not equal to 2, 4, or 8
  *-------------------------------------------------------------------------
  */
-H5_DLL herr_t H5_bcursor_decode_len(H5_bcursor_t *byte_cursor, size_t sizeof_len, size_t *len_out);
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_len(H5_bcursor_t *byte_cursor, size_t sizeof_len, size_t *len_out)
+{
+    bool enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(len_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof_len <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    /* Check for sizes currently used by H5_DECODE_LENGTH_LEN macro */
+    if (!H5_bcursor_file_sizes_valid(sizeof_len))
+        return H5_BCURSOR_BADARGS;
+
+    H5_DECODE_LENGTH_LEN(byte_cursor->buf_ptr, (*len_out), sizeof_len);
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof_len;
+
+    return H5_BCURSOR_SUCCESS;
+}
 
 #endif /* H5bcursor_H */

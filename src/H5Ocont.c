@@ -80,9 +80,10 @@ static void *
 H5O__cont_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
                  unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_cont_t *cont = NULL;
-    hsize_t     tmp_hsize;
-    void       *ret_value = NULL;
+    H5_bcursor_ret_t bc_ret;
+    H5O_cont_t      *cont = NULL;
+    hsize_t          tmp_hsize;
+    void            *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
@@ -100,8 +101,11 @@ H5O__cont_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
     if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(cont->addr)) < 0)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-    if (H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &tmp_hsize) < 0)
+    bc_ret = H5_bcursor_decode_file_hsize(msg_byte_cursor, f, &tmp_hsize);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
     cont->size = tmp_hsize;
     if (cont->size == 0)
         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid continuation chunk size (0)");

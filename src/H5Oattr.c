@@ -121,7 +121,7 @@ static void *
 H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, unsigned *ioflags,
                  H5_bcursor_t *msg_byte_cursor)
 {
-    H5_bcursor_t  tmp_bcursor;
+    H5_bcursor_t  tmp_bcursor = {0};
     uint16_t      tmp_u16;
     uint8_t       byte;
     H5A_t        *attr   = NULL;
@@ -223,7 +223,7 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
 
     /* Use temporary byte cursor bounded to attribute's datatype size */
     if (H5_bcursor_split(msg_byte_cursor, attr->shared->dt_size, &tmp_bcursor) < 0)
-        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     if (NULL == (attr->shared->dt = (H5T_t *)(H5O_MSG_DTYPE->decode)(
                      f, open_oh, ((flags & H5O_ATTR_FLAG_TYPE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,
@@ -249,7 +249,7 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
 
     /* Use temporary byte cursor bounded to attribute's dataspace size */
     if (H5_bcursor_split(msg_byte_cursor, attr->shared->ds_size, &tmp_bcursor) < 0)
-        HGOTO_ERROR(H5E_OHDR, H5E_CANTINIT, NULL, "can't initialize byte cursor for decoding");
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     if ((extent = (H5S_extent_t *)(H5O_MSG_SDSPACE->decode)(
              f, open_oh, ((flags & H5O_ATTR_FLAG_SPACE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,

@@ -143,6 +143,10 @@ H5O__efl_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED
     /* Get the size of the heap block */
     block_size = H5HL_heap_get_size(heap);
 
+    /* Check "size of file sizes" before decoding */
+    if (!H5_bcursor_file_sizes_valid(H5F_SIZEOF_SIZE(f)))
+        HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, NULL, "invalid size of file sizes");
+
     for (size_t u = 0; u < mesg->nused; u++) {
         hsize_t offset = 0;
 

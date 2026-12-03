@@ -367,13 +367,14 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, H5_bcursor_t *msg_byte_cu
             for (dt->shared->u.compnd.nmembs = 0; dt->shared->u.compnd.nmembs < nmembs;
                  dt->shared->u.compnd.nmembs++) {
 
-                size_t   actual_name_length = 0; /* Actual length of name */
-                unsigned ndims              = 0; /* Number of dimensions of the array field */
-                htri_t   can_upgrade;            /* Whether we can upgrade this type's version */
-                hsize_t  dim[H5O_LAYOUT_NDIMS];  /* Dimensions of the array */
-                H5T_t   *array_dt;               /* Temporary pointer to the array datatype */
-                H5T_t   *temp_type;              /* Temporary pointer to the field's datatype */
-                unsigned memb_idx;               /* Local index counter */
+                H5_bcursor_ret_t bc_ret;
+                size_t           actual_name_length = 0; /* Actual length of name */
+                unsigned         ndims              = 0; /* Number of dimensions of the array field */
+                htri_t           can_upgrade;            /* Whether we can upgrade this type's version */
+                hsize_t          dim[H5O_LAYOUT_NDIMS];  /* Dimensions of the array */
+                H5T_t           *array_dt;               /* Temporary pointer to the array datatype */
+                H5T_t           *temp_type;              /* Temporary pointer to the field's datatype */
+                unsigned         memb_idx;               /* Local index counter */
 
                 /* Get the length of the field name */
                 actual_name_length =
@@ -391,9 +392,11 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, H5_bcursor_t *msg_byte_cu
                                     dt->shared->u.compnd.nmembs);
 
                 /* Decode the field name */
-                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                    H5_bcursor_strndup(msg_byte_cursor, actual_name_length);
-                if (NULL == dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name)
+                bc_ret = H5_bcursor_strndup(msg_byte_cursor, actual_name_length,
+                                            &dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                if (H5_BCURSOR_OVERFLOW == bc_ret)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                else if (H5_BCURSOR_NOSPACE == bc_ret)
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL,
                                 "can't duplicate compound member name string");
 
@@ -669,7 +672,8 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, H5_bcursor_t *msg_byte_cu
             for (dt->shared->u.enumer.nmembs = 0; dt->shared->u.enumer.nmembs < nmembs;
                  dt->shared->u.enumer.nmembs++) {
 
-                size_t actual_name_length = 0; /* Actual length of name */
+                H5_bcursor_ret_t bc_ret;
+                size_t           actual_name_length = 0; /* Actual length of name */
 
                 /* Get the length of the enum name */
                 actual_name_length =
@@ -679,9 +683,11 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, H5_bcursor_t *msg_byte_cu
                 if (0 == actual_name_length)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADSIZE, FAIL, "0 length enum name");
 
-                dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] =
-                    H5_bcursor_strndup(msg_byte_cursor, actual_name_length);
-                if (NULL == dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs])
+                bc_ret = H5_bcursor_strndup(msg_byte_cursor, actual_name_length,
+                                            &dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs]);
+                if (H5_BCURSOR_OVERFLOW == bc_ret)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                else if (H5_BCURSOR_NOSPACE == bc_ret)
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate enum name string");
 
                 /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */

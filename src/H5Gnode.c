@@ -154,8 +154,9 @@ H5G__node_get_shared(const H5F_t *f, const void H5_ATTR_UNUSED *_udata)
 static herr_t
 H5G__node_decode_key(const H5B_shared_t *shared, H5_bcursor_t *raw_key_byte_cursor, void *_key)
 {
-    H5G_node_key_t *key       = (H5G_node_key_t *)_key;
-    herr_t          ret_value = SUCCEED;
+    H5_bcursor_ret_t bc_ret;
+    H5G_node_key_t  *key       = (H5G_node_key_t *)_key;
+    herr_t           ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -163,8 +164,11 @@ H5G__node_decode_key(const H5B_shared_t *shared, H5_bcursor_t *raw_key_byte_curs
     assert(raw_key_byte_cursor);
     assert(key);
 
-    if (H5_bcursor_decode_len(raw_key_byte_cursor, shared->sizeof_len, &key->offset) < 0)
+    bc_ret = H5_bcursor_decode_len(raw_key_byte_cursor, shared->sizeof_len, &key->offset);
+    if (H5_BCURSOR_OVERFLOW == bc_ret)
         HGOTO_ERROR(H5E_SYM, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+    else if (H5_BCURSOR_BADARGS == bc_ret)
+        HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL, "invalid size of file sizes");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
