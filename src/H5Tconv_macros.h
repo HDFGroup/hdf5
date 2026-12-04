@@ -111,9 +111,6 @@ typedef struct H5T_conv_hw_t {
  *           at least as wide as the destination. Overflow can occur
  *           when the source magnitude is too large for the destination.
  *
- * fX:       Floating-point values to integers where the destination is at least
- *           as wide as the source. This case cannot generate overflows.
- *
  * Xf:       Integers to floating-point values where the source is at least as
  *           wide as the destination. Overflows can occur when the destination is
  *           narrower than the source.
@@ -158,10 +155,6 @@ typedef struct H5T_conv_hw_t {
  *           source complex number value is at least as wide as the destination.
  *           Overflow can occur when the source magnitude is too large for
  *           the destination.
- *
- * zX:       Complex number values to integers where the destination is at
- *           least as wide as the real part of the source complex number
- *           value. This case cannot generate overflows.
  *
  * Xz:       Integers to complex number values where the source is at least as
  *           wide as the destination. Overflows can occur when the destination
@@ -774,6 +767,12 @@ typedef struct H5T_conv_hw_t {
         H5T_CONV(H5T_CONV_xF, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, Y)                                         \
     } while (0)
 
+/* True when the integer bound BOUND converted to floating-point type ST is
+ * infinite: only zero and the infinities are unchanged by halving, and halving
+ * never overflows or underflows here.  A constant expression.
+ */
+#define H5T_CONV_FP_BOUND_IS_INF(ST, BOUND) ((ST)(BOUND) != (ST)0 && (ST)(BOUND) / (ST)2 == (ST)(BOUND))
+
 /* Quincey added the condition branch (else if (*(S) != (ST)((DT)(*(S))))).
  * It handles a special situation when the source is "float" and assigned the value
  * of "INT_MAX".  Compilers do roundup making this value "INT_MAX+1".  This branch
@@ -781,6 +780,11 @@ typedef struct H5T_conv_hw_t {
  * The branch if (*(S) > (DT)(D_MAX) || (sprec < dprec && *(S) ==
  * (ST)(D_MAX))) is for some compilers like Sun, HP, IBM, and SGI where under
  * the same situation the "int" doesn't overflow.  SLU - 2005/9/12
+ *
+ * D_MIN is zero or a power of two, so (ST)(D_MIN) is exact unless it overflows
+ * to -Inf, as INT_MIN does in _Float16.  A source of -Inf is then below D_MIN
+ * but not below (ST)(D_MIN), so the low range check also matches it when
+ * H5T_CONV_FP_BOUND_IS_INF says the bound overflowed.
  */
 #define H5T_CONV_Fx_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                           \
     {                                                                                                        \
@@ -801,7 +805,7 @@ typedef struct H5T_conv_hw_t {
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "can't handle conversion exception");       \
             /* if(except_ret==H5T_CONV_HANDLED): Fall through, user handled it */                            \
         }                                                                                                    \
-        else if (*(S) < (ST)(D_MIN)) {                                                                       \
+        else if (*(S) < (ST)(D_MIN) || (H5T_CONV_FP_BOUND_IS_INF(ST, D_MIN) && *(S) == (ST)(D_MIN))) {       \
             /* Prepare & restore library for user callback */                                                \
             H5_BEFORE_USER_CB(FAIL)                                                                          \
                 {                                                                                            \
@@ -836,11 +840,19 @@ typedef struct H5T_conv_hw_t {
         else                                                                                                 \
             *(D) = (DT)(*(S));                                                                               \
     }
+
+/* (ST)(D_MAX) rounds up to D_MAX + 1 when ST has fewer mantissa bits than DT
+ * has value bits (e.g. float to int), and (ST)(D_MAX) and (ST)(D_MIN)
+ * overflow to +/-Inf when ST's range is narrower than DT's (e.g. _Float16 to
+ * int).  Either way a source equal to one of them is out of range, so both
+ * bounds are inclusive.  When a bound is exact, saturating gives the same
+ * result as the cast.
+ */
 #define H5T_CONV_Fx_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
     {                                                                                                        \
-        if (*(S) > (ST)(D_MAX))                                                                              \
+        if (*(S) >= (ST)(D_MAX))                                                                             \
             *(D) = (DT)(D_MAX);                                                                              \
-        else if (*(S) < (ST)(D_MIN))                                                                         \
+        else if (*(S) <= (ST)(D_MIN))                                                                        \
             *(D) = (DT)(D_MIN);                                                                              \
         else                                                                                                 \
             *(D) = (DT)(*(S));                                                                               \
@@ -849,12 +861,6 @@ typedef struct H5T_conv_hw_t {
 #define H5T_CONV_Fx(STYPE, DTYPE, ST, DT, D_MIN, D_MAX)                                                      \
     do {                                                                                                     \
         H5T_CONV(H5T_CONV_Fx, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, Y)                                         \
-    } while (0)
-
-#define H5T_CONV_fX(STYPE, DTYPE, ST, DT, D_MIN, D_MAX)                                                      \
-    do {                                                                                                     \
-        HDcompile_assert(sizeof(ST) <= sizeof(DT));                                                          \
-        H5T_CONV(H5T_CONV_xX, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, N)                                         \
     } while (0)
 
 #define H5T_CONV_Xf_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                           \
@@ -1015,11 +1021,6 @@ typedef struct H5T_conv_hw_t {
         *(D) = (DT)(sr_val);                                                                                 \
     }
 #define H5T_CONV_CAST_zf(STYPE, DTYPE, S, S_REAL, S_IMAG, D, ST, DT)                                         \
-    {                                                                                                        \
-        H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
-        *(D) = (DT)(sr_val);                                                                                 \
-    }
-#define H5T_CONV_CAST_zX(STYPE, DTYPE, S, S_REAL, S_IMAG, D, ST, DT)                                         \
     {                                                                                                        \
         H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
         *(D) = (DT)(sr_val);                                                                                 \
@@ -1530,12 +1531,13 @@ typedef struct H5T_conv_hw_t {
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, double, D_MIN, D_MAX)
 #define H5T_CONV_Zx_LDOUBLE_COMPLEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                           \
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, long double, D_MIN, D_MAX)
+/* See H5T_CONV_Fx_NOEX_CORE for why the bounds are inclusive */
 #define H5T_CONV_Zx_NOEX_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, SBT, D_MIN, D_MAX)                             \
     {                                                                                                        \
         H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
-        if ((sr_val) > (SBT)(D_MAX))                                                                         \
+        if ((sr_val) >= (SBT)(D_MAX))                                                                        \
             *(D) = (DT)(D_MAX);                                                                              \
-        else if ((sr_val) < (SBT)(D_MIN))                                                                    \
+        else if ((sr_val) <= (SBT)(D_MIN))                                                                   \
             *(D) = (DT)(D_MIN);                                                                              \
         else                                                                                                 \
             *(D) = (DT)((sr_val));                                                                           \
@@ -1559,27 +1561,11 @@ typedef struct H5T_conv_hw_t {
         H5T_CONV(H5T_CONV_Zx_##STYPE, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, Y)                                 \
     } while (0)
 
-#define H5T_CONV_zX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                           \
-    {                                                                                                        \
-        H5T_CONV_CAST_Z(zX, STYPE, DTYPE, S, -, -, D, ST, DT);                                               \
-    }
-#define H5T_CONV_zX_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
-    H5T_CONV_zX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)
-
-/* Identical logic to H5T_CONV_fX, but special implementation is needed
- * here to deal with MSVC's complex number structure types.
- */
-#define H5T_CONV_zX(STYPE, DTYPE, ST, DT, D_MIN, D_MAX)                                                      \
-    do {                                                                                                     \
-        HDcompile_assert(sizeof(ST) <= sizeof(DT));                                                          \
-        H5T_CONV(H5T_CONV_zX, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, N)                                         \
-    } while (0)
-
 /* H5T_CONV_Xz is currently unused (as there is no standard _Complex type for
  * smaller floats than "float", though some compilers will allow this). When
  * implemented, the logic should be nearly identical to H5T_CONV_Xf, with the
  * comparisons being made against the "real" part of the complex number, as
- * extracted with the creal() variants (similar to H5T_CONV_Zx, foH5T_CONV_zX(r guidance).
+ * extracted with the creal() variants (similar to H5T_CONV_Zx, for guidance).
  */
 /* #define H5T_CONV_Xz(STYPE, DTYPE, ST, DT, D_MIN, D_MAX) */
 #endif
