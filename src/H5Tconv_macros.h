@@ -836,9 +836,15 @@ typedef struct H5T_conv_hw_t {
         else                                                                                                 \
             *(D) = (DT)(*(S));                                                                               \
     }
+
+/* (ST)(D_MAX) rounds up to D_MAX + 1 when ST has fewer mantissa bits than DT
+ * has value bits (e.g. float to int), so a source equal to it is saturated
+ * rather than cast.  When (ST)(D_MAX) is exact, saturating gives the same
+ * result as the cast.
+ */
 #define H5T_CONV_Fx_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
     {                                                                                                        \
-        if (*(S) > (ST)(D_MAX))                                                                              \
+        if (*(S) >= (ST)(D_MAX))                                                                             \
             *(D) = (DT)(D_MAX);                                                                              \
         else if (*(S) < (ST)(D_MIN))                                                                         \
             *(D) = (DT)(D_MIN);                                                                              \
@@ -1530,10 +1536,11 @@ typedef struct H5T_conv_hw_t {
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, double, D_MIN, D_MAX)
 #define H5T_CONV_Zx_LDOUBLE_COMPLEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                           \
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, long double, D_MIN, D_MAX)
+/* See H5T_CONV_Fx_NOEX_CORE for why the upper bound is inclusive */
 #define H5T_CONV_Zx_NOEX_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, SBT, D_MIN, D_MAX)                             \
     {                                                                                                        \
         H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
-        if ((sr_val) > (SBT)(D_MAX))                                                                         \
+        if ((sr_val) >= (SBT)(D_MAX))                                                                        \
             *(D) = (DT)(D_MAX);                                                                              \
         else if ((sr_val) < (SBT)(D_MIN))                                                                    \
             *(D) = (DT)(D_MIN);                                                                              \
