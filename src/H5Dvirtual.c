@@ -131,6 +131,7 @@ static herr_t H5D__virtual_read_one_mapping(H5D_dset_io_info_t        *dset_info
                                             H5O_storage_virtual_ent_t *mapping);
 static herr_t H5D__virtual_read_one_src(H5D_dset_io_info_t            *dset_info,
                                         H5O_storage_virtual_srcdset_t *source_dset);
+static herr_t H5D__virtual_check_source_selection(H5O_storage_virtual_ent_t *curr_mapping);
 static herr_t H5D__virtual_write_one_mapping(H5D_dset_io_info_t        *dset_info,
                                              H5O_storage_virtual_ent_t *mapping);
 static herr_t H5D__virtual_write_one_src(H5D_dset_io_info_t            *dset_info,
@@ -2908,6 +2909,51 @@ H5D__virtual_io_init(H5D_io_info_t *io_info, H5D_dset_io_info_t H5_ATTR_UNUSED *
 } /* end H5D__virtual_io_init() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5D__virtual_check_source_selection
+ *
+ * Purpose:     Verify that a fixed mapping's source selection is contained
+ *              within the source dataset extent before projecting it.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5D__virtual_check_source_selection(H5O_storage_virtual_ent_t *curr_mapping)
+{
+    hsize_t bounds_start[H5S_MAX_RANK];
+    hsize_t bounds_end[H5S_MAX_RANK];
+    hsize_t source_dims[H5S_MAX_RANK];
+    H5S_t  *source_space;
+    int     rank;
+    herr_t  ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(curr_mapping);
+    assert(curr_mapping->source_dset.dset);
+
+    if (H5S_GET_SELECT_TYPE(curr_mapping->source_select) == H5S_SEL_NONE)
+        HGOTO_DONE(SUCCEED);
+
+    if ((rank = H5S_GET_EXTENT_NDIMS(curr_mapping->source_select)) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTGET, FAIL, "unable to get source selection rank");
+    source_space = curr_mapping->source_dset.dset->shared->space;
+    if (H5S_get_simple_extent_dims(source_space, source_dims, NULL) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTGET, FAIL, "unable to get source dataset extent");
+    if (H5S_SELECT_BOUNDS(curr_mapping->source_select, bounds_start, bounds_end) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTGET, FAIL, "unable to get source selection bounds");
+
+    for (int i = 0; i < rank; i++)
+        if (bounds_end[i] >= source_dims[i])
+            HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL,
+                        "virtual mapping source selection exceeds source dataset extent");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
+/*-------------------------------------------------------------------------
  * Function:    H5D__virtual_pre_io_process_mapping
  *
  * Purpose:     Process a single virtual mapping to prepare for I/O.
@@ -2919,6 +2965,7 @@ H5D__virtual_io_init(H5D_io_info_t *io_info, H5D_dset_io_info_t H5_ATTR_UNUSED *
  *
  *-------------------------------------------------------------------------
  */
+
 static herr_t
 H5D__virtual_pre_io_process_mapping(H5D_dset_io_info_t *dset_info, H5S_t *file_space, H5S_t *mem_space,
                                     hsize_t *tot_nelmts, H5O_storage_virtual_ent_t *curr_mapping)
@@ -3094,6 +3141,17 @@ H5D__virtual_pre_io_process_mapping(H5D_dset_io_info_t *dset_info, H5S_t *file_s
     }         /* end if */
     else {
         if (curr_mapping->source_dset.clipped_virtual_select) {
+            /* Open fixed-source mappings before projecting the selection so
+             * that coordinates beyond the real source extent cannot wrap
+             * around into unrelated source data. */
+            if (!curr_mapping->source_dset.dset)
+                if (H5D__virtual_open_source_dset(dset, curr_mapping, &curr_mapping->source_dset) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
+            if (curr_mapping->source_dset.dset)
+                if (H5D__virtual_check_source_selection(curr_mapping) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL,
+                                "virtual mapping source selection exceeds source dataset extent");
+
             /* Project intersection of file space and mapping virtual space onto
              * memory space */
             if (H5S_select_project_intersection(file_space, mem_space,
@@ -3110,12 +3168,6 @@ H5D__virtual_pre_io_process_mapping(H5D_dset_io_info_t *dset_info, H5S_t *file_s
 
             /* Check if anything is selected */
             if (select_nelmts > (hssize_t)0) {
-                /* Open source dataset */
-                if (!curr_mapping->source_dset.dset)
-                    /* Try to open dataset */
-                    if (H5D__virtual_open_source_dset(dset, curr_mapping, &curr_mapping->source_dset) < 0)
-                        HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
-
                 /* If the source dataset is not open, mark the selected elements
                  * as zero so projected_mem_space is freed */
                 if (!curr_mapping->source_dset.dset)
