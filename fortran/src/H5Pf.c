@@ -22,22 +22,6 @@
 #include "H5Eprivate.h"
 #include "H5public.h"
 
-#ifdef H5_HAVE_PARALLEL
-
-#include <mpi.h>
-/* Support for C to Fortran translation in MPI */
-#ifndef H5_HAVE_MPI_MULTI_LANG_Comm
-#define MPI_Comm_c2f(comm) (int_f)(comm)
-#define MPI_Comm_f2c(comm) (MPI_Comm)(comm)
-#endif /*MPI Comm*/
-
-#ifndef H5_HAVE_MPI_MULTI_LANG_Info
-#define MPI_Info_c2f(info) (int_f)(info)
-#define MPI_Info_f2c(info) (MPI_Info)(info)
-#endif /*MPI Info*/
-
-#endif /*H5_HAVE_PARALLEL*/
-
 /****if* H5Pf/h5pcreate_c
  * NAME
  *  h5pcreate_c
