@@ -58,7 +58,7 @@ jobs:
         working-directory: ${{ runner.workspace }}/build
 
       - name: Install julia
-        uses: julia-actions/setup-julia@fa02766e078afaaf09b14210362cee14137e6a32 # latest
+        uses: julia-actions/setup-julia@da908477b5db94c10ffce8cfea9f2b3b9d5db687 # v3.0.3
         with:
           version: '1.6'
           arch: 'x64'
@@ -75,9 +75,9 @@ jobs:
           echo 'libhdf5 = "/tmp/lib/libhdf5.so"' >> LocalPreferences.toml
           echo 'libhdf5_hl = "/tmp/lib/libhdf5_hl.so"' >> LocalPreferences.toml
 
-      - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # latest
+      - uses: julia-actions/julia-buildpkg@e3eb439fad4f9aba7da2667e7510e4a46ebc46e1 # v1.7.0
 
       - name: Julia Run Tests
-        uses: julia-actions/julia-runtest@6e050c8013b833b1195105ff2fce9cd802f53271 # latest
+        uses: julia-actions/julia-runtest@e89ac6c957d7c4d7e0cb3162f12d8290a008f9d1 # v1.13.0
         env:
           JULIA_DEBUG: Main
