@@ -43,7 +43,7 @@
 /********************/
 /* Local Prototypes */
 /********************/
-static herr_t H5S__close_cb(void *space, void **request);
+static herr_t H5S__close_cb(void *space, void **request, bool *released);
 static htri_t H5S__is_simple(const H5S_t *sdim);
 
 /*****************************/
@@ -254,7 +254,7 @@ H5S_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5S__close_cb(void *_space, void H5_ATTR_UNUSED **request)
+H5S__close_cb(void *_space, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5S_t *space     = (H5S_t *)_space; /* The dataspace to close */
     herr_t ret_value = SUCCEED;         /* Return value */

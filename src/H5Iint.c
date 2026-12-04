@@ -73,6 +73,7 @@ typedef struct {
 /********************/
 
 static void  *H5I__unwrap(void *object, H5I_type_t type);
+static herr_t H5I__free_object(const H5I_class_t *cls, void *object, void **request, bool *released);
 static herr_t H5I__mark_node(void *_id, void *key, void *udata);
 static void  *H5I__remove_common(H5I_type_info_t *type_info, hid_t id);
 static int    H5I__dec_ref(hid_t id, void **request);
@@ -168,9 +169,9 @@ H5I_term_package(void)
 H5I_type_t
 H5I__register_type_common(unsigned reserved, H5I_free_t free_func)
 {
-    H5I_class_t *cls       = NULL;      /* New ID class */
-    H5I_type_t   new_type  = H5I_BADID; /* New ID type value */
-    H5I_type_t   ret_value = H5I_BADID; /* Return value */
+    H5I_app_class_t *app_cls   = NULL;      /* New ID class */
+    H5I_type_t       new_type  = H5I_BADID; /* New ID type value */
+    H5I_type_t       ret_value = H5I_BADID; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -201,17 +202,20 @@ H5I__register_type_common(unsigned reserved, H5I_free_t free_func)
     }
 
     /* Allocate new ID class */
-    if (NULL == (cls = H5MM_calloc(sizeof(H5I_class_t))))
+    if (NULL == (app_cls = H5MM_calloc(sizeof(H5I_app_class_t))))
         HGOTO_ERROR(H5E_ID, H5E_CANTALLOC, H5I_BADID, "ID class allocation failed");
 
-    /* Initialize class fields */
-    cls->type      = new_type;
-    cls->flags     = H5I_CLASS_IS_APPLICATION;
-    cls->reserved  = reserved;
-    cls->free_func = free_func;
+    /* Initialize class fields. The library free function in the common
+     * class info stays NULL, since the application's has a different
+     * signature.
+     */
+    app_cls->cls.type     = new_type;
+    app_cls->cls.flags    = H5I_CLASS_IS_APPLICATION;
+    app_cls->cls.reserved = reserved;
+    app_cls->free_func    = free_func;
 
     /* Register the new ID class */
-    if (H5I_register_type(cls) < 0)
+    if (H5I_register_type(&app_cls->cls) < 0)
         HGOTO_ERROR(H5E_ID, H5E_CANTINIT, H5I_BADID, "can't initialize ID class");
 
     /* Set return value */
@@ -220,8 +224,8 @@ H5I__register_type_common(unsigned reserved, H5I_free_t free_func)
 done:
     /* Clean up on error */
     if (ret_value == H5I_BADID)
-        if (cls)
-            cls = H5MM_xfree(cls);
+        if (app_cls)
+            app_cls = H5MM_xfree(app_cls);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5I__register_type_common() */
@@ -420,6 +424,44 @@ done:
 } /* end H5I_clear_type() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5I__free_object
+ *
+ * Purpose:     Calls the free function of an ID class on an object, if the
+ *              class has one. Sets *released to true if freeing the object
+ *              failed but the object was released anyway, and to false
+ *              otherwise.
+ *
+ * Return:      The free function's return value, or SUCCEED if the class
+ *              has no free function
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5I__free_object(const H5I_class_t *cls, void *object, void **request, bool *released)
+{
+    herr_t ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_PACKAGE_NOERR
+
+    /* Sanity checks */
+    assert(cls);
+    assert(released);
+
+    *released = false;
+
+    if (cls->flags & H5I_CLASS_IS_APPLICATION) {
+        const H5I_app_class_t *app_cls = (const H5I_app_class_t *)cls;
+
+        if (app_cls->free_func)
+            ret_value = (app_cls->free_func)(object, request);
+    }
+    else if (cls->free_func)
+        ret_value = (cls->free_func)(object, request, released);
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5I__free_object() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5I__mark_node
  *
  * Purpose:     Attempts to mark the node for freeing and calls the free
@@ -470,30 +512,20 @@ H5I__mark_node(void *_info, void H5_ATTR_UNUSED *key, void *_udata)
             }
         }
         else {
-            /* Check for a 'free' function and call it, if it exists */
-            if (udata->type_info->cls->free_func) {
-                herr_t status;
+            herr_t status;
+            bool   released = false; /* Whether a failed free still released the object */
 
-                /* Prepare & restore library for user callback */
-                H5_BEFORE_USER_CB_NOCHECK
-                    {
-                        status = (udata->type_info->cls->free_func)(info->u.object, H5_REQUEST_NULL);
-                    }
-                H5_AFTER_USER_CB_NOCHECK
-                if (status < 0) {
-                    if (udata->force) {
-                        /* Indicate node should be removed from list */
-                        mark = true;
-                    }
+            /* Call the class's 'free' function, if it has one, preparing and
+             * restoring the library around it as for a user callback */
+            H5_BEFORE_USER_CB_NOCHECK
+                {
+                    status =
+                        H5I__free_object(udata->type_info->cls, info->u.object, H5_REQUEST_NULL, &released);
                 }
-                else
-                    /* Indicate node should be removed from list */
-                    mark = true;
-            }
-            else {
+            H5_AFTER_USER_CB_NOCHECK
+            if (status >= 0 || udata->force || released)
                 /* Indicate node should be removed from list */
                 mark = true;
-            }
         }
 
         /* Remove ID if requested */
@@ -1050,8 +1082,9 @@ H5I__dec_ref(hid_t id, void **request)
      * free method on the object. If the free method is undefined or
      * successful then remove the object from the type; otherwise leave
      * the object in the type without decrementing the reference
-     * count. If the reference count is more than one then decrement the
-     * reference count without calling the free method.
+     * count, unless the free method reports that the object was
+     * released anyway. If the reference count is more than one then
+     * decrement the reference count without calling the free method.
      *
      * Beware: the free method may call other H5I functions.
      *
@@ -1063,25 +1096,27 @@ H5I__dec_ref(hid_t id, void **request)
     if (1 == info->count) {
         H5I_type_info_t *type_info; /*ptr to the type    */
         bool             remove_node = false;
+        herr_t           status;
+        bool             released = false; /* Whether a failed free still released the object */
 
         /* Get the ID's type */
         type_info = H5I_type_info_array_g[H5I_TYPE(id)];
 
-        if (type_info->cls->free_func) {
-            herr_t status;
+        /* Call the class's 'free' function, if it has one, preparing and
+         * restoring the library around it as for a user callback */
+        H5_BEFORE_USER_CB((-1))
+            {
+                status = H5I__free_object(type_info->cls, info->u.object, request, &released);
+            }
+        H5_AFTER_USER_CB((-1))
 
-            /* Prepare & restore library for user callback */
-            H5_BEFORE_USER_CB((-1))
-                {
-                    status = (type_info->cls->free_func)(info->u.object, request);
-                }
-            H5_AFTER_USER_CB((-1))
-
-            if (status >= 0)
-                remove_node = true;
-        }
-        else
+        if (status >= 0)
             remove_node = true;
+        else if (released) {
+            /* The object is gone even though freeing it failed, so the ID must go too */
+            remove_node = true;
+            ret_value   = -1;
+        }
 
         if (remove_node) {
             /* Remove the node from the type */
