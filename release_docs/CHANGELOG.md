@@ -110,6 +110,17 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed conversion of small negative floating-point values to signed integers
+
+   The software floating-point to integer conversion, used for example for big-endian
+   data on a little-endian machine, converted negative values with a magnitude below 0.5,
+   such as -0.25, to the minimum value of a signed integer type instead of 0 and reported
+   `H5T_CONV_EXCEPT_RANGE_LOW` to a conversion exception callback. These values now
+   convert to 0, as they do in the hardware conversion path, and no longer raise a range
+   exception.
+
+   Fixes GitHub issue #6725
+
 ## Java Library
 
 ### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`
