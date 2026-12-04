@@ -18,7 +18,6 @@
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
 #include "H5private.h"   /* Generic Functions    */
-#include "H5bcursor.h"   /* Byte cursor          */
 #include "H5Dprivate.h"  /* Datasets             */
 #include "H5Eprivate.h"  /* Error handling       */
 #include "H5FLprivate.h" /* Free Lists           */
@@ -26,6 +25,9 @@
 #include "H5Opkg.h"      /* Object headers       */
 #include "H5Pprivate.h"  /* Property lists       */
 #include "H5Sprivate.h"  /* Dataspaces           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor          */
 
 static void  *H5O__fill_old_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
                                    H5_bcursor_t *msg_byte_cursor);

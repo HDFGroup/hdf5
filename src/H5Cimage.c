@@ -31,7 +31,6 @@
 /* Headers */
 /***********/
 #include "H5private.h" /* Generic Functions                      */
-#include "H5bcursor.h" /* Byte cursor                            */
 #ifdef H5_HAVE_PARALLEL
 #define H5AC_FRIEND      /*suppress error about including H5ACpkg  */
 #include "H5ACpkg.h"     /* Metadata cache                         */
@@ -42,6 +41,9 @@
 #include "H5FDprivate.h" /* File drivers                           */
 #include "H5FLprivate.h" /* Free Lists                             */
 #include "H5MMprivate.h" /* Memory management                      */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                            */
 
 /****************/
 /* Local Macros */

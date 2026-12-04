@@ -13,7 +13,6 @@
 #include "H5Zmodule.h" /* This source code file is part of the H5Z module */
 
 #include "H5private.h"   /* Generic Functions                    */
-#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5Eprivate.h"  /* Error handling                       */
 #include "H5Iprivate.h"  /* IDs                                  */
 #include "H5MMprivate.h" /* Memory management                    */
@@ -22,6 +21,9 @@
 #include "H5Sprivate.h"  /* Dataspaces                           */
 #include "H5Tprivate.h"  /* Datatypes                            */
 #include "H5Zpkg.h"      /* Data filters                         */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /* Struct of parameters needed for compressing/decompressing one atomic datatype */
 typedef struct {
