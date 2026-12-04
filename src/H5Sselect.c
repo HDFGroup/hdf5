@@ -23,14 +23,17 @@
 /***********/
 /* Headers */
 /***********/
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Dprivate.h"  /* Datasets				*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
+#include "H5private.h"   /* Generic Functions                    */
+#include "H5Dprivate.h"  /* Datasets                             */
+#include "H5Eprivate.h"  /* Error handling                       */
 #include "H5FLprivate.h" /* Free Lists                           */
-#include "H5Iprivate.h"  /* IDs			  		*/
+#include "H5Iprivate.h"  /* IDs                                  */
 #include "H5MMprivate.h" /* Memory management                    */
-#include "H5Spkg.h"      /* Dataspaces 				*/
-#include "H5VMprivate.h" /* Vector and array functions		*/
+#include "H5Spkg.h"      /* Dataspaces                           */
+#include "H5VMprivate.h" /* Vector and array functions           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /****************/
 /* Local Macros */
@@ -501,13 +504,14 @@ H5S_select_valid(const H5S_t *space)
     Deserialize the current selection from a user-provided buffer into a real
         selection in the dataspace.
  USAGE
-    herr_t H5S_select_deserialize(space, p)
-        H5S_t **space;          IN/OUT: Dataspace pointer to place
-                                selection into.  Will be allocated if not
-                                provided.
-        uint8 **p;              OUT: Pointer to buffer holding serialized
-                                selection.  Will be advanced to end of
-                                serialized selection.
+    herr_t H5S_select_deserialize(space, byte_cursor)
+        H5S_t **space;              IN/OUT: Dataspace pointer to place
+                                    selection into.  Will be allocated if
+                                    not provided.
+        H5_bcursor_t *byte_cursor;  OUT: Pointer to byte cursor tracking
+                                    buffer holding serialized selection.
+                                    Will be advanced to end of serialized
+                                    selection.
  RETURNS
     Non-negative on success/Negative on failure
  DESCRIPTION
@@ -521,51 +525,37 @@ H5S_select_valid(const H5S_t *space)
  REVISION LOG
 --------------------------------------------------------------------------*/
 herr_t
-H5S_select_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size)
+H5S_select_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor)
 {
-    uint32_t       sel_type;         /* Pointer to the selection type */
-    herr_t         ret_value = FAIL; /* Return value */
-    const uint8_t *p_end     = NULL; /* Pointer to last valid byte in buffer */
-    size_t         sel_info_size;    /* Size of selection-type-specific information */
-    bool           skip = false;
+    uint32_t sel_type;         /* Pointer to the selection type */
+    herr_t   ret_value = FAIL; /* Return value */
 
     FUNC_ENTER_NOAPI(FAIL)
 
     assert(space);
 
-    /* If p_size is unknown, skip buffer checks */
-    skip = (p_size == SIZE_MAX ? true : false);
-    if (skip)
-        p_end = *p;
-    else if (p_size < sizeof(uint32_t))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "selection buffer too small");
-    else
-        p_end = *p + p_size - 1;
-
     /* Selection-type specific coding is moved to the callbacks. */
 
     /* Decode selection type */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *p, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection type");
-    UINT32DECODE(*p, sel_type);
-    sel_info_size = (skip ? SIZE_MAX : p_size - sizeof(uint32_t));
+    if (H5_bcursor_decode_u32(byte_cursor, &sel_type) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Make routine for selection type */
     switch (sel_type) {
         case H5S_SEL_POINTS: /* Sequence of points selected */
-            ret_value = (*H5S_sel_point->deserialize)(space, p, sel_info_size, skip);
+            ret_value = (*H5S_sel_point->deserialize)(space, byte_cursor);
             break;
 
         case H5S_SEL_HYPERSLABS: /* Hyperslab selection defined */
-            ret_value = (*H5S_sel_hyper->deserialize)(space, p, sel_info_size, skip);
+            ret_value = (*H5S_sel_hyper->deserialize)(space, byte_cursor);
             break;
 
         case H5S_SEL_ALL: /* Entire extent selected */
-            ret_value = (*H5S_sel_all->deserialize)(space, p, sel_info_size, skip);
+            ret_value = (*H5S_sel_all->deserialize)(space, byte_cursor);
             break;
 
         case H5S_SEL_NONE: /* Nothing selected */
-            ret_value = (*H5S_sel_none->deserialize)(space, p, sel_info_size, skip);
+            ret_value = (*H5S_sel_none->deserialize)(space, byte_cursor);
             break;
 
         default:
