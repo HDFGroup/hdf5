@@ -76,6 +76,16 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed `_Float16`-to-integer conversions skipping range and truncation checks
+
+   Conversions from `_Float16` to `unsigned short`, `int`, `unsigned int`, `long`,
+   `unsigned long`, `long long` and `unsigned long long` used a plain C cast on the
+   assumption that a wide enough integer cannot overflow. Negative values converted
+   to unsigned types wrapped around (-1 gave `UINT_MAX`), infinities were cast out of
+   range, and a registered conversion exception callback was never called. These
+   conversions now saturate out-of-range values and report range and truncation
+   exceptions to the callback, like the other floating-point to integer conversions.
+
 ### Fixed float-to-integer conversion of values that round up to the integer maximum
 
    An integer type's maximum rounds up to the next power of two when stored in a

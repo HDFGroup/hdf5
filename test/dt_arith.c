@@ -1126,6 +1126,162 @@ error:
 #endif
 }
 
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+/* Exceptions seen by float16_int_except, which leaves them to the library */
+typedef struct float16_int_except_t {
+    unsigned range_hi;
+    unsigned range_low;
+    unsigned truncate;
+    unsigned other;
+} float16_int_except_t;
+
+static H5T_conv_ret_t
+float16_int_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5_ATTR_UNUSED dst_id,
+                   void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf, void *user_data)
+{
+    float16_int_except_t *seen = (float16_int_except_t *)user_data;
+
+    if (except_type == H5T_CONV_EXCEPT_RANGE_HI)
+        seen->range_hi++;
+    else if (except_type == H5T_CONV_EXCEPT_RANGE_LOW)
+        seen->range_low++;
+    else if (except_type == H5T_CONV_EXCEPT_TRUNCATE)
+        seen->truncate++;
+    else
+        seen->other++;
+
+    return H5T_CONV_UNHANDLED;
+}
+
+/* Converts the NSRC values in src (integral[i] says whether src[i] is an
+ * integer) from _Float16 to DT with the default transfer property list and
+ * with cb_dxpl.  Both must saturate values outside [D_MIN, D_MAX] and
+ * truncate the rest, and cb_dxpl's callback must see each out-of-range value
+ * as a range exception and each other non-integer as a truncation.
+ */
+#define FLOAT16_INT_CHECK(DST_ID, DT, D_MIN, D_MAX)                                                          \
+    do {                                                                                                     \
+        DT                   expect_[NSRC];                                                                  \
+        DT                   dst_[NSRC];                                                                     \
+        unsigned char        buf_[NSRC * MAX(sizeof(H5__Float16), sizeof(DT))];                              \
+        float16_int_except_t want_;                                                                          \
+        hid_t                dxpls_[2] = {H5P_DEFAULT, cb_dxpl};                                             \
+        size_t               i_, j_;                                                                         \
+                                                                                                             \
+        memset(&want_, 0, sizeof(want_));                                                                    \
+        for (j_ = 0; j_ < NSRC; j_++) {                                                                      \
+            long double v_ = (long double)src[j_];                                                           \
+                                                                                                             \
+            if (v_ > (long double)(D_MAX)) {                                                                 \
+                expect_[j_] = (D_MAX);                                                                       \
+                want_.range_hi++;                                                                            \
+            }                                                                                                \
+            else if (v_ < (long double)(D_MIN)) {                                                            \
+                expect_[j_] = (D_MIN);                                                                       \
+                want_.range_low++;                                                                           \
+            }                                                                                                \
+            else {                                                                                           \
+                expect_[j_] = (DT)v_;                                                                        \
+                if (!integral[j_])                                                                           \
+                    want_.truncate++;                                                                        \
+            }                                                                                                \
+        }                                                                                                    \
+                                                                                                             \
+        for (i_ = 0; i_ < 2; i_++) {                                                                         \
+            memset(&seen, 0, sizeof(seen));                                                                  \
+            memcpy(buf_, src, sizeof(src));                                                                  \
+            if (H5Tconvert(H5T_NATIVE_FLOAT16, DST_ID, NSRC, buf_, NULL, dxpls_[i_]) < 0)                    \
+                TEST_ERROR;                                                                                  \
+            memcpy(dst_, buf_, sizeof(dst_));                                                                \
+            for (j_ = 0; j_ < NSRC; j_++)                                                                    \
+                if (dst_[j_] != expect_[j_]) {                                                               \
+                    H5_FAILED();                                                                             \
+                    printf("    _Float16 %Lg -> %s %s callback: got %Lg, expected %Lg\n",                    \
+                           (long double)src[j_], #DT, i_ ? "with" : "without", (long double)dst_[j_],        \
+                           (long double)expect_[j_]);                                                        \
+                    goto error;                                                                              \
+                }                                                                                            \
+            if (i_ == 1 && memcmp(&seen, &want_, sizeof(seen)) != 0) {                                       \
+                H5_FAILED();                                                                                 \
+                printf("    _Float16 -> %s exceptions: low %u hi %u trunc %u other %u; "                     \
+                       "expected low %u hi %u trunc %u\n",                                                   \
+                       #DT, seen.range_low, seen.range_hi, seen.truncate, seen.other, want_.range_low,       \
+                       want_.range_hi, want_.truncate);                                                      \
+                goto error;                                                                                  \
+            }                                                                                                \
+        }                                                                                                    \
+    } while (0)
+#endif /* H5_HAVE__FLOAT16 && H5_WANT_DCONV_EXCEPTION */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_float16_int
+ *
+ * Purpose:     Tests hard conversions from _Float16 to each integer type
+ *              for values that are out of the integer's range or not
+ *              integers, with and without a conversion exception
+ *              callback.
+ *
+ * Return:      Success:        0
+ *
+ *              Failure:        1
+ *-------------------------------------------------------------------------
+ */
+static int
+test_float16_int(void)
+{
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+    /* The infinities, the largest finite values, the int16 and int8 minimums
+     * (exact in _Float16), and non-integers either side of zero */
+    const H5__Float16    src[]      = {-(H5__Float16)INFINITY, (H5__Float16)-65504.0F, (H5__Float16)-32768.0F,
+                                       (H5__Float16)-128.0F,   (H5__Float16)-1.5F,     (H5__Float16)1.5F,
+                                       (H5__Float16)65504.0F,  (H5__Float16)INFINITY};
+    const bool           integral[] = {true, true, true, true, false, false, true, true};
+    float16_int_except_t seen;
+    hid_t                cb_dxpl = H5I_INVALID_HID;
+#endif
+
+    TESTING("hard _Float16 -> integer conversion exceptions");
+
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+    if ((cb_dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+    if (H5Pset_type_conv_cb(cb_dxpl, float16_int_except, &seen) < 0)
+        TEST_ERROR;
+
+#define NSRC NELMTS(src)
+
+    FLOAT16_INT_CHECK(H5T_NATIVE_SCHAR, signed char, SCHAR_MIN, SCHAR_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_UCHAR, unsigned char, 0, UCHAR_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_SHORT, short, SHRT_MIN, SHRT_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_USHORT, unsigned short, 0, USHRT_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_INT, int, INT_MIN, INT_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_UINT, unsigned int, 0, UINT_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_LONG, long, LONG_MIN, LONG_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_ULONG, unsigned long, 0, ULONG_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_LLONG, long long, LLONG_MIN, LLONG_MAX);
+    FLOAT16_INT_CHECK(H5T_NATIVE_ULLONG, unsigned long long, 0, ULLONG_MAX);
+#undef NSRC
+
+    if (H5Pclose(cb_dxpl) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(cb_dxpl);
+    }
+    H5E_END_TRY
+    return 1;
+#else
+    SKIPPED();
+    puts("    Native _Float16 support and conversion exception handling are required.");
+    return 0;
+#endif
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_derived_flt
  *
@@ -6551,8 +6707,12 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (unsigned short)f16;
+            if (f16 >= (H5__Float16)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (f16 <= (H5__Float16)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)f16;
             break;
 #else
             H5_FAILED();
@@ -6691,8 +6851,12 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (int)f16;
+            if (f16 >= (H5__Float16)(INT_MAX))
+                aligned = INT_MAX;
+            else if (f16 <= (H5__Float16)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)f16;
             break;
 #else
             H5_FAILED();
@@ -6831,8 +6995,12 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (unsigned int)f16;
+            if (f16 >= (H5__Float16)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (f16 <= (H5__Float16)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)f16;
             break;
 #else
             H5_FAILED();
@@ -6971,8 +7139,12 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (long)f16;
+            if (f16 >= (H5__Float16)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (f16 <= (H5__Float16)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)f16;
             break;
 #else
             H5_FAILED();
@@ -7111,8 +7283,12 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (unsigned long)f16;
+            if (f16 >= (H5__Float16)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (f16 <= (H5__Float16)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)f16;
             break;
 #else
             H5_FAILED();
@@ -7251,8 +7427,12 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (long long)f16;
+            if (f16 >= (H5__Float16)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (f16 <= (H5__Float16)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)f16;
             break;
 #else
             H5_FAILED();
@@ -7391,8 +7571,12 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            /* No overflow/underflow checking needed here */
-            aligned = (unsigned long long)f16;
+            if (f16 >= (H5__Float16)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (f16 <= (H5__Float16)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)f16;
             break;
 #else
             H5_FAILED();
@@ -10951,6 +11135,7 @@ main(void)
     /* Test a few special values for hardware float-integer conversions */
     nerrors += (unsigned long)test_particular_fp_integer();
     nerrors += (unsigned long)test_fp_int_bounds();
+    nerrors += (unsigned long)test_float16_int();
 
     /*----------------------------------------------------------------------
      * Software tests
