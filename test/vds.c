@@ -26,9 +26,9 @@ typedef enum {
     TEST_API_NTESTS
 } test_api_config_t;
 
-static const char *FILENAME[] = {"vds_virt_0", "vds_virt_1", "vds_src_0",  "vds_src_1", "vds%%_src",
-                                 "vds_dapl",   "vds_virt_2", "vds_virt_3", "vds_src_2", "vds_src_3",
-                                 "vds%%_src2", "vds_dapl2",  NULL};
+static const char *FILENAME[] = {"vds_virt_0", "vds_virt_1", "vds_src_0",       "vds_src_1",      "vds%%_src",
+                                 "vds_dapl",   "vds_virt_2", "vds_virt_3",      "vds_src_2",      "vds_src_3",
+                                 "vds%%_src2", "vds_dapl2",  "vds_bounds_virt", "vds_bounds_src", NULL};
 
 /* Define to enable verbose test output */
 /* #define VDS_TEST_VERBOSE 1 */
@@ -11223,6 +11223,128 @@ error:
 } /* end test_printf() */
 
 /*-------------------------------------------------------------------------
+ * Function:    test_source_selection_bounds
+ *
+ * Purpose:     Verify that a source selection extending beyond the physical
+ *              source dataset is rejected during VDS I/O.
+ *
+ * Return:      Success:        0
+ *              Failure:        number of errors
+ *-------------------------------------------------------------------------
+ */
+static int
+test_source_selection_bounds(hid_t vds_fapl, hid_t src_fapl)
+{
+    char    srcfilename[FILENAME_BUF_SIZE];
+    char    vfilename[FILENAME_BUF_SIZE];
+    hid_t   srcfile   = H5I_INVALID_HID;
+    hid_t   vfile     = H5I_INVALID_HID;
+    hid_t   srcspace  = H5I_INVALID_HID;
+    hid_t   vspace    = H5I_INVALID_HID;
+    hid_t   filespace = H5I_INVALID_HID;
+    hid_t   memspace  = H5I_INVALID_HID;
+    hid_t   srcdset   = H5I_INVALID_HID;
+    hid_t   vdset     = H5I_INVALID_HID;
+    hid_t   dcpl      = H5I_INVALID_HID;
+    hsize_t dims[2]   = {5, 5};
+    hsize_t start[2]  = {0, 2};
+    hsize_t block[2]  = {4, 4};
+    int     rbuf[25];
+    herr_t  read_ret = FAIL;
+
+    TESTING_2_SUPPRESSED("VDS source selection bounds");
+
+    h5_fixname(FILENAME[12], vds_fapl, vfilename, sizeof(vfilename));
+    h5_fixname(FILENAME[13], src_fapl, srcfilename, sizeof(srcfilename));
+
+    if (H5Pset_fclose_degree(vds_fapl, H5F_CLOSE_WEAK) < 0)
+        TEST_ERROR_SUPPRESSED;
+
+    if ((srcspace = H5Screate_simple(2, dims, NULL)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if (H5Sselect_hyperslab(srcspace, H5S_SELECT_SET, start, NULL, block, NULL) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((vspace = H5Screate_simple(2, dims, NULL)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    start[1] = 0;
+    if (H5Sselect_hyperslab(vspace, H5S_SELECT_SET, start, NULL, block, NULL) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if (H5Pset_virtual(dcpl, vspace, srcfilename, "src", srcspace) < 0)
+        TEST_ERROR_SUPPRESSED;
+
+    if ((srcfile = H5Fcreate(srcfilename, H5F_ACC_TRUNC, H5P_DEFAULT, src_fapl)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((srcdset =
+             H5Dcreate2(srcfile, "src", H5T_NATIVE_INT, srcspace, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((vfile = H5Fcreate(vfilename, H5F_ACC_TRUNC, H5P_DEFAULT, vds_fapl)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((vdset = H5Dcreate2(vfile, "vds", H5T_NATIVE_INT, vspace, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((filespace = H5Dget_space(vdset)) < 0)
+        TEST_ERROR_SUPPRESSED;
+    if ((memspace = H5Screate_simple(2, dims, NULL)) < 0)
+        TEST_ERROR_SUPPRESSED;
+
+    H5E_BEGIN_TRY
+    {
+        read_ret = H5Dread(vdset, H5T_NATIVE_INT, memspace, filespace, H5P_DEFAULT, rbuf);
+    }
+    H5E_END_TRY
+    if (read_ret >= 0)
+        FAIL_PUTS_ERROR("out-of-bounds VDS source selection was not rejected");
+
+    if (H5Sclose(memspace) < 0)
+        TEST_ERROR_SUPPRESSED;
+    memspace = H5I_INVALID_HID;
+    if (H5Sclose(filespace) < 0)
+        TEST_ERROR_SUPPRESSED;
+    filespace = H5I_INVALID_HID;
+    if (H5Dclose(vdset) < 0)
+        TEST_ERROR_SUPPRESSED;
+    vdset = H5I_INVALID_HID;
+    if (H5Fclose(vfile) < 0)
+        TEST_ERROR_SUPPRESSED;
+    vfile = H5I_INVALID_HID;
+    if (H5Dclose(srcdset) < 0)
+        TEST_ERROR_SUPPRESSED;
+    srcdset = H5I_INVALID_HID;
+    if (H5Fclose(srcfile) < 0)
+        TEST_ERROR_SUPPRESSED;
+    srcfile = H5I_INVALID_HID;
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR_SUPPRESSED;
+    dcpl = H5I_INVALID_HID;
+    if (H5Sclose(vspace) < 0)
+        TEST_ERROR_SUPPRESSED;
+    vspace = H5I_INVALID_HID;
+    if (H5Sclose(srcspace) < 0)
+        TEST_ERROR_SUPPRESSED;
+    srcspace = H5I_INVALID_HID;
+
+    PASSED_SUPPRESSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Sclose(memspace);
+        H5Sclose(filespace);
+        H5Dclose(vdset);
+        H5Fclose(vfile);
+        H5Dclose(srcdset);
+        H5Fclose(srcfile);
+        H5Pclose(dcpl);
+        H5Sclose(vspace);
+        H5Sclose(srcspace);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_source_selection_bounds() */
+
+/*-------------------------------------------------------------------------
  * Function:    test_all
  *
  * Purpose:     Tests fixed, unlimited, and printf selections in the same
@@ -12567,6 +12689,9 @@ main(void)
 #endif /* VDS_TEST_VERBOSE */
 
             nerrors += test_dapl_values(vds_fapl);
+
+            /* Verify that an invalid source selection is rejected at I/O time. */
+            nerrors += test_source_selection_bounds(vds_fapl, src_fapl);
 
             /* Verify symbol table messages are cached */
             nerrors += (h5_verify_cached_stabs(FILENAME, vds_fapl) < 0 ? 1 : 0);
