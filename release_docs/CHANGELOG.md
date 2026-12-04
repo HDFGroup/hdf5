@@ -97,6 +97,12 @@ smaller than their blocks previously succeeded and returned undefined values for
 the missing elements. It now fails, so applications that relied on the old
 behavior must limit the selection to elements that exist in the source datasets.
 
+Reads and writes also now fail, instead of crashing, when a mapping's source
+selection has a different rank than its source dataset, such as a 2-D selection
+on a scalar or 3-D source dataset.
+
+Fixes GitHub issue #6893.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and

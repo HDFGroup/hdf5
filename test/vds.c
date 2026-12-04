@@ -12371,8 +12371,10 @@ test_src_select_outside_extent(hid_t fapl_id)
             if (H5Sselect_hyperslab(src_sid, H5S_SELECT_SET, start, stride, count, block) < 0)
                 TEST_ERROR;
 
-            /* VDS blocks are packed together, so the mapping fills an 8x8 region */
-            vds_dims[0] = vds_dims[1] = SRC_OOB_DIM;
+            /* VDS blocks are packed together, so the mapping fills an 8x8
+             * VDS.  The whole VDS must be mapped so that a full write reaches
+             * the source dataset instead of failing on an unmapped region. */
+            vds_dims[0] = vds_dims[1] = 8;
             if ((vds_sid = H5Screate_simple(2, vds_dims, NULL)) < 0)
                 TEST_ERROR;
             if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, start, block, count, block) < 0)
@@ -12676,6 +12678,98 @@ test_src_select_outside_extent(hid_t fapl_id)
         if (H5Pclose(vds_dcpl) < 0)
             TEST_ERROR;
         vds_dcpl = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+        if (H5Fclose(fid) < 0)
+            TEST_ERROR;
+        fid = H5I_INVALID_HID;
+    }
+
+    /* Map a 2-D source selection onto source datasets of other ranks: a
+     * scalar, a null and a 3-D dataset.  I/O must fail both before and after
+     * the file is reopened, which decodes the mapping from the file. */
+    for (config = 0; config < 3; config++) {
+        hsize_t dims3[3] = {SRC_OOB_DIM, SRC_OOB_DIM, SRC_OOB_DIM};
+        int     reopen;
+
+        if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id)) < 0)
+            TEST_ERROR;
+        if (config == 0)
+            src_sid = H5Screate(H5S_SCALAR);
+        else if (config == 1)
+            src_sid = H5Screate(H5S_NULL);
+        else
+            src_sid = H5Screate_simple(3, dims3, NULL);
+        if (src_sid < 0)
+            TEST_ERROR;
+        if ((src_did =
+                 H5Dcreate2(fid, "src", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if (H5Dclose(src_did) < 0)
+            TEST_ERROR;
+        src_did = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+
+        /* The source selection fits the 2-D dataspace given to H5Pset_virtual */
+        vds_dims[0] = vds_dims[1] = 2;
+        if ((src_sid = H5Screate_simple(2, src_dims, NULL)) < 0)
+            TEST_ERROR;
+        if (H5Sselect_hyperslab(src_sid, H5S_SELECT_SET, start, NULL, vds_dims, NULL) < 0)
+            TEST_ERROR;
+        if ((vds_sid = H5Screate_simple(2, vds_dims, NULL)) < 0)
+            TEST_ERROR;
+        if ((vds_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(vds_dcpl, vds_sid, ".", "src", src_sid) < 0)
+            TEST_ERROR;
+        if ((vds_did = H5Dcreate2(fid, "vds", H5T_NATIVE_INT, vds_sid, H5P_DEFAULT, vds_dcpl, H5P_DEFAULT)) <
+            0)
+            TEST_ERROR;
+
+        for (reopen = 0; reopen < 2; reopen++) {
+            if (reopen) {
+                if (H5Dclose(vds_did) < 0)
+                    TEST_ERROR;
+                vds_did = H5I_INVALID_HID;
+                if (H5Fclose(fid) < 0)
+                    TEST_ERROR;
+                fid = H5I_INVALID_HID;
+                if ((fid = H5Fopen(filename, H5F_ACC_RDWR, fapl_id)) < 0)
+                    TEST_ERROR;
+                if ((vds_did = H5Dopen2(fid, "vds", H5P_DEFAULT)) < 0)
+                    TEST_ERROR;
+            }
+
+            H5E_BEGIN_TRY
+            {
+                ret = H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                FAIL_PUTS_ERROR("read from source dataset of a different rank succeeded");
+
+            memset(vds_buf, 0, sizeof(vds_buf));
+            H5E_BEGIN_TRY
+            {
+                ret = H5Dwrite(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                FAIL_PUTS_ERROR("write to source dataset of a different rank succeeded");
+        }
+
+        if (H5Dclose(vds_did) < 0)
+            TEST_ERROR;
+        vds_did = H5I_INVALID_HID;
+        if (H5Pclose(vds_dcpl) < 0)
+            TEST_ERROR;
+        vds_dcpl = H5I_INVALID_HID;
+        if (H5Sclose(vds_sid) < 0)
+            TEST_ERROR;
+        vds_sid = H5I_INVALID_HID;
         if (H5Sclose(src_sid) < 0)
             TEST_ERROR;
         src_sid = H5I_INVALID_HID;

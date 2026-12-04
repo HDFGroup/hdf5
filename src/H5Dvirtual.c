@@ -1388,9 +1388,10 @@ static herr_t
 H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *virtual_ent,
                               H5O_storage_virtual_srcdset_t *source_dset)
 {
-    H5F_t *src_file      = NULL;    /* Source file */
-    bool   src_file_open = false;   /* Whether we have opened and need to close src_file */
-    herr_t ret_value     = SUCCEED; /* Return value */
+    H5F_t       *src_file      = NULL;  /* Source file */
+    bool         src_file_open = false; /* Whether we have opened and need to close src_file */
+    H5S_sel_type sel_type;              /* Source selection type */
+    herr_t       ret_value = SUCCEED;   /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -1443,6 +1444,23 @@ H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *vir
                 (source_dset->dset = H5D__open_name(&src_root_loc, source_dset->dset_name,
                                                     vdset->shared->layout.storage.u.virt.source_dapl)))
                 HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
+
+            /* A hyperslab or point selection has its own rank, which must
+             * match the source dataset's.  An "all" or "none" selection takes
+             * its extent from the source dataset, so it fits any rank.  This
+             * is checked on every open because all source datasets of a
+             * printf-style mapping share one source selection. */
+            sel_type = H5S_GET_SELECT_TYPE(virtual_ent->source_select);
+            if ((sel_type == H5S_SEL_HYPERSLABS || sel_type == H5S_SEL_POINTS) &&
+                H5S_GET_EXTENT_NDIMS(virtual_ent->source_select) !=
+                    H5S_GET_EXTENT_NDIMS(source_dset->dset->shared->space)) {
+                if (H5D_close(source_dset->dset) < 0)
+                    HDONE_ERROR(H5E_DATASET, H5E_CLOSEERROR, FAIL, "unable to close source dataset");
+                source_dset->dset = NULL;
+                HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                            "rank of source selection doesn't match rank of source dataset '%s'",
+                            source_dset->dset_name);
+            } /* end if */
 
             /* Dataset exists */
             source_dset->dset_exists = true;
