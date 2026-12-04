@@ -2,10 +2,11 @@ name: Changelog
 
 # Every pull request describes its change in a fragment under
 # release_docs/changes/ (see the README there) instead of editing
-# release_docs/CHANGELOG.md. This check validates the fragment names and
-# fails if a pull request adds none, unless the pull request has the
-# 'skip-changelog' label. It runs on every pull request, without path
-# filters, so that it can be a required status check.
+# release_docs/CHANGELOG.md. This check validates the fragment names, fails
+# if a pull request adds none, unless the pull request has the
+# 'skip-changelog' label, and fails if a pull request edits the generated
+# block of CHANGELOG.md, with or without the label. It runs on every pull
+# request, without path filters, so that it can be a required status check.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled, unlabeled]
@@ -78,8 +79,11 @@ jobs:
             exit 1
           fi
 
+      # Runs even with the 'skip-changelog' label, which only excuses a pull
+      # request from adding a fragment. The one allowed change is resetting the
+      # block to the placeholder in develop, as is done on the support branch
+      # after a release (release_docs/RELEASE_PROCESS.md).
       - name: Check that the generated block of CHANGELOG.md is not edited
-        if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
@@ -87,7 +91,13 @@ jobs:
             git show "$1:release_docs/CHANGELOG.md" \
               | sed -n '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/p'
           }
-          if ! diff -u <(block "origin/$BASE_REF") <(block HEAD); then
-            echo "::error::This pull request edits the generated entries in release_docs/CHANGELOG.md. Put the entry in a fragment under release_docs/changes/ instead (see release_docs/changes/README.md)."
-            exit 1
+          if block "origin/$BASE_REF" | cmp -s - <(block HEAD); then
+            exit 0
           fi
+          if block origin/develop | cmp -s - <(block HEAD); then
+            echo "The generated block of CHANGELOG.md is reset to the placeholder in develop."
+            exit 0
+          fi
+          diff -u <(block "origin/$BASE_REF") <(block HEAD) || true
+          echo "::error::This pull request edits the generated entries in release_docs/CHANGELOG.md. Put the entry in a fragment under release_docs/changes/ instead (see release_docs/changes/README.md)."
+          exit 1

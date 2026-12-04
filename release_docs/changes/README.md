@@ -90,11 +90,13 @@ The "Changelog" check on each pull request fails when:
 * a file under `release_docs/changes/` is not in a known component directory
   or does not follow the naming rules above,
 * the pull request adds no fragment, or
-* the pull request edits the generated block of `CHANGELOG.md`.
+* the pull request edits the generated block of `CHANGELOG.md` (resetting it
+  to the placeholder in `develop` after a release is allowed).
 
 Pull requests that need no changelog entry (CI, test-only or other internal
-changes) can be given the `skip-changelog` label by a maintainer; the label
-skips the last two checks.
+changes) can be given the `skip-changelog` label by a maintainer. The label
+only removes the requirement to add a fragment; the other two checks still
+apply.
 
 To see the rendered entries locally (optional):
 
