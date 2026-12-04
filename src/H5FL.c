@@ -1281,7 +1281,7 @@ H5FL_arr_malloc(H5FL_arr_head_t *head, size_t elem)
             HGOTO_ERROR(H5E_RESOURCE, H5E_CANTINIT, NULL, "can't initialize 'array' blocks");
 
     /* Sanity check that the number of elements is supported */
-    if (elem > (size_t)head->maxelem)
+    if (elem >= (size_t)head->maxelem)
         HGOTO_ERROR(H5E_RESOURCE, H5E_BADVALUE, NULL, "allocating more elements than free list can hold");
 
     /* Get the set of the memory block */
@@ -1385,7 +1385,7 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
         H5FL_arr_list_t *temp; /* Temp. ptr to the new free list node allocated */
 
         /* Sanity check that the number of elements is supported */
-        if (new_elem > (size_t)head->maxelem)
+        if (new_elem >= (size_t)head->maxelem)
             HGOTO_ERROR(H5E_RESOURCE, H5E_BADVALUE, NULL, "allocating more elements than free list can hold");
 
         /* Get the pointer to the info header in front of the block to free */

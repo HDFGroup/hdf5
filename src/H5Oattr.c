@@ -15,13 +15,15 @@
 #define H5S_FRIEND     /*suppress error about including H5Spkg	  */
 
 #include "H5private.h"   /* Generic Functions                        */
-#include "H5bcursor.h"   /* Byte cursor                              */
 #include "H5Apkg.h"      /* Attributes                               */
 #include "H5Eprivate.h"  /* Error handling                           */
 #include "H5FLprivate.h" /* Free Lists                               */
 #include "H5MMprivate.h" /* Memory management                        */
 #include "H5Opkg.h"      /* Object headers                           */
 #include "H5Spkg.h"      /* Dataspaces                               */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                              */
 
 /* PRIVATE PROTOTYPES */
 static herr_t H5O__attr_encode(H5F_t *f, uint8_t *p, const void *mesg);

@@ -14,12 +14,14 @@
 #define H5S_FRIEND     /*prevent warning from including H5Spkg.h */
 
 #include "H5private.h"   /* Generic Functions                    */
-#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5Dprivate.h"  /* Datasets                             */
 #include "H5Eprivate.h"  /* Error handling                       */
 #include "H5FLprivate.h" /* Free lists                           */
 #include "H5Opkg.h"      /* Object headers                       */
 #include "H5Spkg.h"      /* Dataspaces                           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /* PRIVATE PROTOTYPES */
 static void  *H5O__sdspace_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
