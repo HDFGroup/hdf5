@@ -32,7 +32,6 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions        */
-#include "H5bcursor.h"   /* Byte cursor              */
 #include "H5ACprivate.h" /* Metadata cache           */
 #include "H5Eprivate.h"  /* Error handling           */
 #include "H5Fprivate.h"  /* File access              */
@@ -42,6 +41,9 @@
 #include "H5MFprivate.h" /* File memory management   */
 #include "H5MMprivate.h" /* Memory management        */
 #include "H5Ppublic.h"   /* Property Lists           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor              */
 
 /****************/
 /* Local Macros */

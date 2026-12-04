@@ -27,12 +27,14 @@
 #define H5F_FRIEND     /*suppress error about including H5Fpkg   */
 
 #include "H5private.h"   /* Generic Functions                     */
-#include "H5bcursor.h"   /* Byte cursor                           */
 #include "H5Eprivate.h"  /* Error handling                        */
 #include "H5Fpkg.h"      /* Files                                 */
 #include "H5FLprivate.h" /* Free Lists                            */
 #include "H5Opkg.h"      /* Object headers                        */
 #include "H5MFprivate.h" /* File space management                 */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                           */
 
 /* Callbacks for message class */
 static void  *H5O__mdci_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,

@@ -30,7 +30,6 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                    */
-#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5Eprivate.h"  /* Error handling                       */
 #include "H5Fprivate.h"  /* File access                          */
 #include "H5HFprivate.h" /* Fractal heap                         */
@@ -38,6 +37,9 @@
 #include "H5Opkg.h"      /* Object headers                       */
 #include "H5SMprivate.h" /* Shared object header messages        */
 #include "H5WBprivate.h" /* Wrapped Buffers                      */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /****************/
 /* Local Macros */

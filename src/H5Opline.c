@@ -18,12 +18,14 @@
 #define H5Z_FRIEND     /*suppress error about including H5Zpkg      */
 
 #include "H5private.h"   /* Generic Functions            */
-#include "H5bcursor.h"   /* Byte cursor                  */
 #include "H5Eprivate.h"  /* Error handling               */
 #include "H5FLprivate.h" /* Free Lists                   */
 #include "H5MMprivate.h" /* Memory management            */
 #include "H5Opkg.h"      /* Object headers               */
 #include "H5Zpkg.h"      /* Data filters                 */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                  */
 
 /* PRIVATE PROTOTYPES */
 static herr_t H5O__pline_encode(H5F_t *f, uint8_t *p, const void *mesg);

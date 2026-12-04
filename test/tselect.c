@@ -24,7 +24,9 @@
 #define H5S_TESTING
 
 #include "testhdf5.h"
-#include "H5Spkg.h"    /* Dataspaces                */
+#include "H5Spkg.h" /* Dataspaces                */
+
+/* Include after other headers due to circular dependencies */
 #include "H5bcursor.h" /* Byte cursor               */
 
 #define FILENAME "tselect.h5"

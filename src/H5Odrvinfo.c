@@ -17,10 +17,12 @@
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 
 #include "H5private.h"   /* Generic Functions               */
-#include "H5bcursor.h"   /* Byte cursor                     */
 #include "H5Eprivate.h"  /* Error handling                  */
 #include "H5Opkg.h"      /* Object headers                  */
 #include "H5MMprivate.h" /* Memory management               */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                     */
 
 static void  *H5O__drvinfo_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
                                   H5_bcursor_t *msg_byte_cursor);

@@ -29,13 +29,15 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                        */
-#include "H5bcursor.h"   /* Byte cursor                              */
 #include "H5ACprivate.h" /* Metadata Cache                           */
 #include "H5B2pkg.h"     /* B-Trees (Version 2)                      */
 #include "H5Eprivate.h"  /* Error Handling                           */
 #include "H5Fprivate.h"  /* Files                                    */
 #include "H5FLprivate.h" /* Free Lists                               */
 #include "H5MMprivate.h" /* Memory Management                        */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                              */
 
 /****************/
 /* Local Macros */

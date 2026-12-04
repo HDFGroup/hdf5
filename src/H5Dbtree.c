@@ -25,7 +25,6 @@
 /* Headers */
 /***********/
 #include "H5private.h"   /* Generic Functions                    */
-#include "H5bcursor.h"   /* Byte cursor                          */
 #include "H5Bprivate.h"  /* B-link trees                         */
 #include "H5Dpkg.h"      /* Datasets                             */
 #include "H5Eprivate.h"  /* Error handling                       */
@@ -37,6 +36,9 @@
 #include "H5Oprivate.h"  /* Object headers                       */
 #include "H5Sprivate.h"  /* Dataspaces                           */
 #include "H5VMprivate.h" /* Vector and array functions           */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
 
 /****************/
 /* Local Macros */
