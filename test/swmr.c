@@ -5636,6 +5636,8 @@ error:
 **    lock it, and that the same call replaces the file once the
 **    other process has closed it. Run for each VFD that implements
 **    file locking and can be configured without external resources.
+**    Also checks creates through VFDs that open more files than the
+**    one that is locked, or that do not open it at all.
 **
 *****************************************************************/
 #if !(defined(H5_HAVE_FORK) && defined(H5_HAVE_WAITPID) && defined(H5_HAVE_FLOCK))
@@ -5653,46 +5655,27 @@ test_file_lock_trunc_concur(void)
 
 #define LOCK_TRUNC_GROUP_NAME "original"
 
-static int
-test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
+/* Forks a child process that opens a file read-only with the given FAPL and
+ * keeps it open, and so locked, until lock_holder_release() is called.
+ * Returns the child's process ID and sets *release_fd to the descriptor that
+ * releases the child, or returns -1 on failure.
+ */
+static pid_t
+lock_holder_start(const char *filename, hid_t fapl, int *release_fd)
 {
-    hid_t  fid = H5I_INVALID_HID;   /* File ID */
-    hid_t  gid = H5I_INVALID_HID;   /* Group ID */
-    char   filename[NAME_BUF_SIZE]; /* File name */
-    pid_t  childpid = 0;            /* Child process ID */
-    int    child_status;            /* Status passed to waitpid */
-    int    to_parent[2] = {-1, -1}; /* Child tells parent the file is open */
-    int    to_child[2]  = {-1, -1}; /* Parent tells child to close the file */
-    int    notify       = 0;
-    htri_t exists;
+    pid_t childpid     = -1;
+    int   to_parent[2] = {-1, -1}; /* Child tells parent the file is open */
+    int   to_child[2]  = {-1, -1}; /* Parent tells child to close the file */
+    int   notify       = 0;
+    int   child_status;
 
-    printf("    %s driver:", vfd_name);
-    fflush(stdout);
+    *release_fd = -1;
 
-    if (H5Pset_file_locking(fapl, true, true) < 0)
-        FAIL_STACK_ERROR;
-
-    h5_fixname(FILENAME[1], fapl, filename, sizeof(filename));
-
-    /* Create a file with some content and close it, so that this process
-     * does not have the file open when the other process locks it.
-     */
-    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
-        FAIL_STACK_ERROR;
-    if ((gid = H5Gcreate2(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
-        FAIL_STACK_ERROR;
-    if (H5Gclose(gid) < 0)
-        FAIL_STACK_ERROR;
-    if (H5Fclose(fid) < 0)
-        FAIL_STACK_ERROR;
-
-    if (pipe(to_parent) < 0)
-        FAIL_STACK_ERROR;
-    if (pipe(to_child) < 0)
-        FAIL_STACK_ERROR;
+    if (pipe(to_parent) < 0 || pipe(to_child) < 0)
+        goto error;
 
     if ((childpid = fork()) < 0)
-        FAIL_STACK_ERROR;
+        goto error;
 
     if (childpid == 0) { /* Child process: holds the file open for reading */
         hid_t child_fid;
@@ -5708,7 +5691,7 @@ test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
         if (HDwrite(to_parent[1], &child_notify, sizeof(int)) < 0)
             exit(EXIT_FAILURE);
 
-        /* Keep the file open until the parent has finished with it */
+        /* Keep the file open until the parent releases it */
         if (HDread(to_child[0], &child_notify, sizeof(int)) < 0)
             exit(EXIT_FAILURE);
 
@@ -5719,51 +5702,172 @@ test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
     }
 
     if (HDclose(to_parent[1]) < 0)
-        FAIL_STACK_ERROR;
+        goto error;
     to_parent[1] = -1;
     if (HDclose(to_child[0]) < 0)
-        FAIL_STACK_ERROR;
+        goto error;
     to_child[0] = -1;
 
     /* Wait until the child has the file open */
     if (HDread(to_parent[0], &notify, sizeof(int)) != sizeof(int))
-        TEST_ERROR;
+        goto error;
+    if (HDclose(to_parent[0]) < 0)
+        goto error;
+    to_parent[0] = -1;
 
-    /* Replacing the file must fail while the child has it locked */
+    *release_fd = to_child[1];
+
+    return childpid;
+
+error:
+    /* Closing the write end releases a child that is still waiting */
+    for (size_t i = 0; i < 2; i++) {
+        if (to_parent[i] >= 0)
+            HDclose(to_parent[i]);
+        if (to_child[i] >= 0)
+            HDclose(to_child[i]);
+    }
+    if (childpid > 0)
+        waitpid(childpid, &child_status, 0);
+
+    return -1;
+} /* end lock_holder_start() */
+
+/* Lets the child started by lock_holder_start() close its file, then waits
+ * for it to exit. Returns -1 if anything failed, including the child.
+ */
+static int
+lock_holder_release(pid_t childpid, int release_fd)
+{
+    int notify    = 1;
+    int ret_value = 0;
+    int child_status;
+
+    if (HDwrite(release_fd, &notify, sizeof(int)) < 0)
+        ret_value = -1;
+    if (HDclose(release_fd) < 0)
+        ret_value = -1;
+    if (waitpid(childpid, &child_status, 0) < 0)
+        return -1;
+    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0)
+        ret_value = -1;
+
+    return ret_value;
+} /* end lock_holder_release() */
+
+/* Creates a file that contains a group, then closes it */
+static int
+lock_trunc_create_file(const char *filename, hid_t fapl)
+{
+    hid_t fid = H5I_INVALID_HID;
+    hid_t gid = H5I_INVALID_HID;
+
+    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        goto error;
+    if ((gid = H5Gcreate2(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Gclose(gid) < 0)
+        goto error;
+    if (H5Fclose(fid) < 0)
+        goto error;
+
+    return 0;
+
+error:
     H5E_BEGIN_TRY
     {
-        fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl);
+        H5Gclose(gid);
+        H5Fclose(fid);
     }
     H5E_END_TRY
-    if (fid >= 0)
-        TEST_ERROR;
 
-    /* Let the child close the file */
-    notify = 1;
-    if (HDwrite(to_child[1], &notify, sizeof(int)) < 0)
-        FAIL_STACK_ERROR;
-    if (waitpid(childpid, &child_status, 0) < 0)
-        FAIL_STACK_ERROR;
-    childpid = 0;
-    if (!WIFEXITED(child_status) || WEXITSTATUS(child_status) != 0)
-        TEST_ERROR;
+    return -1;
+} /* end lock_trunc_create_file() */
 
-    if (HDclose(to_parent[0]) < 0)
-        FAIL_STACK_ERROR;
-    to_parent[0] = -1;
-    if (HDclose(to_child[1]) < 0)
-        FAIL_STACK_ERROR;
-    to_child[1] = -1;
+/* Returns 1 if the file still contains the group that
+ * lock_trunc_create_file() created, 0 if not, or -1 on failure
+ */
+static int
+lock_trunc_file_intact(const char *filename, hid_t fapl)
+{
+    hid_t  fid;
+    htri_t exists;
 
-    /* The failed attempt must not have modified the file */
     if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
-        FAIL_STACK_ERROR;
-    if ((exists = H5Lexists(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT)) < 0)
-        FAIL_STACK_ERROR;
-    if (!exists)
-        TEST_ERROR;
+        return -1;
+    exists = H5Lexists(fid, LOCK_TRUNC_GROUP_NAME, H5P_DEFAULT);
     if (H5Fclose(fid) < 0)
+        return -1;
+
+    return exists < 0 ? -1 : (int)exists;
+} /* end lock_trunc_file_intact() */
+
+/* While another process has the file open and locked through file_fapl,
+ * calls H5Fcreate() with H5F_ACC_TRUNC and create_fapl. Checks that the
+ * create fails or succeeds as expected, and that the file the other process
+ * had open is intact afterward. Returns 0 if so, -1 otherwise.
+ */
+static int
+lock_trunc_create_while_locked(const char *filename, hid_t file_fapl, hid_t create_fapl, bool expect_success)
+{
+    hid_t fid        = H5I_INVALID_HID;
+    pid_t childpid   = -1;
+    int   release_fd = -1;
+    int   ret_value  = 0;
+
+    if ((childpid = lock_holder_start(filename, file_fapl, &release_fd)) < 0)
+        return -1;
+
+    if (expect_success)
+        fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, create_fapl);
+    else {
+        H5E_BEGIN_TRY
+        {
+            fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, create_fapl);
+        }
+        H5E_END_TRY
+    }
+
+    if ((fid >= 0) != expect_success)
+        ret_value = -1;
+    if (fid >= 0 && H5Fclose(fid) < 0)
+        ret_value = -1;
+
+    if (lock_holder_release(childpid, release_fd) < 0)
+        ret_value = -1;
+
+    if (ret_value == 0 && lock_trunc_file_intact(filename, file_fapl) != 1)
+        ret_value = -1;
+
+    return ret_value;
+} /* end lock_trunc_create_while_locked() */
+
+static int
+test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
+{
+    hid_t  fid = H5I_INVALID_HID;   /* File ID */
+    char   filename[NAME_BUF_SIZE]; /* File name */
+    htri_t exists;
+
+    printf("    %s driver:", vfd_name);
+    fflush(stdout);
+
+    if (H5Pset_file_locking(fapl, true, true) < 0)
         FAIL_STACK_ERROR;
+
+    h5_fixname(FILENAME[1], fapl, filename, sizeof(filename));
+
+    /* Create the file and close it, so that this process does not have the
+     * file open when the other process locks it.
+     */
+    if (lock_trunc_create_file(filename, fapl) < 0)
+        TEST_ERROR;
+
+    /* Replacing the file must fail, and leave it intact, while another
+     * process has it locked
+     */
+    if (lock_trunc_create_while_locked(filename, fapl, fapl, false) < 0)
+        TEST_ERROR;
 
     /* With the lock released, the file can be replaced */
     if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
@@ -5784,25 +5888,208 @@ test_file_lock_trunc_concur_vfd(hid_t fapl, const char *vfd_name)
 error:
     H5E_BEGIN_TRY
     {
-        H5Gclose(gid);
         H5Fclose(fid);
     }
     H5E_END_TRY
 
-    /* Closing the write end releases a child that is still waiting */
-    if (to_child[1] >= 0)
-        HDclose(to_child[1]);
-    if (to_child[0] >= 0)
-        HDclose(to_child[0]);
-    if (to_parent[0] >= 0)
-        HDclose(to_parent[0]);
-    if (to_parent[1] >= 0)
-        HDclose(to_parent[1]);
-    if (childpid > 0)
-        waitpid(childpid, &child_status, 0);
-
     return -1;
 } /* end test_file_lock_trunc_concur_vfd() */
+
+/* Checks a splitter VFD create whose write-only file cannot be opened
+ * without being created: either it does not exist yet, or its directory
+ * does not exist. The read/write file is locked by another process, so the
+ * create must fail without truncating it.
+ */
+static int
+test_file_lock_trunc_concur_splitter(bool wo_dir_missing)
+{
+    H5FD_splitter_vfd_config_t *config     = NULL;
+    hid_t                       sec2_fapl  = H5I_INVALID_HID;
+    hid_t                       split_fapl = H5I_INVALID_HID;
+    char                        filename[NAME_BUF_SIZE];
+    int                         name_len;
+
+    printf("    splitter driver, write-only file %s:", wo_dir_missing ? "in a missing directory" : "missing");
+    fflush(stdout);
+
+    if (NULL == (config = calloc(1, sizeof(*config))))
+        TEST_ERROR;
+
+    if ((sec2_fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_fapl_sec2(sec2_fapl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_file_locking(sec2_fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    h5_fixname(FILENAME[1], sec2_fapl, filename, sizeof(filename));
+
+    config->magic          = H5FD_SPLITTER_MAGIC;
+    config->version        = H5FD_CURR_SPLITTER_VFD_CONFIG_VERSION;
+    config->rw_fapl_id     = H5P_DEFAULT;
+    config->wo_fapl_id     = H5P_DEFAULT;
+    config->ignore_wo_errs = false;
+
+    /* The write-only file is next to the read/write file, or in a
+     * directory that does not exist
+     */
+    name_len = snprintf(config->wo_path, sizeof(config->wo_path), "%s%s", filename,
+                        wo_dir_missing ? ".missing_dir/wo.h5" : ".wo.h5");
+    if (name_len < 0 || (size_t)name_len >= sizeof(config->wo_path))
+        TEST_ERROR;
+
+    if ((split_fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_fapl_splitter(split_fapl, config) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_file_locking(split_fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    /* The read/write file exists and the write-only file does not */
+    if (lock_trunc_create_file(filename, sec2_fapl) < 0)
+        TEST_ERROR;
+    HDremove(config->wo_path);
+
+    if (lock_trunc_create_while_locked(filename, sec2_fapl, split_fapl, false) < 0)
+        TEST_ERROR;
+
+    HDremove(config->wo_path);
+    HDremove(filename);
+
+    if (H5Pclose(split_fapl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pclose(sec2_fapl) < 0)
+        FAIL_STACK_ERROR;
+    free(config);
+
+    puts(" ok");
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(split_fapl);
+        H5Pclose(sec2_fapl);
+    }
+    H5E_END_TRY
+    free(config);
+
+    return -1;
+} /* end test_file_lock_trunc_concur_splitter() */
+
+/* Checks a split VFD create when the raw data file is missing and the
+ * metadata file is locked by another process. The create must fail without
+ * truncating the metadata file.
+ */
+static int
+test_file_lock_trunc_concur_split_missing_member(void)
+{
+    hid_t fapl = H5I_INVALID_HID;
+    char  filename[NAME_BUF_SIZE];
+    char  meta_name[NAME_BUF_SIZE + 8];
+    char  raw_name[NAME_BUF_SIZE + 8];
+
+    printf("    split driver, raw data file missing:");
+    fflush(stdout);
+
+    if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_fapl_split(fapl, "-m.h5", H5P_DEFAULT, "-r.h5", H5P_DEFAULT) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_file_locking(fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    h5_fixname_no_suffix(FILENAME[1], fapl, filename, sizeof(filename));
+    snprintf(meta_name, sizeof(meta_name), "%s-m.h5", filename);
+    snprintf(raw_name, sizeof(raw_name), "%s-r.h5", filename);
+
+    /* The split VFD opens a file read-only without its raw data file */
+    if (lock_trunc_create_file(filename, fapl) < 0)
+        TEST_ERROR;
+    if (HDremove(raw_name) < 0)
+        TEST_ERROR;
+
+    if (lock_trunc_create_while_locked(filename, fapl, fapl, false) < 0)
+        TEST_ERROR;
+
+    HDremove(meta_name);
+    HDremove(raw_name);
+
+    if (H5Pclose(fapl) < 0)
+        FAIL_STACK_ERROR;
+
+    puts(" ok");
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+
+    return -1;
+} /* end test_file_lock_trunc_concur_split_missing_member() */
+
+/* Checks a core VFD create without a backing store, of a file name that
+ * another process has open and locked on disk. The in-memory file never
+ * touches the disk file, so the create must succeed and leave it intact.
+ */
+static int
+test_file_lock_trunc_concur_core_no_backing_store(void)
+{
+    hid_t sec2_fapl = H5I_INVALID_HID;
+    hid_t core_fapl = H5I_INVALID_HID;
+    char  filename[NAME_BUF_SIZE];
+
+    printf("    core driver without a backing store:");
+    fflush(stdout);
+
+    if ((sec2_fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_fapl_sec2(sec2_fapl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_file_locking(sec2_fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    if ((core_fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_fapl_core(core_fapl, (size_t)(64 * 1024), false) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_file_locking(core_fapl, true, true) < 0)
+        FAIL_STACK_ERROR;
+
+    h5_fixname(FILENAME[1], sec2_fapl, filename, sizeof(filename));
+
+    if (lock_trunc_create_file(filename, sec2_fapl) < 0)
+        TEST_ERROR;
+
+    if (lock_trunc_create_while_locked(filename, sec2_fapl, core_fapl, true) < 0)
+        TEST_ERROR;
+
+    HDremove(filename);
+
+    if (H5Pclose(core_fapl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pclose(sec2_fapl) < 0)
+        FAIL_STACK_ERROR;
+
+    puts(" ok");
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(core_fapl);
+        H5Pclose(sec2_fapl);
+    }
+    H5E_END_TRY
+
+    return -1;
+} /* end test_file_lock_trunc_concur_core_no_backing_store() */
 
 static int
 test_file_lock_trunc_concur(void)
@@ -5850,6 +6137,18 @@ test_file_lock_trunc_concur(void)
             FAIL_STACK_ERROR;
         fapl = H5I_INVALID_HID;
     }
+
+    /* Configurations where a create opens files that a non-truncating open
+     * would not, or does not open the file another process has locked
+     */
+    if (test_file_lock_trunc_concur_splitter(false) < 0)
+        nerrors++;
+    if (test_file_lock_trunc_concur_splitter(true) < 0)
+        nerrors++;
+    if (test_file_lock_trunc_concur_split_missing_member() < 0)
+        nerrors++;
+    if (test_file_lock_trunc_concur_core_no_backing_store() < 0)
+        nerrors++;
 
     if (nerrors)
         goto error;

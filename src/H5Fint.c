@@ -1840,6 +1840,7 @@ H5F_open(bool try, H5F_t **_file, const char *name, unsigned flags, hid_t fcpl_i
     bool               evict_on_close;                  /* evict on close value from plist  */
     bool               use_file_locking      = true;    /* Using file locks? */
     bool               ignore_disabled_locks = false;   /* Ignore disabled file locks? */
+    bool               lock_first            = false;   /* Lock the file before truncating it? */
     bool               ci_load               = false;   /* whether MDC ci load requested */
     bool               ci_write              = false;   /* whether MDC CI write requested */
     herr_t             ret_value             = SUCCEED; /* Return value */
@@ -1880,7 +1881,26 @@ H5F_open(bool try, H5F_t **_file, const char *name, unsigned flags, hid_t fcpl_i
      * way for us to detect it here anyway).
      */
     if (drvr->cmp) {
-        tent_flags = flags & ~(H5F_ACC_CREAT | H5F_ACC_TRUNC | H5F_ACC_EXCL);
+        /*
+         * Opening the file with H5F_ACC_TRUNC discards its contents, and the
+         * advisory lock can only be requested on an open file. So that a
+         * file locked by another process is never truncated, the lock is
+         * taken on the tentative file and held until the truncating open has
+         * completed.
+         *
+         * For that, the tentative open must succeed whenever the truncating
+         * open would, so only H5F_ACC_TRUNC (and H5F_ACC_EXCL, which would
+         * make the later open fail if the tentative open created the file)
+         * is removed. Keeping H5F_ACC_CREAT lets drivers create files that
+         * do not exist yet, such as a missing member file, and makes a
+         * driver open the same files it would for the truncating open.
+         */
+        lock_first = use_file_locking && (flags & H5F_ACC_TRUNC) && drvr->lock;
+
+        if (lock_first)
+            tent_flags = flags & ~(H5F_ACC_TRUNC | H5F_ACC_EXCL);
+        else
+            tent_flags = flags & ~(H5F_ACC_CREAT | H5F_ACC_TRUNC | H5F_ACC_EXCL);
 
         /*
          * When performing a tentative open of a file where we have stripped
@@ -1898,17 +1918,30 @@ H5F_open(bool try, H5F_t **_file, const char *name, unsigned flags, hid_t fcpl_i
          * the file.  In this case, we don't want to suppress errors since
          * the underlying file driver might provide more details on why the
          * file open failed.
+         *
+         * When the file will be locked before it is truncated, a failure of
+         * the tentative open is final: the truncating open would fail the
+         * same way, but only after discarding the file's contents without
+         * holding the lock. The tentative open is then the only attempt, so
+         * its errors are reported as the caller requested.
          */
         if (tent_flags != flags) {
             /* Make tentative attempt to open file */
-            if (H5FD_open(true, &lf, name, tent_flags, fapl_id, HADDR_UNDEF) < 0)
+            if (H5FD_open(lock_first ? try : true, &lf, name, tent_flags, fapl_id, HADDR_UNDEF) < 0)
                 HGOTO_ERROR(H5E_FILE, H5E_CANTOPENFILE, FAIL, "can't try opening file");
 
-            /* If the tentative open failed, reset the file access flags,
-             * then make another attempt at opening the file.
-             */
-            if (NULL == lf)
+            if (NULL == lf) {
+                /* Check if file was not opened */
+                if (lock_first) {
+                    assert(try);
+                    HGOTO_DONE(SUCCEED);
+                }
+
+                /* If the tentative open failed, reset the file access flags,
+                 * then make another attempt at opening the file.
+                 */
                 tent_flags = flags;
+            }
         }
     }
     else
@@ -1974,19 +2007,12 @@ H5F_open(bool try, H5F_t **_file, const char *name, unsigned flags, hid_t fcpl_i
              * file and open it for real.
              */
             H5FD_t *tent_lf = lf;
-            bool    lock_first;
 
             lf = NULL;
 
-            /*
-             * Opening the file with H5F_ACC_TRUNC discards its contents, and
-             * the advisory lock can only be requested on an open file. So
-             * that a file locked by another process is never truncated, take
-             * the lock on the tentative (non-truncating) file first and hold
-             * it until the truncating open has completed.
+            /* Lock the tentative file and hold the lock across the truncating
+             * open (see above)
              */
-            lock_first = use_file_locking && (flags & H5F_ACC_TRUNC) && drvr->lock;
-
             if (lock_first) {
                 if (H5FD_lock(tent_lf, (bool)((tent_flags & H5F_ACC_RDWR) ? true : false)) < 0) {
                     /* Locking failed - the file has not been modified */
