@@ -619,6 +619,98 @@ expt_handle(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5
     return H5T_CONV_HANDLED;
 }
 
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+typedef struct float16_uint_except_t {
+    H5T_conv_ret_t ret;
+    unsigned       range_low;
+    unsigned       truncate;
+} float16_uint_except_t;
+
+static H5T_conv_ret_t
+float16_uint_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5_ATTR_UNUSED dst_id,
+                    void H5_ATTR_UNUSED *src_buf, void *dst_buf, void *user_data)
+{
+    float16_uint_except_t *ctx   = (float16_uint_except_t *)user_data;
+    unsigned int           value = 42;
+
+    if (except_type == H5T_CONV_EXCEPT_RANGE_LOW)
+        ctx->range_low++;
+    else if (except_type == H5T_CONV_EXCEPT_TRUNCATE)
+        ctx->truncate++;
+    else
+        return H5T_CONV_ABORT;
+
+    memcpy(dst_buf, &value, sizeof(value));
+    return ctx->ret;
+}
+#endif
+
+/*-------------------------------------------------------------------------
+ * Function:    test_float16_uint
+ *
+ * Purpose:     Tests range and truncation exceptions when converting native
+ *              float16 values to unsigned int.
+ *-------------------------------------------------------------------------
+ */
+static int
+test_float16_uint(void)
+{
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+    const H5__Float16     src[] = {-1.0F, 0.0F, 1.0F, 1.5F};
+    unsigned int          buf[4];
+    unsigned int          expected[4];
+    float16_uint_except_t ctx;
+    hid_t                 dxpl_id = H5I_INVALID_HID;
+    unsigned              mode;
+#endif
+
+    TESTING("native float16 -> unsigned int conversion exceptions");
+
+#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
+    if ((dxpl_id = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+
+    /* Check default conversion, then UNHANDLED and HANDLED callbacks. */
+    for (mode = 0; mode < 3; mode++) {
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.ret = (mode == 2) ? H5T_CONV_HANDLED : H5T_CONV_UNHANDLED;
+        if (H5Pset_type_conv_cb(dxpl_id, mode ? float16_uint_except : NULL, &ctx) < 0)
+            TEST_ERROR;
+
+        memcpy(buf, src, sizeof(src));
+        if (H5Tconvert(H5T_NATIVE_FLOAT16, H5T_NATIVE_UINT, NELMTS(src), buf, NULL, dxpl_id) < 0)
+            TEST_ERROR;
+
+        expected[0] = (mode == 2) ? 42 : 0;
+        expected[1] = 0;
+        expected[2] = 1;
+        expected[3] = (mode == 2) ? 42 : 1;
+        if (memcmp(buf, expected, sizeof(buf)))
+            TEST_ERROR;
+        if (ctx.range_low != (mode ? 1u : 0u) || ctx.truncate != (mode ? 1u : 0u))
+            TEST_ERROR;
+    }
+
+    if (H5Pclose(dxpl_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dxpl_id);
+    }
+    H5E_END_TRY
+    return 1;
+#else
+    SKIPPED();
+    puts("    Native float16 support and conversion exceptions are required.");
+    return 0;
+#endif
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_particular_fp_integer
  *
@@ -10894,6 +10986,8 @@ main(void)
 
     /* Test hardware float-integer conversion functions */
     nerrors += (unsigned long)run_fp_int_conv("hard");
+
+    nerrors += (unsigned long)test_float16_uint();
 
     /* Test a few special values for hardware float-integer conversions */
     nerrors += (unsigned long)test_particular_fp_integer();

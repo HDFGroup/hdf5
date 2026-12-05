@@ -1551,7 +1551,9 @@ H5T__conv__Float16_uint(const H5T_t *st, const H5T_t *dt, H5T_cdata_t *cdata, co
                         size_t nelmts, size_t buf_stride, size_t H5_ATTR_UNUSED bkg_stride, void *buf,
                         void H5_ATTR_UNUSED *bkg)
 {
-    H5T_CONV_fX(FLOAT16, UINT, H5__Float16, unsigned int, 0, UINT_MAX);
+    H5_WARN_FLOAT_EQUAL_OFF
+    H5T_CONV_Fx(FLOAT16, UINT, H5__Float16, unsigned int, 0, UINT_MAX);
+    H5_WARN_FLOAT_EQUAL_ON
 }
 
 /*-------------------------------------------------------------------------

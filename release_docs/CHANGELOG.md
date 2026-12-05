@@ -76,6 +76,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed native float16 to unsigned int conversion exceptions
+
+   Native float16 conversion to unsigned int could produce an out-of-range
+   result for negative values without calling a registered conversion exception
+   handler. The conversion now checks the destination range, defaults to zero
+   for negative values, and honors range and truncation exception handlers.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
