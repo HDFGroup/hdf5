@@ -76,6 +76,33 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
+
+A virtual dataset mapping can select elements outside the extent of its source
+dataset: the source selection can be made that way, the source dataset can
+shrink after the mapping is created, or a source dataset found through a
+printf-style name can be smaller than its block of the mapping. Reads and
+writes of source datasets through a virtual dataset did not check this, so I/O
+touching those elements failed with misleading errors such as "can't insert
+duplicate key", silently read or wrote the wrong elements, or hung, depending
+on the source dataset's layout and chunk size.
+
+The library now checks the elements accessed in each source dataset against the
+source dataset's current extent, and fails the read or write with an error
+naming the source dataset. I/O on the parts of a virtual dataset that map to
+elements inside the source dataset's extent is unchanged.
+
+For printf-style mappings, reading a virtual dataset whose source datasets are
+smaller than their blocks previously succeeded and returned undefined values for
+the missing elements. It now fails, so applications that relied on the old
+behavior must limit the selection to elements that exist in the source datasets.
+
+Reads and writes also now fail, instead of crashing, when a mapping's source
+selection has a different rank than its source dataset, such as a 2-D selection
+on a scalar or 3-D source dataset.
+
+Fixes GitHub issue #6893.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
