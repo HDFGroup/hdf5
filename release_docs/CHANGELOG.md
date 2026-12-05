@@ -106,6 +106,17 @@ documented.
 
 Fixes GitHub issue #6757.
 
+### Fixed `H5Fcreate()` emptying a file that another process has locked
+
+When another process had a file open, `H5Fcreate()` with `H5F_ACC_TRUNC` failed
+with a file locking error as expected, but only after it had already discarded
+the file's contents. The library now acquires the file lock before truncating
+the file, so a create that fails because of a conflicting lock leaves the
+existing file intact. This applies to every file driver that supports file
+locking.
+
+Fixes GitHub issue #6919.
+
 ### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
