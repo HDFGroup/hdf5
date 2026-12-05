@@ -80,6 +80,9 @@ add_executable (H5match_types
     ${HDF5_F90_SRC_SOURCE_DIR}/H5match_types.c
 )
 target_include_directories (H5match_types PRIVATE "${HDF5_SRC_BINARY_DIR};${HDF5_SRC_INCLUDE_DIRS};${HDF5_F90_BINARY_DIR};$<$<BOOL:${HDF5_ENABLE_PARALLEL}>:${MPI_C_INCLUDE_DIRS}>")
+if (HDF5_ENABLE_PARALLEL)
+  target_compile_definitions (H5match_types PRIVATE ${MPI_C_COMPILE_DEFINITIONS})
+endif ()
 # check if a pre-generated H5fortran_types.F90 file is present
 if (NOT EXISTS "${HDF5_GENERATED_SOURCE_DIR}/H5fortran_types.F90")
   if (CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
@@ -207,7 +210,7 @@ if (BUILD_STATIC_LIBS)
   if (HDF5_ENABLE_PARALLEL)
     # MPICH 5 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIB_TARGET} PRIVATE MPI_FORTRAN)
-    target_link_libraries (${HDF5_F90_C_LIB_TARGET} PRIVATE ${MPI_Fortran_LIBRARIES})
+    target_link_libraries (${HDF5_F90_C_LIB_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
   endif ()
   set_global_variable (HDF5_LIBRARIES_TO_EXPORT "${HDF5_LIBRARIES_TO_EXPORT};${HDF5_F90_C_LIB_TARGET}")
   H5_SET_LIB_OPTIONS (${HDF5_F90_C_LIB_TARGET} ${HDF5_F90_C_LIB_NAME} STATIC 0)
@@ -232,7 +235,7 @@ if (BUILD_SHARED_LIBS)
   if (HDF5_ENABLE_PARALLEL)
     # MPICH 5 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIBSH_TARGET} PRIVATE MPI_FORTRAN)
-    target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PRIVATE ${MPI_Fortran_LIBRARIES})
+    target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
   endif ()
   set_global_variable (HDF5_LIBRARIES_TO_EXPORT "${HDF5_LIBRARIES_TO_EXPORT};${HDF5_F90_C_LIBSH_TARGET}")
   H5_SET_LIB_OPTIONS (${HDF5_F90_C_LIBSH_TARGET} ${HDF5_F90_C_LIB_NAME} SHARED "F")
