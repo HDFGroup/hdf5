@@ -154,6 +154,16 @@ Fixes GitHub issue #6757.
 
 ## Tools
 
+### Fixed unsigned integer comparisons in h5diff
+
+   Large unsigned 32-bit values could be printed as negative numbers and cause
+   `h5diff -d` to miss differences above the requested threshold. Relative
+   differences reported with `-p` could also be incorrect when unsigned values
+   were converted through a signed type. These comparisons now use unsigned
+   magnitudes while preserving the existing threshold and zero-value behavior.
+
+   Fixes GitHub issue #6756.
+
 ### Fixed a heap buffer over-read in h5diff when comparing fixed-length strings
 
    h5diff computed the length of fixed-length, null-terminated strings with `strlen()` and only
