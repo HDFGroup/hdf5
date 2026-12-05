@@ -877,6 +877,69 @@ if (HDF5_ENABLE_PARALLEL)
   # Used by Fortran + MPI
   CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Comm)
   CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Info)
+  # MPICH 5 (MPI ABI) moves MPI_Fint and the MPI_*_c2f/MPI_*_f2c API out of
+  # mpi.h into mpi_fortran.h, which mpi.h only includes when MPI_FORTRAN is
+  # defined, and puts the symbols in libmpifort.  Re-probe that way and keep
+  # the definition and library for the Fortran C stubs (fortran/src/H5Pf.c).
+  set (H5_MPI_FORTRAN_INTEROP_DEFINE)
+  if (NOT H5_HAVE_MPI_MULTI_LANG_Comm OR NOT H5_HAVE_MPI_MULTI_LANG_Info)
+    # Look for libmpifort next to the MPI libraries, headers and compiler
+    # wrapper.  When the wrapper is the C compiler, FindMPI leaves
+    # MPI_C_LIBRARIES empty, so also parse the -L paths from its -show output.
+    set (_h5_mpi_lib_dirs)
+    foreach (_h5_mpi_lib IN LISTS MPI_C_LIBRARIES)
+      if (IS_ABSOLUTE "${_h5_mpi_lib}")
+        get_filename_component (_h5_mpi_lib_dir "${_h5_mpi_lib}" DIRECTORY)
+        list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_lib_dir}")
+      endif ()
+    endforeach ()
+    foreach (_h5_mpi_dir IN LISTS MPI_C_HEADER_DIR MPI_C_INCLUDE_DIRS)
+      list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_dir}/../lib" "${_h5_mpi_dir}/../lib64")
+    endforeach ()
+    foreach (_h5_mpi_cc IN LISTS MPI_C_COMPILER CMAKE_C_COMPILER)
+      if (IS_ABSOLUTE "${_h5_mpi_cc}")
+        get_filename_component (_h5_mpi_lib_dir "${_h5_mpi_cc}" DIRECTORY)
+        list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_lib_dir}/../lib" "${_h5_mpi_lib_dir}/../lib64")
+      endif ()
+    endforeach ()
+    if (MPI_C_COMPILER)
+      execute_process (
+          COMMAND ${MPI_C_COMPILER} -show
+          OUTPUT_VARIABLE _h5_mpi_show
+          ERROR_QUIET
+          RESULT_VARIABLE _h5_mpi_show_result
+          OUTPUT_STRIP_TRAILING_WHITESPACE
+      )
+      if (_h5_mpi_show_result EQUAL 0)
+        string (REGEX MATCHALL "-L[^ ]+" _h5_mpi_show_libdirs "${_h5_mpi_show}")
+        foreach (_h5_mpi_dir IN LISTS _h5_mpi_show_libdirs)
+          string (SUBSTRING "${_h5_mpi_dir}" 2 -1 _h5_mpi_dir)
+          list (APPEND _h5_mpi_lib_dirs "${_h5_mpi_dir}")
+        endforeach ()
+      endif ()
+      unset (_h5_mpi_show)
+      unset (_h5_mpi_show_result)
+      unset (_h5_mpi_show_libdirs)
+    endif ()
+    find_library (H5_MPI_FORTRAN_INTEROP_LIBRARY NAMES mpifort HINTS ${_h5_mpi_lib_dirs})
+    if (H5_MPI_FORTRAN_INTEROP_LIBRARY)
+      set (CMAKE_REQUIRED_DEFINITIONS "-DMPI_FORTRAN")
+      set (CMAKE_REQUIRED_LIBRARIES "${H5_MPI_FORTRAN_INTEROP_LIBRARY};${MPI_C_LIBRARIES}")
+      CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_FORTRAN_MULTI_LANG_Comm)
+      CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_FORTRAN_MULTI_LANG_Info)
+      set (CMAKE_REQUIRED_DEFINITIONS)
+      set (CMAKE_REQUIRED_LIBRARIES "${MPI_C_LIBRARIES}")
+      if (H5_HAVE_MPI_FORTRAN_MULTI_LANG_Comm AND H5_HAVE_MPI_FORTRAN_MULTI_LANG_Info)
+        set (H5_HAVE_MPI_MULTI_LANG_Comm 1)
+        set (H5_HAVE_MPI_MULTI_LANG_Info 1)
+        set (H5_MPI_FORTRAN_INTEROP_DEFINE "MPI_FORTRAN")
+        message (VERBOSE "MPI Fortran interoperability API requires -DMPI_FORTRAN and ${H5_MPI_FORTRAN_INTEROP_LIBRARY}")
+      endif ()
+    endif ()
+    unset (_h5_mpi_lib_dirs)
+    unset (_h5_mpi_lib_dir)
+    unset (_h5_mpi_dir)
+  endif ()
 
   # Used by Parallel Compression feature
   set (PARALLEL_FILTERED_WRITES ON)
