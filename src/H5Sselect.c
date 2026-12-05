@@ -3081,7 +3081,7 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5S__sel_iter_close_cb(void *_sel_iter, void H5_ATTR_UNUSED **request)
+H5S__sel_iter_close_cb(void *_sel_iter, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5S_sel_iter_t *sel_iter  = (H5S_sel_iter_t *)_sel_iter; /* The selection iterator to close */
     herr_t          ret_value = SUCCEED;                     /* Return value */

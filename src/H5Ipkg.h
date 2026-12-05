@@ -54,6 +54,15 @@
 /* Package Private Typedefs */
 /****************************/
 
+/* ID class for an application-registered type. The library's free callback
+ * in 'cls' is unused; the application's callback is stored separately,
+ * since it has the public signature.
+ */
+typedef struct H5I_app_class_t {
+    H5I_class_t cls;       /* Common ID class info (must be first) */
+    H5I_free_t  free_func; /* Application's free function for objects of this type */
+} H5I_app_class_t;
+
 /* ID information structure used */
 typedef struct H5I_id_info_t {
     hid_t    id;        /* ID for this info */

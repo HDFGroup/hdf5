@@ -71,7 +71,7 @@ typedef struct H5F_olist_t {
 /* Local Prototypes */
 /********************/
 
-static herr_t H5F__close_cb(void *file_vol_obj, void **request);
+static herr_t H5F__close_cb(void *file_vol_obj, void **request, bool *released);
 static herr_t H5F__set_vol_conn(H5F_t *file);
 static herr_t H5F__get_objects(const H5F_t *f, unsigned types, size_t max_index, hid_t *obj_id_list,
                                bool app_ref, size_t *obj_id_count_ptr);
@@ -236,26 +236,62 @@ H5F_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5F__close_cb(void *file_vol_obj, void **request)
+H5F__close_cb(void *file_vol_obj, void **request, bool *released)
 {
     H5VL_object_t *file_vol_obj_p = (H5VL_object_t *)file_vol_obj;
-    herr_t         ret_value      = SUCCEED; /* Return value */
+    H5F_t         *f              = NULL; /* File struct, if the file uses the native connector directly */
+    htri_t         is_native;             /* Whether the file uses the native connector directly */
+    herr_t         ret_value = SUCCEED;   /* Return value */
 
     FUNC_ENTER_PACKAGE
 
-    /* Sanity check */
+    /* Sanity checks */
     assert(file_vol_obj_p);
+    assert(released);
+
+    *released = false;
+
+    /* For a native file, keep the file struct through the close, so that
+     * afterward we can tell whether the file was torn down even if the
+     * close failed. If the native connector has already been unregistered
+     * during library shutdown, close the file as a non-native one, as
+     * before.
+     */
+    if (H5VL_NATIVE_conn_g) {
+        if ((is_native = H5VL_conn_same_class(H5VL_obj_get_connector(file_vol_obj_p), H5VL_NATIVE_conn_g)) <
+            0)
+            HGOTO_ERROR(H5E_FILE, H5E_CANTCOMPARE, FAIL, "can't compare VOL connectors");
+        if (is_native) {
+            f             = (H5F_t *)H5VL_obj_get_data(file_vol_obj_p);
+            f->defer_free = true;
+        }
+    }
 
     /* Close the file */
     if (H5VL_file_close(file_vol_obj_p, H5P_DATASET_XFER_DEFAULT, request) < 0)
         HGOTO_ERROR(H5E_FILE, H5E_CANTCLOSEFILE, FAIL, "unable to close file");
 
-    /* Free the VOL object; it is unnecessary to unwrap the VOL
-     * object before freeing it, as the object was not wrapped */
-    if (H5VL_free_object(file_vol_obj_p) < 0)
-        HGOTO_ERROR(H5E_FILE, H5E_CANTDEC, FAIL, "unable to free VOL object");
+    /* The file ID is finished with the file */
+    *released = true;
 
 done:
+    if (f) {
+        if (NULL == f->shared) {
+            /* The file was torn down, so it's gone even if closing it failed */
+            f         = H5FL_FREE(H5F_t, f);
+            *released = true;
+        }
+        else
+            /* The file is still open, because the close was refused or is
+             * waiting for open objects to be closed */
+            f->defer_free = false;
+    }
+
+    /* Free the VOL object; it is unnecessary to unwrap the VOL
+     * object before freeing it, as the object was not wrapped */
+    if (*released && H5VL_free_object(file_vol_obj_p) < 0)
+        HDONE_ERROR(H5E_FILE, H5E_CANTDEC, FAIL, "unable to free VOL object");
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5F__close_cb() */
 
@@ -1679,7 +1715,7 @@ H5F__dest(H5F_t *f, bool flush, bool free_on_failure)
         HDONE_ERROR(H5E_FILE, H5E_CANTINIT, FAIL, "problems closing file");
     f->shared = NULL;
 
-    if ((ret_value >= 0) || free_on_failure)
+    if (!f->defer_free && ((ret_value >= 0) || free_on_failure))
         f = H5FL_FREE(H5F_t, f);
 
     FUNC_LEAVE_NOAPI(ret_value)

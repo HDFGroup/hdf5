@@ -381,6 +381,7 @@ struct H5F_t {
     H5FO_t        *obj_count;   /* # of time each object is opened through top file structure   */
     bool           id_exists;   /* Whether an ID for this struct exists                         */
     bool           closing;     /* File is in the process of being closed                       */
+    bool           defer_free;  /* Leave freeing this struct to the code closing the file ID    */
     struct H5F_t  *parent;      /* Parent file that this file is mounted to                     */
     unsigned       nmounts;     /* Number of children mounted to this file                      */
 };

@@ -1592,6 +1592,133 @@ error:
     return -1;
 } /* end test_future_ids() */
 
+/* Number of calls to the application free callback, and whether it fails */
+static int  app_free_calls = 0;
+static bool app_free_fails = false;
+
+static herr_t
+app_free_cb(void H5_ATTR_UNUSED *obj, void H5_ATTR_UNUSED **request)
+{
+    app_free_calls++;
+    return app_free_fails ? FAIL : SUCCEED;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_app_free_callback
+ *
+ * Purpose:     Tests that an application ID type's free callback is
+ *              called when the last reference to an ID is released, that
+ *              the ID stays valid if the callback fails, and that forcing
+ *              the type to be cleared removes the ID anyway. Also tests
+ *              that a type registered without a free callback removes IDs.
+ *
+ * Return:      Success:        0
+ *              Failure:        -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_app_free_callback(void)
+{
+    H5I_type_t type      = H5I_BADID;
+    H5I_type_t null_type = H5I_BADID;
+    int        obj       = 0;
+    hid_t      id        = H5I_INVALID_HID;
+    void      *obj_ptr   = NULL;
+    hsize_t    nmembers  = 0;
+    htri_t     valid;
+    int        ref;
+    herr_t     ret;
+
+    app_free_calls = 0;
+    app_free_fails = false;
+
+    type = H5Iregister_type2(0, app_free_cb);
+    CHECK(type, H5I_BADID, "H5Iregister_type2");
+    if (type == H5I_BADID)
+        goto error;
+
+    /* A failing free callback leaves the ID valid */
+    id = H5Iregister(type, &obj);
+    CHECK(id, H5I_INVALID_HID, "H5Iregister");
+    if (id == H5I_INVALID_HID)
+        goto error;
+
+    app_free_fails = true;
+    H5E_BEGIN_TRY
+    {
+        ref = H5Idec_ref(id);
+    }
+    H5E_END_TRY
+    VERIFY(ref, -1, "H5Idec_ref");
+    VERIFY(app_free_calls, 1, "free callback calls");
+    valid = H5Iis_valid(id);
+    VERIFY(valid, true, "H5Iis_valid");
+    obj_ptr = H5Iobject_verify(id, type);
+    CHECK_PTR_EQ(obj_ptr, &obj, "H5Iobject_verify");
+
+    /* Once the callback succeeds, releasing the ID removes it */
+    app_free_fails = false;
+    ref            = H5Idec_ref(id);
+    VERIFY(ref, 0, "H5Idec_ref");
+    VERIFY(app_free_calls, 2, "free callback calls");
+    valid = H5Iis_valid(id);
+    VERIFY(valid, false, "H5Iis_valid");
+
+    /* Forcing the type to be cleared removes an ID whose callback fails */
+    id = H5Iregister(type, &obj);
+    CHECK(id, H5I_INVALID_HID, "H5Iregister");
+    if (id == H5I_INVALID_HID)
+        goto error;
+
+    app_free_fails = true;
+    ret            = H5Iclear_type(type, true);
+    CHECK(ret, FAIL, "H5Iclear_type");
+    VERIFY(app_free_calls, 3, "free callback calls");
+    ret = H5Inmembers(type, &nmembers);
+    CHECK(ret, FAIL, "H5Inmembers");
+    VERIFY(nmembers, 0, "H5Inmembers");
+    app_free_fails = false;
+
+    ret = H5Idestroy_type(type);
+    CHECK(ret, FAIL, "H5Idestroy_type");
+    type = H5I_BADID;
+
+    /* A type without a free callback removes the ID when it is released */
+    null_type = H5Iregister_type2(0, NULL);
+    CHECK(null_type, H5I_BADID, "H5Iregister_type2");
+    if (null_type == H5I_BADID)
+        goto error;
+
+    id = H5Iregister(null_type, &obj);
+    CHECK(id, H5I_INVALID_HID, "H5Iregister");
+    if (id == H5I_INVALID_HID)
+        goto error;
+
+    ref = H5Idec_ref(id);
+    VERIFY(ref, 0, "H5Idec_ref");
+    valid = H5Iis_valid(id);
+    VERIFY(valid, false, "H5Iis_valid");
+
+    ret = H5Idestroy_type(null_type);
+    CHECK(ret, FAIL, "H5Idestroy_type");
+
+    return 0;
+
+error:
+    app_free_fails = false;
+    H5E_BEGIN_TRY
+    {
+        if (type != H5I_BADID)
+            H5Idestroy_type(type);
+        if (null_type != H5I_BADID)
+            H5Idestroy_type(null_type);
+    }
+    H5E_END_TRY
+
+    return -1;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_appropriate_ids
  *
@@ -1737,6 +1864,8 @@ test_ids(void H5_ATTR_UNUSED *params)
         TestErrPrintf("ID remove during H5Iclear_type test failed\n");
     if (test_future_ids() < 0)
         TestErrPrintf("Future ID test failed\n");
+    if (test_app_free_callback() < 0)
+        TestErrPrintf("Application free callback test failed\n");
     if (test_appropriate_ids() < 0)
         TestErrPrintf("Detection of inappropriate ID test failed\n");
 }
