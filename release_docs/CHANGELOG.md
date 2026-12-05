@@ -76,6 +76,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed native float-to-integer saturation at the upper boundary
+
+   Native float-to-integer conversions without an exception callback could return
+   incorrect values when the integer maximum rounds up in the source floating-point
+   type. The default conversion now checks this boundary using the source and
+   destination precisions, matching the callback-enabled conversion.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and

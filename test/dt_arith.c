@@ -620,6 +620,57 @@ expt_handle(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5
 }
 
 /*-------------------------------------------------------------------------
+ * Function:    test_fp_integer_upper_bound
+ *
+ * Purpose:     Tests default native float-to-integer conversions at upper
+ *              bounds that round up when represented as binary32, and at
+ *              the preceding representable values.
+ *
+ * Return:      Success:        0
+ *              Failure:        1
+ *-------------------------------------------------------------------------
+ */
+static int
+test_fp_integer_upper_bound(void)
+{
+#if defined(H5_WANT_DCONV_EXCEPTION) && FLT_RADIX == 2 && FLT_MANT_DIG == 24
+    const float   src_i[] = {2147483520.0F, 2147483648.0F};
+    const float   src_u[] = {4294967040.0F, 4294967296.0F};
+    int32_t       dst_i[2];
+    uint32_t      dst_u[2];
+    unsigned char buf[2 * MAX(sizeof(float), sizeof(int32_t))];
+#endif
+
+    TESTING("default native float -> integer upper boundary conversions");
+
+#if defined(H5_WANT_DCONV_EXCEPTION) && FLT_RADIX == 2 && FLT_MANT_DIG == 24
+    memcpy(buf, src_i, sizeof(src_i));
+    if (H5Tconvert(H5T_NATIVE_FLOAT, H5T_NATIVE_INT32, NELMTS(src_i), buf, NULL, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    memcpy(dst_i, buf, sizeof(dst_i));
+    if (dst_i[0] != INT32_C(2147483520) || dst_i[1] != INT32_MAX)
+        TEST_ERROR;
+
+    memcpy(buf, src_u, sizeof(src_u));
+    if (H5Tconvert(H5T_NATIVE_FLOAT, H5T_NATIVE_UINT32, NELMTS(src_u), buf, NULL, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    memcpy(dst_u, buf, sizeof(dst_u));
+    if (dst_u[0] != UINT32_C(4294967040) || dst_u[1] != UINT32_MAX)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    return 1;
+#else
+    SKIPPED();
+    puts("    Requires binary32 native float and conversion exception handling.");
+    return 0;
+#endif
+}
+
+/*-------------------------------------------------------------------------
  * Function:    test_particular_fp_integer
  *
  * Purpose:     Tests hard conversions from floating numbers to integers in
@@ -10897,6 +10948,7 @@ main(void)
 
     /* Test a few special values for hardware float-integer conversions */
     nerrors += (unsigned long)test_particular_fp_integer();
+    nerrors += (unsigned long)test_fp_integer_upper_bound();
 
     /*----------------------------------------------------------------------
      * Software tests
