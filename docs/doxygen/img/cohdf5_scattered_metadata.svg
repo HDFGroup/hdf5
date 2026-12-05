@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="288" viewBox="0 0 960 288" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Internal file metadata scattered through an HDF5 file</title>
+<desc id="desc">A horizontal bar represents one HDF5 file. Thirteen narrow dark slices of internal file metadata are spread among the raw data along the whole length of the bar. A line connects each slice to the reader below, showing one HTTP range request for each small metadata read.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="288" fill="#FFFFFF"/>
+<rect x="30" y="12" width="14" height="14" fill="#1F3A63" rx="2"/>
+<text x="52" y="24" font-size="15" fill="#52606D">Internal file metadata</text>
+<rect x="247.6" y="12" width="14" height="14" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<text x="269.6" y="24" font-size="15" fill="#52606D">Raw data (dataset values)</text>
+<text x="30" y="58" font-size="14" fill="#52606D">start of the file</text>
+<text x="930" y="58" font-size="14" fill="#52606D" text-anchor="end">end of the file</text>
+<rect x="30" y="66" width="900" height="64" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="66" width="12" height="64" fill="#1F3A63"/>
+<rect x="126" y="66" width="7" height="64" fill="#1F3A63"/>
+<rect x="201" y="66" width="9" height="64" fill="#1F3A63"/>
+<rect x="235" y="66" width="6" height="64" fill="#1F3A63"/>
+<rect x="348" y="66" width="10" height="64" fill="#1F3A63"/>
+<rect x="437" y="66" width="7" height="64" fill="#1F3A63"/>
+<rect x="498" y="66" width="8" height="64" fill="#1F3A63"/>
+<rect x="581" y="66" width="6" height="64" fill="#1F3A63"/>
+<rect x="634" y="66" width="11" height="64" fill="#1F3A63"/>
+<rect x="719" y="66" width="7" height="64" fill="#1F3A63"/>
+<rect x="772" y="66" width="8" height="64" fill="#1F3A63"/>
+<rect x="859" y="66" width="6" height="64" fill="#1F3A63"/>
+<rect x="903" y="66" width="9" height="64" fill="#1F3A63"/>
+<line x1="36" y1="132" x2="36" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="129.5" y1="132" x2="129.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="205.5" y1="132" x2="205.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="238" y1="132" x2="238" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="353" y1="132" x2="353" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="440.5" y1="132" x2="440.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="502" y1="132" x2="502" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="584" y1="132" x2="584" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="639.5" y1="132" x2="639.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="722.5" y1="132" x2="722.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="776" y1="132" x2="776" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="862" y1="132" x2="862" y2="196" stroke="#D7263D" stroke-width="2"/>
+<line x1="907.5" y1="132" x2="907.5" y2="196" stroke="#D7263D" stroke-width="2"/>
+<rect x="30" y="196" width="900" height="48" fill="#FCEBEC" stroke="#D7263D" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<text x="480" y="226" font-size="17" fill="#A61B2B" text-anchor="middle" font-weight="600">Reader: one HTTP range request for each small metadata read</text>
+<text x="480" y="270" font-size="15" fill="#52606D" text-anchor="middle">Each request returns a few hundred bytes to a few kibibytes, and the pieces are spread over the whole file.</text>
+</svg>

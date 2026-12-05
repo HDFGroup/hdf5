@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="352" viewBox="0 0 960 352" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Where the values of a dataset are stored</title>
+<desc id="desc">Two panels. On the left, a dataset with a fixed-length datatype: its chunk holds the values themselves. On the right, a dataset with a variable-length datatype: its chunk holds one heap identifier for each element, and arrows lead from the identifiers to values of different lengths in two separate global heap collections elsewhere in the file.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="352" fill="#FFFFFF"/>
+<text x="30" y="28" font-size="17" fill="#1F2933" font-weight="600">Dataset with a fixed-length datatype</text>
+<rect x="30" y="42" width="425" height="100" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1.6" rx="6" fill-opacity="0.45"/>
+<text x="44" y="62" font-size="14" fill="#1F3A63">Chunk (raw data)</text>
+<rect x="44" y="78" width="72" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="80" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 1</text>
+<text x="80" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="120" y="78" width="72" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="156" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 2</text>
+<text x="156" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="196" y="78" width="72" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="232" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 3</text>
+<text x="232" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="272" y="78" width="72" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="308" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 4</text>
+<text x="308" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="348" y="78" width="72" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="384" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 5</text>
+<text x="384" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<text x="30" y="170" font-size="15" fill="#52606D">The values are inside the chunk. One read brings</text>
+<text x="30" y="190" font-size="15" fill="#52606D">them, and the filters of the dataset compress them.</text>
+<text x="505" y="28" font-size="17" fill="#1F2933" font-weight="600">Dataset with a variable-length datatype</text>
+<rect x="505" y="42" width="425" height="100" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1.6" rx="6" fill-opacity="0.45"/>
+<text x="519" y="62" font-size="14" fill="#1F3A63">Chunk (raw data)</text>
+<rect x="505" y="190" width="210" height="86" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.6" rx="6" fill-opacity="0.45"/>
+<rect x="735" y="190" width="195" height="86" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.6" rx="6" fill-opacity="0.45"/>
+<rect x="519" y="78" width="72" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="555" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 1</text>
+<text x="555" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<line x1="555" y1="122" x2="551" y2="199" stroke="#B56E00" stroke-width="2" marker-end="url(#arrow-heap)"/>
+<rect x="519" y="200" width="64" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="551" y="216" font-size="13" fill="#52606D" text-anchor="middle">1</text>
+<text x="551" y="235" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="595" y="78" width="72" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="631" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 2</text>
+<text x="631" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<line x1="631" y1="122" x2="613" y2="199" stroke="#B56E00" stroke-width="2" marker-end="url(#arrow-heap)"/>
+<rect x="587" y="200" width="52" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="613" y="216" font-size="13" fill="#52606D" text-anchor="middle">2</text>
+<text x="613" y="235" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="671" y="78" width="72" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="707" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 3</text>
+<text x="707" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<line x1="707" y1="122" x2="672" y2="199" stroke="#B56E00" stroke-width="2" marker-end="url(#arrow-heap)"/>
+<rect x="643" y="200" width="58" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="672" y="216" font-size="13" fill="#52606D" text-anchor="middle">3</text>
+<text x="672" y="235" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="747" y="78" width="72" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="783" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 4</text>
+<text x="783" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<line x1="783" y1="122" x2="794" y2="199" stroke="#B56E00" stroke-width="2" marker-end="url(#arrow-heap)"/>
+<rect x="749" y="200" width="90" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="794" y="216" font-size="13" fill="#52606D" text-anchor="middle">4</text>
+<text x="794" y="235" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<rect x="823" y="78" width="72" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="859" y="94" font-size="13" fill="#52606D" text-anchor="middle">element 5</text>
+<text x="859" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<line x1="859" y1="122" x2="879.5" y2="199" stroke="#B56E00" stroke-width="2" marker-end="url(#arrow-heap)"/>
+<rect x="843" y="200" width="73" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="879.5" y="216" font-size="13" fill="#52606D" text-anchor="middle">5</text>
+<text x="879.5" y="235" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">value</text>
+<text x="519" y="264" font-size="14" fill="#8A5300">Global heap collection</text>
+<text x="749" y="264" font-size="14" fill="#8A5300">Global heap collection</text>
+<text x="505" y="300" font-size="15" fill="#52606D">The chunk holds a 16-byte reference for each element.</text>
+<text x="505" y="320" font-size="15" fill="#52606D">The values are in separate collections that are read</text>
+<text x="505" y="340" font-size="15" fill="#52606D">one by one and are not compressed by the filters.</text>
+</svg>
