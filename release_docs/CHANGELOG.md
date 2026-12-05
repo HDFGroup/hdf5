@@ -140,6 +140,23 @@ Fixes GitHub issue #6757.
 
 ## Configuration
 
+### Fixed the parallel Fortran build against MPICH 5 (MPI ABI work)
+
+   Development MPICH declares `MPI_Fint` and the `MPI_*_c2f()`/`MPI_*_f2c()`
+   API only when `MPI_FORTRAN` is defined. The CMake probe for `MPI_Comm_c2f`
+   therefore failed, and `fortran/src/H5Pf.c` fell back to replacement macros
+   that still used `MPI_Fint`, so the Fortran C stubs no longer compiled.
+
+   The probe and the fallback macros are removed: the MPI 3.0 that HDF5
+   requires always provides these functions. The Fortran C stub libraries are
+   now compiled with `MPI_FORTRAN` defined and linked with the MPI Fortran
+   library, which holds these functions in MPICH's MPI ABI build. When the
+   compiler is the MPI wrapper, `libmpifort` is looked up next to it.
+   `H5_HAVE_MPI_MULTI_LANG_Comm` and `H5_HAVE_MPI_MULTI_LANG_Info` are no
+   longer defined in `H5pubconf.h`.
+
+   Fixes GitHub issue #6929.
+
 ### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
 
    `H5_HAVE_DARWIN` was defined only when `CMAKE_SYSTEM_NAME` is `Darwin`, so builds for
