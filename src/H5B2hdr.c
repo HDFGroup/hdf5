@@ -240,9 +240,6 @@ H5B2__hdr_init(H5B2_hdr_t *hdr, const H5B2_create_t *cparam, void *ctx_udata, ui
                         "unable to create v2 B-tree client callback context");
 
 done:
-    /* On failure the caller owns 'hdr' and releases it with H5B2__hdr_free().
-     * Freeing it here as well would be a double free.
-     */
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5B2__hdr_init() */
 
