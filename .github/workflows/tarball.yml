@@ -112,6 +112,22 @@ jobs:
           subrelease=$(grep '^#define H5_VERS_SUBRELEASE' src/H5public.h | cut -d'"' -f2)
           echo "SOURCE_TAG=${major}.${minor}.${release}${subrelease}" >> $GITHUB_OUTPUT
 
+      # Assemble the fragments in release_docs/changes/ into CHANGELOG.md so the
+      # tarballs carry every merged entry. The block between the towncrier
+      # markers is cleared first, so the result is the same however often this
+      # runs. bin/release packages the working tree, so nothing is committed
+      # here; release.yml commits the same result to the release branch.
+      - name: Assemble CHANGELOG.md from fragments
+        env:
+          SOURCE_TAG: ${{ steps.version.outputs.SOURCE_TAG }}
+        run: |
+          cd "$GITHUB_WORKSPACE/hdfsrc"
+          if [ -f release_docs/towncrier.toml ]; then
+            pipx install towncrier==24.8.0
+            sed -i '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/{//!d}' release_docs/CHANGELOG.md
+            towncrier build --config release_docs/towncrier.toml --keep --version "$SOURCE_TAG"
+          fi
+
       - name: Set file base name
         id: set-file-base
         run: |
@@ -199,7 +215,7 @@ jobs:
 
       - name: Create description for release/snapshot from "Executive Summary" section of CHANGELOG.md
         run: |
-          sed -n '/^# .* Executive Summary: HDF5 Version .*/,/^# .* Breaking Changes/p'  ./hdfsrc/release_docs/CHANGELOG.md | sed '$d' > description.txt
+          sed -n '/^# .* Executive Summary: HDF5 Version .*/,/^# .* Breaking Changes/p'  ./hdfsrc/release_docs/CHANGELOG.md | sed '$d' | grep -v '^<!-- towncrier release notes' > description.txt
 
       - name: List files in the repository
         run: |

@@ -270,7 +270,26 @@ For a pull request to be accepted, it must satisfy:
   - Machine independence (data readable across all platforms).
   - Binary compatibility for maintenance releases (no changes to public APIs/structures).
 * **Documentation:** New features must be properly documented. This includes using Doxygen
-    and providing information in release documents such as `CHANGELOG.md`.
+    and describing the change in a changelog fragment under `release_docs/changes/`
+    (see [Changelog Entries](#changelog-entries)).
+
+### Changelog Entries
+
+Do not edit the entries in `release_docs/CHANGELOG.md` directly. Describe your change
+in a new file, a *fragment*, named `release_docs/changes/<component>/<issue#>.<type>.md`,
+for example `release_docs/changes/library/6655.bugfix.md`, or
+`+<branch-name>.<type>.md` when there is no issue. The file holds the text of the
+entry. Because each pull request adds its own file, pull requests do not conflict
+over `CHANGELOG.md`. [towncrier](https://towncrier.readthedocs.io/) assembles the
+fragments into `CHANGELOG.md` when snapshot and release tarballs are built; you do
+not need to install it.
+
+See [`release_docs/changes/README.md`](release_docs/changes/README.md) for the
+components, types, naming rules and an example.
+
+The "Changelog" check fails for a pull request that adds no fragment. Pull requests
+that need no entry (CI, test-only, or other internal changes) can be given the
+`skip-changelog` label by a maintainer.
 
 ### Branching Strategy
 
@@ -413,7 +432,7 @@ Before submitting your pull request, verify:
 - [ ] API changes follow compatibility guidelines.
 
 ### Documentation
-- [ ] Change described in `release_docs/CHANGELOG.md`.
+- [ ] Change described in a fragment under `release_docs/changes/` (see [Changelog Entries](#changelog-entries)).
 - [ ] New functions documented with Doxygen in public headers.
 - [ ] New features documented for HDF5 community.
 
