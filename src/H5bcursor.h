@@ -360,7 +360,7 @@ H5_bcursor_strndup(const H5_bcursor_t *byte_cursor, size_t size, char **str_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_read(H5_bcursor_t *byte_cursor, size_t num_bytes, void *buf_out)
+H5_bcursor_read(H5_bcursor_t *restrict byte_cursor, size_t num_bytes, void *restrict buf_out)
 {
     bool enough_space;
 
@@ -459,9 +459,10 @@ H5_bcursor_seek(H5_bcursor_t *byte_cursor, size_t offset)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out)
+H5_bcursor_decode_u16(H5_bcursor_t *restrict byte_cursor, uint16_t *restrict u16_out)
 {
-    bool enough_space;
+    uint16_t tmp_u16;
+    bool     enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(u16_out);
@@ -470,7 +471,8 @@ H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out)
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    UINT16DECODE(byte_cursor->buf_ptr, *u16_out);
+    UINT16DECODE(byte_cursor->buf_ptr, tmp_u16);
+    *u16_out = tmp_u16;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof(uint16_t);
@@ -494,9 +496,10 @@ H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *u16_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out)
+H5_bcursor_decode_u32(H5_bcursor_t *restrict byte_cursor, uint32_t *restrict u32_out)
 {
-    bool enough_space;
+    uint32_t tmp_u32;
+    bool     enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(u32_out);
@@ -505,7 +508,8 @@ H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out)
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    UINT32DECODE(byte_cursor->buf_ptr, *u32_out);
+    UINT32DECODE(byte_cursor->buf_ptr, tmp_u32);
+    *u32_out = tmp_u32;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof(uint32_t);
@@ -530,9 +534,10 @@ H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *u32_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, uint32_t *u32_out)
+H5_bcursor_decode_var_u32(H5_bcursor_t *restrict byte_cursor, size_t size, uint32_t *restrict u32_out)
 {
-    bool enough_space;
+    uint32_t tmp_u32;
+    bool     enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(u32_out);
@@ -541,7 +546,8 @@ H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, uint32_t *u32_
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    UINT32DECODE_VAR(byte_cursor->buf_ptr, (*u32_out), size);
+    UINT32DECODE_VAR(byte_cursor->buf_ptr, tmp_u32, size);
+    *u32_out = tmp_u32;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= size;
@@ -565,9 +571,10 @@ H5_bcursor_decode_var_u32(H5_bcursor_t *byte_cursor, size_t size, uint32_t *u32_
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out)
+H5_bcursor_decode_u64(H5_bcursor_t *restrict byte_cursor, uint64_t *restrict u64_out)
 {
-    bool enough_space;
+    uint64_t tmp_u64;
+    bool     enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(u64_out);
@@ -576,7 +583,8 @@ H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out)
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    UINT64DECODE(byte_cursor->buf_ptr, (*u64_out));
+    UINT64DECODE(byte_cursor->buf_ptr, tmp_u64);
+    *u64_out = tmp_u64;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof(uint64_t);
@@ -601,9 +609,10 @@ H5_bcursor_decode_u64(H5_bcursor_t *byte_cursor, uint64_t *u64_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, uint64_t *u64_out)
+H5_bcursor_decode_var_u64(H5_bcursor_t *restrict byte_cursor, size_t size, uint64_t *restrict u64_out)
 {
-    bool enough_space;
+    uint64_t tmp_u64;
+    bool     enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(u64_out);
@@ -612,7 +621,8 @@ H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, uint64_t *u64_
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    UINT64DECODE_VAR(byte_cursor->buf_ptr, (*u64_out), size);
+    UINT64DECODE_VAR(byte_cursor->buf_ptr, tmp_u64, size);
+    *u64_out = tmp_u64;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= size;
@@ -636,9 +646,10 @@ H5_bcursor_decode_var_u64(H5_bcursor_t *byte_cursor, size_t size, uint64_t *u64_
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out)
+H5_bcursor_decode_i32(H5_bcursor_t *restrict byte_cursor, int32_t *restrict i32_out)
 {
-    bool enough_space;
+    int32_t tmp_i32;
+    bool    enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(i32_out);
@@ -647,7 +658,8 @@ H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out)
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    INT32DECODE(byte_cursor->buf_ptr, (*i32_out));
+    INT32DECODE(byte_cursor->buf_ptr, tmp_i32);
+    *i32_out = tmp_i32;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof(int32_t);
@@ -671,9 +683,10 @@ H5_bcursor_decode_i32(H5_bcursor_t *byte_cursor, int32_t *i32_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out)
+H5_bcursor_decode_i64(H5_bcursor_t *restrict byte_cursor, int64_t *restrict i64_out)
 {
-    bool enough_space;
+    int64_t tmp_i64;
+    bool    enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(i64_out);
@@ -682,7 +695,8 @@ H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out)
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    INT64DECODE(byte_cursor->buf_ptr, (*i64_out));
+    INT64DECODE(byte_cursor->buf_ptr, tmp_i64);
+    *i64_out = tmp_i64;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof(int64_t);
@@ -706,10 +720,11 @@ H5_bcursor_decode_i64(H5_bcursor_t *byte_cursor, int64_t *i64_out)
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f, haddr_t *file_addr_out)
+H5_bcursor_decode_file_addr(H5_bcursor_t *restrict byte_cursor, const H5F_t *f, haddr_t *file_addr_out)
 {
-    size_t file_addr_size = (size_t)H5F_SIZEOF_ADDR(f);
-    bool   enough_space;
+    haddr_t tmp_haddr;
+    size_t  file_addr_size = (size_t)H5F_SIZEOF_ADDR(f);
+    bool    enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(f);
@@ -719,7 +734,8 @@ H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f, haddr_t *
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    H5F_addr_decode(f, &byte_cursor->buf_ptr, file_addr_out);
+    H5F_addr_decode(f, &byte_cursor->buf_ptr, &tmp_haddr);
+    *file_addr_out = tmp_haddr;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= file_addr_size;
@@ -744,9 +760,11 @@ H5_bcursor_decode_file_addr(H5_bcursor_t *byte_cursor, const H5F_t *f, haddr_t *
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr, haddr_t *file_addr_out)
+H5_bcursor_decode_file_addr_len(H5_bcursor_t *restrict byte_cursor, size_t sizeof_addr,
+                                haddr_t *restrict file_addr_out)
 {
-    bool enough_space;
+    haddr_t tmp_haddr;
+    bool    enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(file_addr_out);
@@ -755,7 +773,8 @@ H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr, h
     if (!enough_space)
         return H5_BCURSOR_OVERFLOW;
 
-    H5F_addr_decode_len(sizeof_addr, &byte_cursor->buf_ptr, file_addr_out);
+    H5F_addr_decode_len(sizeof_addr, &byte_cursor->buf_ptr, &tmp_haddr);
+    *file_addr_out = tmp_haddr;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof_addr;
@@ -781,10 +800,11 @@ H5_bcursor_decode_file_addr_len(H5_bcursor_t *byte_cursor, size_t sizeof_addr, h
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f, hsize_t *file_hsize_out)
+H5_bcursor_decode_file_hsize(H5_bcursor_t *restrict byte_cursor, const H5F_t *f, hsize_t *file_hsize_out)
 {
-    size_t file_hsize_size = (size_t)H5F_SIZEOF_SIZE(f);
-    bool   enough_space;
+    hsize_t tmp_hsize       = 0;
+    size_t  file_hsize_size = (size_t)H5F_SIZEOF_SIZE(f);
+    bool    enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(f);
@@ -798,7 +818,8 @@ H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f, hsize_t 
     if (!H5_bcursor_file_sizes_valid(file_hsize_size))
         return H5_BCURSOR_BADARGS;
 
-    H5F_DECODE_LENGTH(f, byte_cursor->buf_ptr, *file_hsize_out);
+    H5F_DECODE_LENGTH(f, byte_cursor->buf_ptr, tmp_hsize);
+    *file_hsize_out = tmp_hsize;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= file_hsize_size;
@@ -825,9 +846,10 @@ H5_bcursor_decode_file_hsize(H5_bcursor_t *byte_cursor, const H5F_t *f, hsize_t 
  *-------------------------------------------------------------------------
  */
 static inline H5_bcursor_ret_t
-H5_bcursor_decode_len(H5_bcursor_t *byte_cursor, size_t sizeof_len, size_t *len_out)
+H5_bcursor_decode_len(H5_bcursor_t *restrict byte_cursor, size_t sizeof_len, size_t *restrict len_out)
 {
-    bool enough_space;
+    size_t tmp_val = 0;
+    bool   enough_space;
 
     assert(byte_cursor && byte_cursor->buf_ptr);
     assert(len_out);
@@ -840,7 +862,8 @@ H5_bcursor_decode_len(H5_bcursor_t *byte_cursor, size_t sizeof_len, size_t *len_
     if (!H5_bcursor_file_sizes_valid(sizeof_len))
         return H5_BCURSOR_BADARGS;
 
-    H5_DECODE_LENGTH_LEN(byte_cursor->buf_ptr, (*len_out), sizeof_len);
+    H5_DECODE_LENGTH_LEN(byte_cursor->buf_ptr, tmp_val, sizeof_len);
+    *len_out = tmp_val;
 
     if (!byte_cursor->buf_size_unknown)
         byte_cursor->buf_bytes_left -= sizeof_len;
