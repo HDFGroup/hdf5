@@ -76,6 +76,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed integer conversions that change byte order and precision or signedness
+
+   Integer conversions with equal storage sizes could select a byte-swap converter even
+   when precision or signedness differed. This could turn negative values into positive
+   values or skip a range exception callback. Both byte-swap converters now require
+   matching integer precision and signedness, allowing the general integer converter
+   to handle these cases correctly.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
