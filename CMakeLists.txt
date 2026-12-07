@@ -904,6 +904,25 @@ if (HDF5_ENABLE_PARALLEL)
 
   # Used by Subfiling VFD feature
   CHECK_SYMBOL_EXISTS (MPI_Comm_split_type "mpi.h" H5_HAVE_MPI_Comm_split_type)
+
+  # On Cygwin, Open MPI's default ompio driver fails in sharedfp/sm during
+  # MPI_File_open (MPI_ERR_OTHER) and can deadlock in sharedfp/lockedfile;
+  # select ROMIO for test runs unless the user already configured an io MCA
+  # parameter in MPIEXEC_PREFLAGS.
+  if (CYGWIN AND MPIEXEC_EXECUTABLE)
+    execute_process (
+      COMMAND "${MPIEXEC_EXECUTABLE}" --version
+      OUTPUT_VARIABLE _mpiexec_version_out
+      ERROR_VARIABLE _mpiexec_version_err
+      RESULT_VARIABLE _mpiexec_version_rc
+      OUTPUT_STRIP_TRAILING_WHITESPACE
+    )
+    if (_mpiexec_version_rc EQUAL 0 AND "${_mpiexec_version_out}${_mpiexec_version_err}" MATCHES "OpenRTE|Open MPI")
+      if (NOT "${MPIEXEC_PREFLAGS}" MATCHES "(^|[; ])io([; ]|$)")
+        list (APPEND MPIEXEC_PREFLAGS -mca io romio321)
+      endif ()
+    endif ()
+  endif ()
 endif ()
 
 # Parallel IO usage requires MPI to be Linked and Included
