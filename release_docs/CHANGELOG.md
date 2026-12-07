@@ -179,6 +179,15 @@ Fixes GitHub issue #6757.
 
 ## Testing
 
+### Fixed parallel test failures on Cygwin with Open MPI
+
+   With the Cygwin Open MPI package, `MPI_File_open` fails with `MPI_ERR_OTHER`
+   when Open MPI's default `ompio` component is used, so nearly all parallel tests
+   failed. On Cygwin, CMake now adds `-mca io romio321` to `MPIEXEC_PREFLAGS` when
+   `mpiexec` is Open MPI, unless an `io` component is already selected there.
+
+   Fixes GitHub issue #6944
+
 # ✨ Support for new platforms and languages
 
 # ☑️ Platforms Tested
