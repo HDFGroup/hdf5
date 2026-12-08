@@ -210,14 +210,23 @@ static int without_hardware_g = 0;
         }                                                                                                    \
     } while (0)
 
+/* True for the exponents of the powers of two at the bounds of the integer
+ * types: 2^7, 2^8, 2^15, 2^16, 2^31, 2^32, 2^63 and 2^64
+ */
+#define IS_INT_BOUND_EXP(N)                                                                                  \
+    ((N) == 7 || (N) == 8 || (N) == 15 || (N) == 16 || (N) == 31 || (N) == 32 || (N) == 63 || (N) == 64)
+
 /* Allocate buffer and initialize it with floating-point normalized values.
- * It's for conversion test of floating-point as the source.
+ * It's for conversion test of floating-point as the source.  Besides powers
+ * of ten, the values include the powers of two at the integer types' bounds
+ * that TYPE can hold, since an integer type's maximum rounds up to one of
+ * them in a floating-point type with fewer mantissa bits.
  */
 #define INIT_FP_NORM(TYPE, SRC_MAX, SRC_MIN, SRC_MAX_10_EXP, SRC_MIN_10_EXP, SRC_SIZE, DST_SIZE, BUF, SAVED, \
                      NELMTS)                                                                                 \
     do {                                                                                                     \
         unsigned char *buf_p, *saved_p;                                                                      \
-        size_t         num_norm, factor, n;                                                                  \
+        size_t         num_norm, num_bound, factor, n;                                                       \
         TYPE           value1, value2;                                                                       \
         TYPE           multiply;                                                                             \
                                                                                                              \
@@ -243,10 +252,20 @@ static int without_hardware_g = 0;
          *instead of arithmetic operation to avoid any conversion*/                                          \
         num_norm >>= factor;                                                                                 \
                                                                                                              \
+        /*The number of powers of two at integer bounds that TYPE can hold*/                                 \
+        num_bound = 0;                                                                                       \
+        value1    = 1;                                                                                       \
+        for (n = 1; n <= 64; n++) {                                                                          \
+            value1 *= 2;                                                                                     \
+            if (IS_INT_BOUND_EXP(n) && value1 < SRC_MAX)                                                     \
+                num_bound++;                                                                                 \
+        }                                                                                                    \
+                                                                                                             \
         /*Total number of values*/                                                                           \
-        NELMTS = 2 *         /*both positive and negative*/                                                  \
-                 (num_norm + /*number of normalized values*/                                                 \
-                  1);        /*maximal normalized value*/                                                    \
+        NELMTS = 2 *          /*both positive and negative*/                                                 \
+                 (num_norm +  /*number of normalized values*/                                                \
+                  1 +         /*maximal normalized value*/                                                   \
+                  num_bound); /*powers of two at integer bounds*/                                            \
                                                                                                              \
         /* Allocate buffers */                                                                               \
         BUF   = (unsigned char *)aligned_malloc(NELMTS * MAX(SRC_SIZE, DST_SIZE));                           \
@@ -288,6 +307,23 @@ static int without_hardware_g = 0;
         memcpy(saved_p, &value2, SRC_SIZE);                                                                  \
         buf_p += SRC_SIZE;                                                                                   \
         saved_p += SRC_SIZE;                                                                                 \
+                                                                                                             \
+        /*Powers of two at integer bounds*/                                                                  \
+        value1 = 1;                                                                                          \
+        for (n = 1; n <= 64; n++) {                                                                          \
+            value1 *= 2;                                                                                     \
+            if (IS_INT_BOUND_EXP(n) && value1 < SRC_MAX) {                                                   \
+                value2 = -value1;                                                                            \
+                memcpy(buf_p, &value1, SRC_SIZE);                                                            \
+                memcpy(saved_p, &value1, SRC_SIZE);                                                          \
+                buf_p += SRC_SIZE;                                                                           \
+                saved_p += SRC_SIZE;                                                                         \
+                memcpy(buf_p, &value2, SRC_SIZE);                                                            \
+                memcpy(saved_p, &value2, SRC_SIZE);                                                          \
+                buf_p += SRC_SIZE;                                                                           \
+                saved_p += SRC_SIZE;                                                                         \
+            }                                                                                                \
+        }                                                                                                    \
     } while (0)
 
 /* Allocate buffer and initialize it with floating-point denormalized values.
@@ -977,309 +1013,6 @@ error:
     reset_hdf5(); /*print statistics*/
 
     return MAX((int)fails_this_test, 1);
-}
-
-#ifdef H5_WANT_DCONV_EXCEPTION
-/* Conversion exception callback that leaves every exception to the library */
-static H5T_conv_ret_t
-conv_except_unhandled(H5T_conv_except_t H5_ATTR_UNUSED except_type, hid_t H5_ATTR_UNUSED src_id,
-                      hid_t H5_ATTR_UNUSED dst_id, void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf,
-                      void H5_ATTR_UNUSED *user_data)
-{
-    return H5T_CONV_UNHANDLED;
-}
-
-#define FP_INT_BOUND_REAL(x) (x)
-#ifdef H5_HAVE_COMPLEX_NUMBERS
-#define FP_INT_BOUND_FCOMPLEX(x) H5_CMPLXF(x, 0.0F)
-#define FP_INT_BOUND_DCOMPLEX(x) H5_CMPLX(x, 0.0)
-#endif
-
-/* Converts values at and around DT's bounds from source type ST, built by
- * MAKE from a real value of type RT, with the default transfer property list
- * and with cb_dxpl:
- *
- *     (RT)(D_MAX)                         ->  D_MAX
- *     next RT value toward zero           ->  exact
- *     2 * (RT)(D_MAX)                     ->  D_MAX
- *     (RT)(D_MIN)                         ->  D_MIN
- *     next RT value toward zero           ->  exact
- *     2 * (RT)(D_MIN), or -1 if D_MIN is 0  ->  D_MIN
- */
-#define FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, DST_ID, DT, D_MIN, D_MAX)                             \
-    do {                                                                                                     \
-        RT            real_[6];                                                                              \
-        ST            src_[6];                                                                               \
-        DT            expect_[6];                                                                            \
-        DT            dst_[6];                                                                               \
-        unsigned char buf_[6 * MAX(sizeof(ST), sizeof(DT))];                                                 \
-        hid_t         dxpls_[2] = {H5P_DEFAULT, cb_dxpl};                                                    \
-        size_t        i_, j_;                                                                                \
-                                                                                                             \
-        real_[0]   = (RT)(D_MAX);                                                                            \
-        real_[1]   = NEXT(real_[0], (RT)0);                                                                  \
-        real_[2]   = real_[0] * (RT)2;                                                                       \
-        real_[3]   = (RT)(D_MIN);                                                                            \
-        real_[4]   = NEXT(real_[3], (RT)0);                                                                  \
-        real_[5]   = (D_MIN) == 0 ? (RT)-1 : real_[3] * (RT)2;                                               \
-        expect_[0] = (D_MAX);                                                                                \
-        expect_[1] = (DT)real_[1];                                                                           \
-        expect_[2] = (D_MAX);                                                                                \
-        expect_[3] = (D_MIN);                                                                                \
-        expect_[4] = (DT)real_[4];                                                                           \
-        expect_[5] = (D_MIN);                                                                                \
-        for (j_ = 0; j_ < 6; j_++)                                                                           \
-            src_[j_] = MAKE(real_[j_]);                                                                      \
-                                                                                                             \
-        for (i_ = 0; i_ < 2; i_++) {                                                                         \
-            memcpy(buf_, src_, sizeof(src_));                                                                \
-            if (H5Tconvert(SRC_ID, DST_ID, 6, buf_, NULL, dxpls_[i_]) < 0)                                   \
-                TEST_ERROR;                                                                                  \
-            memcpy(dst_, buf_, sizeof(dst_));                                                                \
-            for (j_ = 0; j_ < 6; j_++)                                                                       \
-                if (dst_[j_] != expect_[j_]) {                                                               \
-                    H5_FAILED();                                                                             \
-                    printf("    %s %Lg -> %s %s callback: got %Lg, expected %Lg\n", #ST,                     \
-                           (long double)real_[j_], #DT, i_ ? "with" : "without", (long double)dst_[j_],      \
-                           (long double)expect_[j_]);                                                        \
-                    goto error;                                                                              \
-                }                                                                                            \
-        }                                                                                                    \
-    } while (0)
-
-#define FP_INT_BOUND_CHECK_ALL(SRC_ID, ST, RT, NEXT, MAKE)                                                   \
-    do {                                                                                                     \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_SCHAR, signed char, SCHAR_MIN, SCHAR_MAX); \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_UCHAR, unsigned char, 0, UCHAR_MAX);       \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_SHORT, short, SHRT_MIN, SHRT_MAX);         \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_USHORT, unsigned short, 0, USHRT_MAX);     \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_INT, int, INT_MIN, INT_MAX);               \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_UINT, unsigned int, 0, UINT_MAX);          \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_LONG, long, LONG_MIN, LONG_MAX);           \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_ULONG, unsigned long, 0, ULONG_MAX);       \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_LLONG, long long, LLONG_MIN, LLONG_MAX);   \
-        FP_INT_BOUND_CHECK(SRC_ID, ST, RT, NEXT, MAKE, H5T_NATIVE_ULLONG, unsigned long long, 0,             \
-                           ULLONG_MAX);                                                                      \
-    } while (0)
-#endif /* H5_WANT_DCONV_EXCEPTION */
-
-/*-------------------------------------------------------------------------
- * Function:    test_fp_int_bounds
- *
- * Purpose:     Tests hard conversions from floating-point and complex
- *              types to each integer type at and beyond the integer's
- *              bounds.  When the maximum is not representable in the
- *              source type it rounds up to a power of two that is out of
- *              range, which must saturate whether or not a conversion
- *              exception callback is set.  The next source value toward
- *              zero from each bound must still convert exactly.
- *
- *              Without conversion exception support the library casts
- *              these values directly, so the test is skipped.
- *
- * Return:      Success:        0
- *
- *              Failure:        1
- *-------------------------------------------------------------------------
- */
-static int
-test_fp_int_bounds(void)
-{
-#ifdef H5_WANT_DCONV_EXCEPTION
-    hid_t cb_dxpl = H5I_INVALID_HID;
-#endif
-
-    TESTING("hard floating number -> integer conversions at integer bounds");
-
-#ifdef H5_WANT_DCONV_EXCEPTION
-    if ((cb_dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
-        TEST_ERROR;
-    if (H5Pset_type_conv_cb(cb_dxpl, conv_except_unhandled, NULL) < 0)
-        TEST_ERROR;
-
-    FP_INT_BOUND_CHECK_ALL(H5T_NATIVE_FLOAT, float, float, nextafterf, FP_INT_BOUND_REAL);
-    FP_INT_BOUND_CHECK_ALL(H5T_NATIVE_DOUBLE, double, double, nextafter, FP_INT_BOUND_REAL);
-#ifdef H5_HAVE_COMPLEX_NUMBERS
-    FP_INT_BOUND_CHECK_ALL(H5T_NATIVE_FLOAT_COMPLEX, H5_float_complex, float, nextafterf,
-                           FP_INT_BOUND_FCOMPLEX);
-    FP_INT_BOUND_CHECK_ALL(H5T_NATIVE_DOUBLE_COMPLEX, H5_double_complex, double, nextafter,
-                           FP_INT_BOUND_DCOMPLEX);
-#endif
-
-    if (H5Pclose(cb_dxpl) < 0)
-        TEST_ERROR;
-
-    PASSED();
-    return 0;
-
-error:
-    H5E_BEGIN_TRY
-    {
-        H5Pclose(cb_dxpl);
-    }
-    H5E_END_TRY
-    return 1;
-#else
-    SKIPPED();
-    puts("    Conversion exception handling is disabled.");
-    return 0;
-#endif
-}
-
-#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
-/* Exceptions seen by float16_int_except, which leaves them to the library */
-typedef struct float16_int_except_t {
-    unsigned range_hi;
-    unsigned range_low;
-    unsigned truncate;
-    unsigned other;
-} float16_int_except_t;
-
-static H5T_conv_ret_t
-float16_int_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5_ATTR_UNUSED dst_id,
-                   void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf, void *user_data)
-{
-    float16_int_except_t *seen = (float16_int_except_t *)user_data;
-
-    if (except_type == H5T_CONV_EXCEPT_RANGE_HI)
-        seen->range_hi++;
-    else if (except_type == H5T_CONV_EXCEPT_RANGE_LOW)
-        seen->range_low++;
-    else if (except_type == H5T_CONV_EXCEPT_TRUNCATE)
-        seen->truncate++;
-    else
-        seen->other++;
-
-    return H5T_CONV_UNHANDLED;
-}
-
-/* Converts the NSRC values in src (integral[i] says whether src[i] is an
- * integer) from _Float16 to DT with the default transfer property list and
- * with cb_dxpl.  Both must saturate values outside [D_MIN, D_MAX] and
- * truncate the rest, and cb_dxpl's callback must see each out-of-range value
- * as a range exception and each other non-integer as a truncation.
- */
-#define FLOAT16_INT_CHECK(DST_ID, DT, D_MIN, D_MAX)                                                          \
-    do {                                                                                                     \
-        DT                   expect_[NSRC];                                                                  \
-        DT                   dst_[NSRC];                                                                     \
-        unsigned char        buf_[NSRC * MAX(sizeof(H5__Float16), sizeof(DT))];                              \
-        float16_int_except_t want_;                                                                          \
-        hid_t                dxpls_[2] = {H5P_DEFAULT, cb_dxpl};                                             \
-        size_t               i_, j_;                                                                         \
-                                                                                                             \
-        memset(&want_, 0, sizeof(want_));                                                                    \
-        for (j_ = 0; j_ < NSRC; j_++) {                                                                      \
-            long double v_ = (long double)src[j_];                                                           \
-                                                                                                             \
-            if (v_ > (long double)(D_MAX)) {                                                                 \
-                expect_[j_] = (D_MAX);                                                                       \
-                want_.range_hi++;                                                                            \
-            }                                                                                                \
-            else if (v_ < (long double)(D_MIN)) {                                                            \
-                expect_[j_] = (D_MIN);                                                                       \
-                want_.range_low++;                                                                           \
-            }                                                                                                \
-            else {                                                                                           \
-                expect_[j_] = (DT)v_;                                                                        \
-                if (!integral[j_])                                                                           \
-                    want_.truncate++;                                                                        \
-            }                                                                                                \
-        }                                                                                                    \
-                                                                                                             \
-        for (i_ = 0; i_ < 2; i_++) {                                                                         \
-            memset(&seen, 0, sizeof(seen));                                                                  \
-            memcpy(buf_, src, sizeof(src));                                                                  \
-            if (H5Tconvert(H5T_NATIVE_FLOAT16, DST_ID, NSRC, buf_, NULL, dxpls_[i_]) < 0)                    \
-                TEST_ERROR;                                                                                  \
-            memcpy(dst_, buf_, sizeof(dst_));                                                                \
-            for (j_ = 0; j_ < NSRC; j_++)                                                                    \
-                if (dst_[j_] != expect_[j_]) {                                                               \
-                    H5_FAILED();                                                                             \
-                    printf("    _Float16 %Lg -> %s %s callback: got %Lg, expected %Lg\n",                    \
-                           (long double)src[j_], #DT, i_ ? "with" : "without", (long double)dst_[j_],        \
-                           (long double)expect_[j_]);                                                        \
-                    goto error;                                                                              \
-                }                                                                                            \
-            if (i_ == 1 && memcmp(&seen, &want_, sizeof(seen)) != 0) {                                       \
-                H5_FAILED();                                                                                 \
-                printf("    _Float16 -> %s exceptions: low %u hi %u trunc %u other %u; "                     \
-                       "expected low %u hi %u trunc %u\n",                                                   \
-                       #DT, seen.range_low, seen.range_hi, seen.truncate, seen.other, want_.range_low,       \
-                       want_.range_hi, want_.truncate);                                                      \
-                goto error;                                                                                  \
-            }                                                                                                \
-        }                                                                                                    \
-    } while (0)
-#endif /* H5_HAVE__FLOAT16 && H5_WANT_DCONV_EXCEPTION */
-
-/*-------------------------------------------------------------------------
- * Function:    test_float16_int
- *
- * Purpose:     Tests hard conversions from _Float16 to each integer type
- *              for values that are out of the integer's range or not
- *              integers, with and without a conversion exception
- *              callback.
- *
- * Return:      Success:        0
- *
- *              Failure:        1
- *-------------------------------------------------------------------------
- */
-static int
-test_float16_int(void)
-{
-#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
-    /* The infinities, the largest finite values, the int16 and int8 minimums
-     * (exact in _Float16), and non-integers either side of zero */
-    const H5__Float16    src[]      = {-(H5__Float16)INFINITY, (H5__Float16)-65504.0F, (H5__Float16)-32768.0F,
-                                       (H5__Float16)-128.0F,   (H5__Float16)-1.5F,     (H5__Float16)1.5F,
-                                       (H5__Float16)65504.0F,  (H5__Float16)INFINITY};
-    const bool           integral[] = {true, true, true, true, false, false, true, true};
-    float16_int_except_t seen;
-    hid_t                cb_dxpl = H5I_INVALID_HID;
-#endif
-
-    TESTING("hard _Float16 -> integer conversion exceptions");
-
-#if defined(H5_HAVE__FLOAT16) && defined(H5_WANT_DCONV_EXCEPTION)
-    if ((cb_dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
-        TEST_ERROR;
-    if (H5Pset_type_conv_cb(cb_dxpl, float16_int_except, &seen) < 0)
-        TEST_ERROR;
-
-#define NSRC NELMTS(src)
-
-    FLOAT16_INT_CHECK(H5T_NATIVE_SCHAR, signed char, SCHAR_MIN, SCHAR_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_UCHAR, unsigned char, 0, UCHAR_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_SHORT, short, SHRT_MIN, SHRT_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_USHORT, unsigned short, 0, USHRT_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_INT, int, INT_MIN, INT_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_UINT, unsigned int, 0, UINT_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_LONG, long, LONG_MIN, LONG_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_ULONG, unsigned long, 0, ULONG_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_LLONG, long long, LLONG_MIN, LLONG_MAX);
-    FLOAT16_INT_CHECK(H5T_NATIVE_ULLONG, unsigned long long, 0, ULLONG_MAX);
-#undef NSRC
-
-    if (H5Pclose(cb_dxpl) < 0)
-        TEST_ERROR;
-
-    PASSED();
-    return 0;
-
-error:
-    H5E_BEGIN_TRY
-    {
-        H5Pclose(cb_dxpl);
-    }
-    H5E_END_TRY
-    return 1;
-#else
-    SKIPPED();
-    puts("    Native _Float16 support and conversion exception handling are required.");
-    return 0;
-#endif
 }
 
 /*-------------------------------------------------------------------------
@@ -8834,13 +8567,15 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
      * exception handler function and pass in fill value.  This is mainly
      * for NetCDF compatibility, which requests fill in fill value when
      * conversion exception happens.  We only test (unsigned) int - float
-     * and float - (unsigned) int conversions, which should cover more cases.
+     * and float/_Float16 - (unsigned) int conversions, which should cover
+     * more cases.
      */
     if ((dxpl_id = H5Pcreate(H5P_DATASET_XFER)) < 0)
         goto error;
 
     if ((src_type == INT_INT && dst_type == FLT_FLOAT) || (src_type == INT_UINT && dst_type == FLT_FLOAT) ||
-        (src_type == FLT_FLOAT && dst_type == INT_UINT) || (src_type == FLT_FLOAT && dst_type == INT_INT)) {
+        ((src_type == FLT_FLOAT || src_type == FLT_FLOAT16) &&
+         (dst_type == INT_UINT || dst_type == INT_INT))) {
         if (H5Pset_type_conv_cb(dxpl_id, except_func, &fill_value) < 0)
             goto error;
         else
@@ -9369,14 +9104,8 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
         }
 
         /* Print errors */
-        if (0 == fails_this_test++) {
-            if (run_test == TEST_NORMAL) {
-                H5_FAILED();
-            }
-            else if (run_test == TEST_DENORM || run_test == TEST_SPECIAL) {
-                H5_WARNING();
-            }
-        }
+        if (0 == fails_this_test++)
+            H5_FAILED();
         printf("    elmt %u: \n", (unsigned)j);
 
         printf("        src = ");
@@ -9744,13 +9473,8 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
                 break;
         }
 
-        /* If the source is normalized values, print out error message; if it is
-         * denormalized or special values, print out warning message.*/
         if (++fails_all_tests >= max_fails) {
-            if (run_test == TEST_NORMAL)
-                puts("    maximum failures reached, aborting test...");
-            else if (run_test == TEST_DENORM || run_test == TEST_SPECIAL)
-                puts("    maximum warnings reached, aborting test...");
+            puts("    maximum failures reached, aborting test...");
             puts("    (dst is library's conversion output. ans is compiler's conversion output.)");
 
             goto done;
@@ -9775,12 +9499,7 @@ done:
 
     reset_hdf5(); /*print statistics*/
 
-    /* If the source is normalized floating values, treat the failures as error;
-     * if it is denormalized or special floating values, treat the failure as warning.*/
-    if (run_test == TEST_NORMAL)
-        return (int)fails_all_tests;
-    else if (run_test == TEST_DENORM || run_test == TEST_SPECIAL)
-        return 0;
+    return (int)fails_all_tests;
 
 error:
     if (buf)
@@ -9794,12 +9513,7 @@ error:
 
     reset_hdf5(); /*print statistics*/
 
-    if (run_test == TEST_NORMAL)
-        return MAX((int)fails_all_tests, 1);
-    else {
-        assert(run_test == TEST_DENORM || run_test == TEST_SPECIAL);
-        return 1;
-    }
+    return MAX((int)fails_all_tests, 1);
 }
 
 /*-------------------------------------------------------------------------
@@ -11134,8 +10848,6 @@ main(void)
 
     /* Test a few special values for hardware float-integer conversions */
     nerrors += (unsigned long)test_particular_fp_integer();
-    nerrors += (unsigned long)test_fp_int_bounds();
-    nerrors += (unsigned long)test_float16_int();
 
     /*----------------------------------------------------------------------
      * Software tests
