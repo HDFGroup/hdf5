@@ -46,6 +46,15 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Faster chunked dataset I/O when the selection is in a single chunk
+
+   When all elements selected in a chunked dataset fall in a single chunk but the
+   memory and file selections differ in shape, for example a 1 x N memory buffer
+   written to an N x 1 block of the dataset, the library built that chunk's memory
+   selection one element at a time. It now uses the whole memory selection directly,
+   as it already did when the selections had the same shape. Writing 64 chunks of
+   4 Mi integers this way (the `io_perf` test) takes 7 s instead of 64 s.
+
 ## Parallel Library
 
 ## Fortran Library
