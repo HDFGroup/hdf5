@@ -589,10 +589,11 @@ static herr_t
 H5P__dcrt_layout_dec(const void **_pp, void *value)
 {
     const H5O_layout_t *layout;                               /* Storage layout */
-    H5O_layout_t        tmp_layout = H5D_CRT_LAYOUT_DEF;      /* Temporary local layout structure */
+    H5O_layout_t        tmp_layout;                           /* Temporary local layout structure */
     H5D_layout_t        type;                                 /* Layout type */
     unsigned            version   = H5D_CRT_LAYOUT_VERSION_0; /* Version of this property list encoding */
     const uint8_t     **pp        = (const uint8_t **)_pp;
+    bool                free_virt = false;   /* Whether tmp_layout holds VDS mappings to release on error */
     herr_t              ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -685,6 +686,7 @@ H5P__dcrt_layout_dec(const void **_pp, void *value)
                 if (NULL == (tmp_layout.storage.u.virt.list = (H5O_storage_virtual_ent_t *)H5MM_calloc(
                                  (size_t)nentries * sizeof(H5O_storage_virtual_ent_t))))
                     HGOTO_ERROR(H5E_PLIST, H5E_CANTALLOC, FAIL, "unable to allocate heap block");
+                free_virt                             = true;
                 tmp_layout.storage.u.virt.list_nalloc = (size_t)nentries;
                 tmp_layout.storage.u.virt.list_nused  = (size_t)nentries;
 
@@ -831,11 +833,10 @@ H5P__dcrt_layout_dec(const void **_pp, void *value)
     H5MM_memcpy(value, layout, sizeof(H5O_layout_t));
 
 done:
-    if (ret_value < 0) {
-        if (type == H5D_VIRTUAL && tmp_layout.storage.u.virt.list)
-            if (H5D__virtual_reset_layout(&tmp_layout) < 0)
-                HDONE_ERROR(H5E_PLIST, H5E_CANTRESET, FAIL, "unable to reset virtual layout");
-    }
+    /* Release partially decoded VDS mappings (names, selections, hash tables) on failure */
+    if (ret_value < 0 && free_virt)
+        if (H5D__virtual_reset_layout(&tmp_layout) < 0)
+            HDONE_ERROR(H5E_PLIST, H5E_CANTRESET, FAIL, "unable to reset virtual layout");
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5P__dcrt_layout_dec() */
