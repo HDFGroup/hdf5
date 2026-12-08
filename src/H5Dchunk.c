@@ -1605,6 +1605,20 @@ H5D__chunk_io_init_selections(H5D_io_info_t *io_info, H5D_dset_io_info_t *dinfo)
             if (H5D__create_piece_mem_map_1d(dinfo) < 0)
                 HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "unable to create file chunk selections");
         } /* end else-if */
+        else if (H5SL_count(fm->dset_sel_pieces) == 1) {
+            H5D_piece_info_t *piece_info; /* Pointer to the only piece's information */
+
+            /* All selected elements are in a single chunk, so that chunk's
+             * memory selection is the whole memory selection, whatever the
+             * shapes of the two selections. This avoids building it one
+             * element at a time below.
+             */
+            fm->mchunk_tmpl = NULL;
+            piece_info      = (H5D_piece_info_t *)H5SL_item(H5SL_first(fm->dset_sel_pieces));
+            assert(piece_info);
+            piece_info->mspace        = dinfo->mem_space;
+            piece_info->mspace_shared = true;
+        } /* end else-if */
         else {
             H5S_sel_iter_op_t iter_op;   /* Operator for iteration */
             size_t            elmt_size; /* Memory datatype size */
