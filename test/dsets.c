@@ -22556,6 +22556,39 @@ error:
 } /* end test_cannot_apply() */
 
 /*-------------------------------------------------------------------------
+ * Function:    smoke_test_config
+ *
+ * Purpose:     Decide whether main() runs the file-based tests for one
+ *              combination of paged aggregation, minimized dataset object
+ *              headers, file format low bound and internal threading at
+ *              the smoke-test express level.
+ *
+ *              Running all combinations repeats the tests 48 times, which
+ *              takes hours on slow hosts, such as emulated ones. These four
+ *              cover each setting at least once:
+ *
+ *                - earliest format
+ *                - latest format
+ *                - latest format with internal threads
+ *                - latest format with paged aggregation and minimized
+ *                  dataset object headers
+ *
+ * Return:      true to run the tests, false to skip them
+ *
+ *-------------------------------------------------------------------------
+ */
+static bool
+smoke_test_config(unsigned paged, unsigned minimized_ohdr, H5F_libver_t low, unsigned use_threads)
+{
+    if (low == H5F_LIBVER_EARLIEST)
+        return !paged && !minimized_ohdr && !use_threads;
+    if (low == H5F_LIBVER_LATEST)
+        return (!paged && !minimized_ohdr) || (paged && minimized_ohdr && !use_threads);
+
+    return false;
+} /* end smoke_test_config() */
+
+/*-------------------------------------------------------------------------
  * Function:    main
  *
  * Purpose:     Tests the dataset interface (H5D)
@@ -22582,10 +22615,13 @@ main(void)
     bool         contig_addr_vfd; /* Whether VFD used has a contiguous address space */
     bool         driver_is_default_compatible;
     bool         driver_readwrite_no_h5_calls;
+    int          express_test; /* Express test setting */
     int          i;
 
     /* Don't run this test using certain file drivers */
     driver_name = h5_get_test_driver_name();
+
+    express_test = h5_get_testexpress();
 
     /* Current VFD that does not support contiguous address space */
     contig_addr_vfd = (bool)(strcmp(driver_name, "split") != 0 && strcmp(driver_name, "multi") != 0);
@@ -22674,6 +22710,13 @@ main(void)
                 /* Test with and without threads */
                 for (threads = false; threads <= true; threads++) {
 #endif /* H5_HAVE_THREADS */
+
+                    /* At the smoke-test level, run only a subset of the
+                     * configurations (see smoke_test_config())
+                     */
+                    if (express_test >= H5_TEST_EXPRESS_SMOKE_TEST &&
+                        !smoke_test_config(paged, minimized_ohdr, low, threads))
+                        continue;
 
                     /* Print partial message about file format */
                     printf("\nTesting with %s file format", h5_get_version_string(low));
