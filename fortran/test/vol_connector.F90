@@ -237,6 +237,7 @@ END MODULE VOL_TMOD
 PROGRAM vol_connector
 
   USE VOL_TMOD
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY : OUTPUT_UNIT
 
   IMPLICIT NONE
   INTEGER :: total_error = 0
@@ -284,6 +285,9 @@ PROGRAM vol_connector
   WRITE(*, fmt = '(I4)', advance='NO') total_error
   WRITE(*, fmt = '(A)' ) ' error(s) ! '
   WRITE(*,'(18X,A)') '============================================'
+  ! Some runtimes (e.g. gfortran on OpenBSD with libpthread loaded) lose
+  ! buffered output at exit, and ctest looks for the summary line above.
+  FLUSH(OUTPUT_UNIT)
 
   CALL h5close_f(error)
 
