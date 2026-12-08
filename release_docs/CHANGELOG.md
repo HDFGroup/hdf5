@@ -129,7 +129,7 @@ Fixes GitHub issue #6757.
 
 ## Configuration
 
-### Fixed the parallel Fortran build against MPICH 5 (MPI ABI work)
+### Fixed the parallel Fortran build against development MPICH (5.1)
 
    Development MPICH declares `MPI_Fint` and the `MPI_*_c2f()`/`MPI_*_f2c()`
    API only when `MPI_FORTRAN` is defined. The CMake probe for `MPI_Comm_c2f`

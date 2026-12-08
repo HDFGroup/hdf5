@@ -208,7 +208,7 @@ if (BUILD_STATIC_LIBS)
   TARGET_C_PROPERTIES (${HDF5_F90_C_LIB_TARGET} STATIC)
   target_link_libraries (${HDF5_F90_C_LIB_TARGET} PUBLIC ${HDF5_LIB_TARGET})
   if (HDF5_ENABLE_PARALLEL)
-    # MPICH 5 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
+    # MPICH 5.1 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIB_TARGET} PRIVATE MPI_FORTRAN)
     target_link_libraries (${HDF5_F90_C_LIB_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
   endif ()
@@ -233,7 +233,7 @@ if (BUILD_SHARED_LIBS)
   TARGET_C_PROPERTIES (${HDF5_F90_C_LIBSH_TARGET} SHARED)
   target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PUBLIC ${HDF5_LIBSH_TARGET})
   if (HDF5_ENABLE_PARALLEL)
-    # MPICH 5 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
+    # MPICH 5.1 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIBSH_TARGET} PRIVATE MPI_FORTRAN)
     target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
   endif ()

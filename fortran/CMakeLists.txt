@@ -24,7 +24,7 @@ if (H5_HAVE_PARALLEL)
       get_filename_component (_h5_mpi_fc_dir "${CMAKE_Fortran_COMPILER}" DIRECTORY)
     endif ()
     find_library (H5_MPIFORT_LIBRARY NAMES mpifort
-        PATHS "${_h5_mpi_fc_dir}/../lib" "${_h5_mpi_fc_dir}/../lib64" NO_DEFAULT_PATH)
+        PATHS "${_h5_mpi_fc_dir}/../lib" "${_h5_mpi_fc_dir}/../lib64" NO_DEFAULT_PATH NO_CACHE)
     if (H5_MPIFORT_LIBRARY)
       set (H5_MPI_Fortran_C_LIBRARIES ${H5_MPIFORT_LIBRARY})
     endif ()
