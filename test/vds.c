@@ -12402,6 +12402,47 @@ error:
     return 1;
 } /* end test_dapl_values() */
 
+/* Search state for error_stack_has_msg() */
+typedef struct {
+    const char *msg;   /* Text to look for in an error description */
+    bool        found; /* Whether any entry on the stack contains it */
+} error_msg_search_t;
+
+static herr_t
+error_stack_has_msg_cb(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err_desc, void *client_data)
+{
+    error_msg_search_t *search = (error_msg_search_t *)client_data;
+
+    if (err_desc->desc && strstr(err_desc->desc, search->msg))
+        search->found = true;
+
+    return 0;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    error_stack_has_msg
+ *
+ * Purpose:     Check whether the default error stack holds an entry whose
+ *              description contains MSG, so a test can verify that a call
+ *              failed for the expected reason and not merely that it failed.
+ *              Call it right after the failing call: the next API call that
+ *              clears the error stack discards the entries.
+ *
+ * Return:      true if found, false otherwise
+ *
+ *-------------------------------------------------------------------------
+ */
+static bool
+error_stack_has_msg(const char *msg)
+{
+    error_msg_search_t search = {msg, false};
+
+    if (H5Ewalk2(H5E_DEFAULT, H5E_WALK_DOWNWARD, error_stack_has_msg_cb, &search) < 0)
+        return false;
+
+    return search.found;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_corrupt_entry_count
  *
@@ -12528,11 +12569,15 @@ test_corrupt_entry_count(hid_t fapl)
         H5Dclose(dset);
         TEST_ERROR;
     }
+    if (!error_stack_has_msg("virtual dataset mapping count overflows allocation size"))
+        FAIL_PUTS_ERROR("    H5Dopen2 did not reject the overflowing mapping count");
     if (H5Fclose(file) < 0)
         TEST_ERROR;
     file = H5I_INVALID_HID;
 
-    /* 4. Test entry count exceeding heap block size (e.g. 50000) */
+    /* 4. Test entry count exceeding heap block size (e.g. 50000).  Without the
+     * block size check this count would still fail later, when decoding runs
+     * off the end of the heap block, so check that it is rejected up front. */
     large_count = 50000;
     for (unsigned u = 0; u < 8; u++)
         buf[gcol_offset + 33 + u] = (uint8_t)((large_count >> (8 * u)) & 0xFF);
@@ -12558,6 +12603,8 @@ test_corrupt_entry_count(hid_t fapl)
         H5Dclose(dset);
         TEST_ERROR;
     }
+    if (!error_stack_has_msg("virtual dataset mapping count exceeds global heap block size"))
+        FAIL_PUTS_ERROR("    H5Dopen2 did not reject the mapping count against the heap block size");
     if (H5Fclose(file) < 0)
         TEST_ERROR;
     file = H5I_INVALID_HID;
@@ -12610,6 +12657,8 @@ test_corrupt_entry_count(hid_t fapl)
             H5Pclose(dec_dcpl);
             TEST_ERROR;
         }
+        if (!error_stack_has_msg("virtual dataset mapping count overflows allocation size"))
+            FAIL_PUTS_ERROR("    H5Pdecode did not reject the overflowing mapping count");
 
         free(pbuf);
         if (H5Pclose(test_dcpl) < 0)
@@ -12643,6 +12692,109 @@ error:
     H5E_END_TRY
     return 1;
 } /* end test_corrupt_entry_count() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_decode_partial_virtual_layout
+ *
+ * Purpose:     Verify that H5Pdecode() fails cleanly when an encoded DCPL's
+ *              VDS mapping list is corrupted part-way through, after earlier
+ *              mappings have been fully decoded.  The mappings decoded before
+ *              the failure (names, selections, hash table entries) must be
+ *              released: a leak or double free here is reported when the
+ *              test runs under AddressSanitizer / LeakSanitizer.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_decode_partial_virtual_layout(void)
+{
+    const char *dset_names[3] = {"dsetA", "dsetB", "dsetC"};
+    hid_t       dcpl          = H5I_INVALID_HID;
+    hid_t       dec_dcpl      = H5I_INVALID_HID;
+    hid_t       vspace        = H5I_INVALID_HID;
+    hid_t       srcspace      = H5I_INVALID_HID;
+    hsize_t     vdims[1]      = {3};
+    hsize_t     one           = 1;
+    hsize_t     start;
+    uint8_t    *pbuf      = NULL;
+    size_t      pbuf_size = 0;
+    size_t      off;
+    bool        patched = false;
+
+    TESTING("VDS: H5Pdecode failing part-way through the mapping list");
+
+    /* Build a DCPL with three one-element mappings */
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if ((vspace = H5Screate_simple(1, vdims, NULL)) < 0)
+        TEST_ERROR;
+    if ((srcspace = H5Screate_simple(1, &one, NULL)) < 0)
+        TEST_ERROR;
+    for (start = 0; start < 3; start++) {
+        if (H5Sselect_hyperslab(vspace, H5S_SELECT_SET, &start, NULL, &one, NULL) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(dcpl, vspace, "source.h5", dset_names[start], srcspace) < 0)
+            TEST_ERROR;
+    }
+
+    /* Encode it */
+    if (H5Pencode2(dcpl, NULL, &pbuf_size, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    if (NULL == (pbuf = (uint8_t *)malloc(pbuf_size)))
+        TEST_ERROR;
+    if (H5Pencode2(dcpl, pbuf, &pbuf_size, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+
+    /* Change the second mapping's source dataset name from "dsetB" to "dse%q".
+     * "%q" is not a valid format specifier, so decoding fails while parsing
+     * that name, after the first mapping and part of the second are built. */
+    for (off = 0; off + sizeof("dsetB") <= pbuf_size; off++)
+        if (0 == memcmp(pbuf + off, "dsetB", sizeof("dsetB"))) {
+            pbuf[off + 3] = '%';
+            pbuf[off + 4] = 'q';
+            patched       = true;
+            break;
+        }
+    if (!patched)
+        FAIL_PUTS_ERROR("    couldn't locate the encoded source dataset name");
+
+    H5E_BEGIN_TRY
+    {
+        dec_dcpl = H5Pdecode(pbuf);
+    }
+    H5E_END_TRY
+    if (dec_dcpl >= 0)
+        FAIL_PUTS_ERROR("    H5Pdecode accepted a corrupted mapping list");
+    if (!error_stack_has_msg("can't parse source dataset name"))
+        FAIL_PUTS_ERROR("    H5Pdecode did not fail while decoding the second mapping");
+
+    free(pbuf);
+    pbuf = NULL;
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR;
+    if (H5Sclose(vspace) < 0)
+        TEST_ERROR;
+    if (H5Sclose(srcspace) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    free(pbuf);
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dec_dcpl);
+        H5Pclose(dcpl);
+        H5Sclose(vspace);
+        H5Sclose(srcspace);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_decode_partial_virtual_layout() */
 
 /*-------------------------------------------------------------------------
  * Function:    main
@@ -12702,6 +12854,9 @@ main(void)
 
     /* Test rejecting corrupt and overflowing VDS entry counts */
     nerrors += test_corrupt_entry_count(vds_fapl);
+
+    /* Test releasing partially decoded VDS mappings when H5Pdecode fails */
+    nerrors += test_decode_partial_virtual_layout();
 
     /* Loop through all the combinations of low/high version bounds */
     for (low = H5F_LIBVER_EARLIEST; low < H5F_LIBVER_NBOUNDS; low++) {
