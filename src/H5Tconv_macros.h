@@ -851,12 +851,18 @@ typedef struct H5T_conv_hw_t {
             *(D) = (DT)(*(S));                                                                               \
     }
 
-/* The range checks compare in H5T_CONV_Fx_CMP_TYPE(STYPE) rather than ST */
+/* D_MAX rounds up to D_MAX + 1 in a floating type with fewer mantissa bits
+ * than DT has value bits (e.g. float to int), so a source equal to the
+ * converted D_MAX is out of range and the upper bound is inclusive.  When the
+ * converted D_MAX is exact, saturating gives the same result as the cast.
+ * D_MIN is zero or a power of two, so it converts exactly.  The range checks
+ * compare in H5T_CONV_Fx_CMP_TYPE(STYPE) rather than ST.
+ */
 #define H5T_CONV_Fx_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
     {                                                                                                        \
         typedef H5T_CONV_Fx_CMP_TYPE(STYPE) fx_cmp_t;                                                        \
                                                                                                              \
-        if ((fx_cmp_t)(*(S)) > (fx_cmp_t)(D_MAX))                                                            \
+        if ((fx_cmp_t)(*(S)) >= (fx_cmp_t)(D_MAX))                                                           \
             *(D) = (DT)(D_MAX);                                                                              \
         else if ((fx_cmp_t)(*(S)) < (fx_cmp_t)(D_MIN))                                                       \
             *(D) = (DT)(D_MIN);                                                                              \
@@ -1537,10 +1543,11 @@ typedef struct H5T_conv_hw_t {
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, double, D_MIN, D_MAX)
 #define H5T_CONV_Zx_LDOUBLE_COMPLEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                           \
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, long double, D_MIN, D_MAX)
+/* See H5T_CONV_Fx_NOEX_CORE for why the upper bound is inclusive */
 #define H5T_CONV_Zx_NOEX_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, SBT, D_MIN, D_MAX)                             \
     {                                                                                                        \
         H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
-        if ((sr_val) > (SBT)(D_MAX))                                                                         \
+        if ((sr_val) >= (SBT)(D_MAX))                                                                        \
             *(D) = (DT)(D_MAX);                                                                              \
         else if ((sr_val) < (SBT)(D_MIN))                                                                    \
             *(D) = (DT)(D_MIN);                                                                              \
