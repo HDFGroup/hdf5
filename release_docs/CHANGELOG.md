@@ -80,9 +80,10 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    Conversions from `_Float16` to `unsigned short`, `int`, `unsigned int`, `long`,
    `unsigned long`, `long long` and `unsigned long long` used a plain C cast on the
-   assumption that a wide enough integer cannot overflow. Negative values converted
-   to unsigned types wrapped around (-1 gave `UINT_MAX`), infinities were cast out of
-   range, and a registered conversion exception callback was never called. These
+   assumption that a wide enough integer cannot overflow. Out-of-range values,
+   such as infinities and negative values for unsigned types, were cast with
+   undefined, platform-dependent results (on x86-64, -1 gave `UINT_MAX` but +Inf
+   gave 0), and a registered conversion exception callback was never called. These
    conversions now saturate out-of-range values and report range and truncation
    exceptions to the callback, like the other floating-point to integer conversions.
 

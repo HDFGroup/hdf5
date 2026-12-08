@@ -6707,7 +6707,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(USHRT_MAX))
+            if ((float)f16 >= (float)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (f16 <= (H5__Float16)0)
                 aligned = 0;
@@ -6851,9 +6851,9 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(INT_MAX))
+            if ((float)f16 >= (float)(INT_MAX))
                 aligned = INT_MAX;
-            else if (f16 <= (H5__Float16)(INT_MIN))
+            else if ((float)f16 < (float)(INT_MIN))
                 aligned = INT_MIN;
             else
                 aligned = (int)f16;
@@ -6995,7 +6995,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(UINT_MAX))
+            if ((float)f16 >= (float)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (f16 <= (H5__Float16)0)
                 aligned = 0;
@@ -7139,9 +7139,9 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(LONG_MAX))
+            if ((float)f16 >= (float)(LONG_MAX))
                 aligned = LONG_MAX;
-            else if (f16 <= (H5__Float16)(LONG_MIN))
+            else if ((float)f16 < (float)(LONG_MIN))
                 aligned = LONG_MIN;
             else
                 aligned = (long)f16;
@@ -7283,7 +7283,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(ULONG_MAX))
+            if ((float)f16 >= (float)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (f16 <= (H5__Float16)0)
                 aligned = 0;
@@ -7427,9 +7427,9 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(LLONG_MAX))
+            if ((float)f16 >= (float)(LLONG_MAX))
                 aligned = LLONG_MAX;
-            else if (f16 <= (H5__Float16)(LLONG_MIN))
+            else if ((float)f16 < (float)(LLONG_MIN))
                 aligned = LLONG_MIN;
             else
                 aligned = (long long)f16;
@@ -7571,7 +7571,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 >= (H5__Float16)(ULLONG_MAX))
+            if ((float)f16 >= (float)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (f16 <= (H5__Float16)0)
                 aligned = 0;

@@ -767,11 +767,18 @@ typedef struct H5T_conv_hw_t {
         H5T_CONV(H5T_CONV_xF, STYPE, DTYPE, ST, DT, D_MIN, D_MAX, Y)                                         \
     } while (0)
 
-/* True when the integer bound BOUND converted to floating-point type ST is
- * infinite: only zero and the infinities are unchanged by halving, and halving
- * never overflows or underflows here.  A constant expression.
+/* Type in which the H5T_CONV_Fx macros compare a source value with the
+ * destination's bounds.  Converting an integer to a floating type that can't
+ * represent it is undefined behavior, and _Float16 can't represent integers
+ * beyond 65504, so _Float16 values are compared as float: the bounds of every
+ * native integer type fit in float, and every _Float16 value converts to it
+ * exactly.
  */
-#define H5T_CONV_FP_BOUND_IS_INF(ST, BOUND) ((ST)(BOUND) != (ST)0 && (ST)(BOUND) / (ST)2 == (ST)(BOUND))
+#define H5T_CONV_Fx_CMP_TYPE(STYPE)  H5_GLUE(H5T_CONV_Fx_CMP_TYPE_, STYPE)
+#define H5T_CONV_Fx_CMP_TYPE_FLOAT16 float
+#define H5T_CONV_Fx_CMP_TYPE_FLOAT   float
+#define H5T_CONV_Fx_CMP_TYPE_DOUBLE  double
+#define H5T_CONV_Fx_CMP_TYPE_LDOUBLE long double
 
 /* Quincey added the condition branch (else if (*(S) != (ST)((DT)(*(S))))).
  * It handles a special situation when the source is "float" and assigned the value
@@ -781,15 +788,18 @@ typedef struct H5T_conv_hw_t {
  * (ST)(D_MAX))) is for some compilers like Sun, HP, IBM, and SGI where under
  * the same situation the "int" doesn't overflow.  SLU - 2005/9/12
  *
- * D_MIN is zero or a power of two, so (ST)(D_MIN) is exact unless it overflows
- * to -Inf, as INT_MIN does in _Float16.  A source of -Inf is then below D_MIN
- * but not below (ST)(D_MIN), so the low range check also matches it when
- * H5T_CONV_FP_BOUND_IS_INF says the bound overflowed.
+ * The range and truncation checks compare in H5T_CONV_Fx_CMP_TYPE(STYPE)
+ * rather than ST.  For the truncation check this also avoids a Clang bug on
+ * AArch64, where converting a _Float16 to int and back to _Float16 goes
+ * through a 16-bit integer, so values beyond 32767 seemed truncated.
  */
 #define H5T_CONV_Fx_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                           \
     {                                                                                                        \
+        typedef H5T_CONV_Fx_CMP_TYPE(STYPE) fx_cmp_t;                                                        \
         H5T_conv_ret_t except_ret;                                                                           \
-        if (*(S) > (ST)(D_MAX) || (sprec < dprec && *(S) == (ST)(D_MAX))) {                                  \
+                                                                                                             \
+        if ((fx_cmp_t)(*(S)) > (fx_cmp_t)(D_MAX) ||                                                          \
+            (sprec < dprec && (fx_cmp_t)(*(S)) == (fx_cmp_t)(D_MAX))) {                                      \
             /* Prepare & restore library for user callback */                                                \
             H5_BEFORE_USER_CB(FAIL)                                                                          \
                 {                                                                                            \
@@ -805,7 +815,7 @@ typedef struct H5T_conv_hw_t {
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "can't handle conversion exception");       \
             /* if(except_ret==H5T_CONV_HANDLED): Fall through, user handled it */                            \
         }                                                                                                    \
-        else if (*(S) < (ST)(D_MIN) || (H5T_CONV_FP_BOUND_IS_INF(ST, D_MIN) && *(S) == (ST)(D_MIN))) {       \
+        else if ((fx_cmp_t)(*(S)) < (fx_cmp_t)(D_MIN)) {                                                     \
             /* Prepare & restore library for user callback */                                                \
             H5_BEFORE_USER_CB(FAIL)                                                                          \
                 {                                                                                            \
@@ -821,7 +831,7 @@ typedef struct H5T_conv_hw_t {
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "can't handle conversion exception");       \
             /* if(except_ret==H5T_CONV_HANDLED): Fall through, user handled it */                            \
         }                                                                                                    \
-        else if (*(S) != (ST)((DT)(*(S)))) {                                                                 \
+        else if ((fx_cmp_t)(*(S)) != (fx_cmp_t)((DT)(*(S)))) {                                               \
             /* Prepare & restore library for user callback */                                                \
             H5_BEFORE_USER_CB(FAIL)                                                                          \
                 {                                                                                            \
@@ -841,18 +851,20 @@ typedef struct H5T_conv_hw_t {
             *(D) = (DT)(*(S));                                                                               \
     }
 
-/* (ST)(D_MAX) rounds up to D_MAX + 1 when ST has fewer mantissa bits than DT
- * has value bits (e.g. float to int), and (ST)(D_MAX) and (ST)(D_MIN)
- * overflow to +/-Inf when ST's range is narrower than DT's (e.g. _Float16 to
- * int).  Either way a source equal to one of them is out of range, so both
- * bounds are inclusive.  When a bound is exact, saturating gives the same
- * result as the cast.
+/* D_MAX rounds up to D_MAX + 1 in a floating type with fewer mantissa bits
+ * than DT has value bits (e.g. float to int), so a source equal to the
+ * converted D_MAX is out of range and the upper bound is inclusive.  When the
+ * converted D_MAX is exact, saturating gives the same result as the cast.
+ * D_MIN is zero or a power of two, so it converts exactly.  The range checks
+ * compare in H5T_CONV_Fx_CMP_TYPE(STYPE) rather than ST.
  */
 #define H5T_CONV_Fx_NOEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                                      \
     {                                                                                                        \
-        if (*(S) >= (ST)(D_MAX))                                                                             \
+        typedef H5T_CONV_Fx_CMP_TYPE(STYPE) fx_cmp_t;                                                        \
+                                                                                                             \
+        if ((fx_cmp_t)(*(S)) >= (fx_cmp_t)(D_MAX))                                                           \
             *(D) = (DT)(D_MAX);                                                                              \
-        else if (*(S) <= (ST)(D_MIN))                                                                        \
+        else if ((fx_cmp_t)(*(S)) < (fx_cmp_t)(D_MIN))                                                       \
             *(D) = (DT)(D_MIN);                                                                              \
         else                                                                                                 \
             *(D) = (DT)(*(S));                                                                               \
@@ -1531,13 +1543,13 @@ typedef struct H5T_conv_hw_t {
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, double, D_MIN, D_MAX)
 #define H5T_CONV_Zx_LDOUBLE_COMPLEX_CORE(STYPE, DTYPE, S, D, ST, DT, D_MIN, D_MAX)                           \
     H5T_CONV_Zx_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, long double, D_MIN, D_MAX)
-/* See H5T_CONV_Fx_NOEX_CORE for why the bounds are inclusive */
+/* See H5T_CONV_Fx_NOEX_CORE for why the upper bound is inclusive */
 #define H5T_CONV_Zx_NOEX_CORE_IMP(STYPE, DTYPE, S, D, ST, DT, SBT, D_MIN, D_MAX)                             \
     {                                                                                                        \
         H5T_CONV_##STYPE##_REALVAL(S); /* Extract "real" part of complex number */                           \
         if ((sr_val) >= (SBT)(D_MAX))                                                                        \
             *(D) = (DT)(D_MAX);                                                                              \
-        else if ((sr_val) <= (SBT)(D_MIN))                                                                   \
+        else if ((sr_val) < (SBT)(D_MIN))                                                                    \
             *(D) = (DT)(D_MIN);                                                                              \
         else                                                                                                 \
             *(D) = (DT)((sr_val));                                                                           \
