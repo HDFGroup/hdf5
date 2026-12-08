@@ -8165,13 +8165,11 @@ test_failed_close_removes_id(void)
 
     h5_fixname(FAILED_CLOSE_FILE, fapl_id, filename, sizeof(filename));
 
-    /* Check that the native VOL connector is in use */
-    fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id);
-    CHECK(fid, H5I_INVALID_HID, "H5Fcreate");
-    ret = h5_using_native_vol(fapl_id, fid, &vol_is_native);
+    /* Check that the top-most VOL connector is the native one.  A
+     * pass-through connector stacked on the native connector keeps a file's
+     * ID after a failed close, so the stack as a whole is not checked. */
+    ret = h5_using_native_vol(fapl_id, H5I_INVALID_HID, &vol_is_native);
     CHECK(ret, FAIL, "h5_using_native_vol");
-    ret = H5Fclose(fid);
-    CHECK(ret, FAIL, "H5Fclose");
     if (!vol_is_native) {
         MESSAGE(5, (" -- SKIPPED: requires the native VOL connector --\n"));
         goto cleanup;
