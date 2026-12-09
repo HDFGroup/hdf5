@@ -42,6 +42,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # 🚀 New Features & Improvements
 
+### Added a Linux ARM64 binary that runs on glibc 2.28 and newer
+
+   Releases now also carry `hdf5-<version>-linux-aarch64_gcc.tar.gz`, the ARM64 (aarch64)
+   counterpart of `hdf5-<version>-linux-x86_64_gcc.tar.gz`. It is built the same way, in an
+   AlmaLinux 8 container with gcc-toolset-14, natively on an ARM64 runner, and has the same
+   **glibc 2.28** requirement, which CI checks just as it does for x86_64.
+
 ## Configuration
 
 ## Library
@@ -161,6 +168,18 @@ Fixes GitHub issue #6757.
    `H5_HAVE_DARWIN` is now defined for these platforms too.
 
    Fixes GitHub issue #6917
+
+### Fixed shared library test failures on Cygwin
+
+   Cygwin builds PE DLLs, but the public API was not declared with
+   `__declspec(dllimport)`, so the address of a library function taken by an
+   application, such as `H5Eprint1`, did not compare equal to the address the
+   library itself uses. The API is now decorated the same way as with MSVC, which
+   fixes the `cache_api` and `err_compat` tests. Test helper programs started by
+   `runExecute.cmake` now also find the HDF5 DLLs through `PATH`, which fixes the
+   `accum` test.
+
+   Addresses GitHub issue #5067
 
 ## Tools
 
