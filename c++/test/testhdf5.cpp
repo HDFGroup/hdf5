@@ -75,6 +75,7 @@ main(int argc, char *argv[])
         AddTest("tarray", test_array, NULL, cleanup_array, NULL, 0, "Array Datatypes");
         AddTest("tcompound", test_compound, NULL, cleanup_compound, NULL, 0, "Compound Data Types");
         AddTest("tdspl", test_dsproplist, NULL, cleanup_dsproplist, NULL, 0, "Dataset Property List");
+        AddTest("tproplist", test_proplist, NULL, cleanup_proplist, NULL, 0, "Property Lists");
         AddTest("tfilter", test_filters, NULL, cleanup_filters, NULL, 0, "Various Filters");
         AddTest("tlinks", test_links, NULL, cleanup_links, NULL, 0, "Various Links");
         /* Comment out tests that are not done yet. - BMR, Feb 2001
@@ -83,6 +84,7 @@ main(int argc, char *argv[])
                 AddTest("vltypes", test_vltypes, NULL, cleanup_vltypes, NULL, 0, "Variable-Length Datatypes");
         */
         AddTest("iterate", test_iterate, NULL, cleanup_iterate, NULL, 0, "Group & Attribute Iteration");
+        AddTest("tmisc", test_misc, NULL, cleanup_misc, NULL, 0, "Miscellaneous API Functions");
         /*
                 AddTest("genprop", test_genprop, NULL, cleanup_genprop, NULL, 0, "Generic Properties");
                 AddTest("id", test_ids, NULL, NULL, NULL, 0, "User-Created Identifiers");
