@@ -47,7 +47,7 @@ jobs:
         run: choco install ninja
 
       - name: Install CMake
-        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -57,7 +57,7 @@ jobs:
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@3417e34f1394a16723d7913c236642c24e95fd5a # v1
+        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
         with:
           mpi: ${{ matrix.mpi }}
 
@@ -113,7 +113,7 @@ jobs:
         shell: pwsh
 
       - name: Create options file (${{ matrix.mpi }})
-        uses: "DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -152,7 +152,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (${{ matrix.mpi }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.mpi }}-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -178,14 +178,14 @@ jobs:
           sudo apt install libaec0 libaec-dev
 
       - name: Install CMake
-        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@3417e34f1394a16723d7913c236642c24e95fd5a # v1
+        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
         with:
           mpi: ${{ matrix.mpi }}
 
@@ -233,7 +233,7 @@ jobs:
             ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (${{ matrix.mpi }})
-        uses: "DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -272,7 +272,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (${{ matrix.mpi }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.mpi }}-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -288,7 +288,7 @@ jobs:
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@3417e34f1394a16723d7913c236642c24e95fd5a # v1
+        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
         with:
           mpi: ${{ matrix.mpi }}
 
@@ -335,7 +335,7 @@ jobs:
             ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (${{ matrix.mpi }})
-        uses: "DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -374,7 +374,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (${{ matrix.mpi }})
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-${{ matrix.mpi }}-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
