@@ -71,6 +71,10 @@ static const char *FILENAME[] = {"set_extent1", "set_extent2", "set_extent3", "s
 #define RAND4_VL_NITER         40
 #define RAND4_VL_SPARSE_SWITCH 5
 
+/* Iterations of the randomized rank 4 tests, reduced at the smoke test level */
+static unsigned rand4_niter    = RAND4_NITER;
+static unsigned rand4_vl_niter = RAND4_VL_NITER;
+
 typedef enum rank4_index_t {
     RANK4_INDEX_BTREE = 0, /* Use b-tree (1/2) as chunk index */
     RANK4_INDEX_FARRAY,    /* Use fixed array as chunk index */
@@ -112,6 +116,7 @@ main(void)
     int         nerrors = 0;
     const char *driver_name;     /* File Driver value from environment */
     bool        contig_addr_vfd; /* Whether VFD used has a contiguous address space */
+    int         express_test;    /* Express test level */
 
     driver_name = h5_get_test_driver_name();
 
@@ -122,7 +127,15 @@ main(void)
     srand((unsigned)time(NULL));
 
     h5_test_init();
-    fapl = h5_fileaccess();
+    fapl         = h5_fileaccess();
+    express_test = h5_get_testexpress();
+
+    /* The randomized rank 4 tests take most of this test's run time, so run
+     * fewer iterations of them at the smoke test level */
+    if (express_test >= H5_TEST_EXPRESS_SMOKE_TEST) {
+        rand4_niter    = RAND4_NITER / 4;
+        rand4_vl_niter = RAND4_VL_NITER / 4;
+    }
 
     /* Copy the file access property list */
     if ((fapl2 = H5Pcopy(fapl)) < 0)
@@ -177,9 +190,17 @@ main(void)
 
             /* Tests which use chunked datasets */
             if (!new_format || (new_format && contig_addr_vfd)) {
-                /* Run do_ranks() with H5D_SELECTION_IO_MODE_DEFAULT/H5D_SELECTION_IO_MODE_ON */
-                nerrors += do_ranks(my_fapl, new_format, false) < 0 ? 1 : 0;
-                nerrors += do_ranks(my_fapl, new_format, true) < 0 ? 1 : 0;
+                /* Run do_ranks() with H5D_SELECTION_IO_MODE_DEFAULT/H5D_SELECTION_IO_MODE_ON.
+                 *
+                 * do_ranks() is the bulk of this test's run time. At the smoke
+                 * test level, run only one selection I/O mode for each
+                 * format/chunk cache combination, choosing them so that every
+                 * pair of settings is still tested together once.
+                 */
+                if (express_test < H5_TEST_EXPRESS_SMOKE_TEST || new_format == chunk_cache)
+                    nerrors += do_ranks(my_fapl, new_format, false) < 0 ? 1 : 0;
+                if (express_test < H5_TEST_EXPRESS_SMOKE_TEST || new_format != chunk_cache)
+                    nerrors += do_ranks(my_fapl, new_format, true) < 0 ? 1 : 0;
             }
         } /* end for */
 
@@ -2348,7 +2369,7 @@ test_random_rank4(hid_t fapl, hid_t dcpl, hid_t dxpl, bool do_fillvalue, bool di
         cdims[i] = (hsize_t)((rand() % 3) + 2);
 
     /* Pick iteration to shrink dataset to 1x1x1x1 */
-    scalar_iter = (unsigned)(rand() % RAND4_NITER);
+    scalar_iter = (unsigned)(rand() % rand4_niter);
 
     /* Generate initial dataset size, 1-10, unless using fixed array index or
      * scalar_iter is 0 */
@@ -2380,7 +2401,7 @@ test_random_rank4(hid_t fapl, hid_t dcpl, hid_t dxpl, bool do_fillvalue, bool di
         TEST_ERROR;
 
     /* Main loop */
-    for (i = 0; i < RAND4_NITER; i++) {
+    for (i = 0; i < rand4_niter; i++) {
 
         /* Generate random write buffer */
         if (writing && !zero_dim) {
@@ -2594,7 +2615,7 @@ test_random_rank4_vl(hid_t fapl, hid_t dcpl, hid_t dxpl, bool do_fillvalue, bool
         cdims[i] = (hsize_t)((rand() % 3) + 2);
 
     /* Pick iteration to shrink dataset to 1x1x1x1 */
-    scalar_iter = (unsigned)(rand() % RAND4_NITER);
+    scalar_iter = (unsigned)(rand() % rand4_niter);
 
     /* Generate initial dataset size, 1-10, unless using fixed array index or
      * scalar_iter is 0 */
@@ -2639,7 +2660,7 @@ test_random_rank4_vl(hid_t fapl, hid_t dcpl, hid_t dxpl, bool do_fillvalue, bool
         TEST_ERROR;
 
     /* Main loop */
-    for (i = 0; i < RAND4_VL_NITER; i++) {
+    for (i = 0; i < rand4_vl_niter; i++) {
 
         /* Generate random write buffer */
         if (writing && !zero_dim) {
