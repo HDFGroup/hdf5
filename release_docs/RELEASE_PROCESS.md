@@ -169,19 +169,19 @@ The entries in the Breaking Changes, Deprecations, New Features & Improvements, 
     - c) Document and assign action items resulting from a) or b), and monitor them to closure.
 19. Decide if another cycle of pre-release testing should occur based on the issue reports received and the actions taken during this cycle. If another round of testing is required (i.e. there were significant issues in pre-release testing which resulted in code changes), increment the subrelease version number and go back to step 7.2. If no further testing is required (i.e. no code changes were made and issues were documented as known issues, or code changes were trivial, unit tested, and exhaustive testing is unneeded), then proceed.
 
-
 ### 9. Finalize Release Notes (Release Manager)
 1. Perform a final review of release notes and ensure that any new changes made to the source, any new known issues discovered, and any additional tests run since the code freeze have been reflected in CHANGELOG.md and other appropriate in-source documentation files (INSTALL_*, etc.). (Refer to the sub-steps of step 3 for what to check).
-2. Reset the [CHANGELOG.md][u1] in the **support** branch (i.e. hdf5_X_Y) for the following release: delete the released fragments, replace the lines between the `towncrier release notes start` and `end` markers with the placeholder line from `develop`, and update the version number and hand-written sections. Keep `release_docs/changes/README.md` and the markers.
+2. If develop is the support branch, skip to 9.3. Reset the [CHANGELOG.md][u1] in the **support** branch (i.e. hdf5_X_Y) for the following release: delete the released fragments, replace the lines between the `towncrier release notes start` and `end` markers with the placeholder line from `develop`, and update the version number and hand-written sections. Keep `release_docs/changes/README.md` and the markers.
     - `$ git checkout hdf5_X_Y`
-    - `$ git rm -r release_docs/changes/*/`
+    - `$ git ls-tree -r --name-only origin/hdf5_X_Y_Z -- release_docs/changes | grep -v '/README.md$' | xargs -r git rm --ignore-unmatch``
     - `$ vi release_docs/CHANGELOG.md # restore the placeholder, update the version and the hand-written sections`
     - `$ git commit -a -m "Reset CHANGELOG.md in preparation for the next release."`
     - `$ git push`
     - A pull request for this change needs the `skip-changelog` label.
 3. Delete the released fragments from **develop** through a pull request with the `skip-changelog` label, so they are not listed again in the next release. Fragments backported to the release branch have the same names as in develop and are deleted too.
+    - `$ git fetch origin`
     - `$ git checkout -b remove-X.Y.Z-fragments origin/develop`
-    - `$ git ls-tree -r --name-only hdf5_X_Y_Z -- release_docs/changes | grep -v '/README.md$' | xargs git rm --ignore-unmatch`
+    - `$ git ls-tree -r --name-only origin/hdf5_X_Y_Z -- release_docs/changes | grep -v '/README.md$' | xargs -r git rm --ignore-unmatch`
     - `$ git commit -m "Remove the changelog fragments released in X.Y.Z"`
 4. Update Release Notes in **release** branch (Release Manager)
 

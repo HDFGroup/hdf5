@@ -47,6 +47,7 @@ jobs:
       has_changes: ${{ steps.check-new-commits.outputs.has-new-commits }}
       branch_ref: ${{ steps.get-branch-name.outputs.BRANCH_REF }}
       branch_sha: ${{ steps.get-branch-sha.outputs.BRANCH_SHA }}
+      branch_full_sha: ${{ steps.get-branch-sha.outputs.BRANCH_FULL_SHA }}
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -67,6 +68,7 @@ jobs:
       run: |
         SHORT_SHA=$(echo "${{ env.GITHUB_WF_SHA }}" | cut -c1-7)
         echo "BRANCH_SHA=$SHORT_SHA" >> $GITHUB_OUTPUT
+        echo "BRANCH_FULL_SHA=$GITHUB_SHA" >> $GITHUB_OUTPUT
 
     - name: Check for changed source
       id: check-new-commits
@@ -123,7 +125,11 @@ jobs:
         run: |
           cd "$GITHUB_WORKSPACE/hdfsrc"
           if [ -f release_docs/towncrier.toml ]; then
-            pipx install towncrier==24.8.0
+            grep -qx '<!-- towncrier release notes start -->' release_docs/CHANGELOG.md && grep -qx '<!-- towncrier release notes end -->' release_docs/CHANGELOG.md || { echo '::error file=release_docs/CHANGELOG.md::towncrier markers missing'; exit 1; }
+            # Hash-locked install; see .github/requirements/towncrier.in
+            python3 -m venv "$RUNNER_TEMP/towncrier"
+            "$RUNNER_TEMP/towncrier/bin/pip" install --require-hashes --only-binary :all: -r .github/requirements/towncrier.txt
+            export PATH="$RUNNER_TEMP/towncrier/bin:$PATH"
             sed -i '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/{//!d}' release_docs/CHANGELOG.md
             towncrier build --config release_docs/towncrier.toml --keep --version "$SOURCE_TAG"
           fi

@@ -15,6 +15,19 @@ maintained by hand.
 
 Contributors only add a Markdown file; towncrier is not needed to write one.
 
+Note!  Several more specific CHANGELOG headings have been consolidated into 
+corresponding general headings.  The fragment for entries that may have
+appeared under the heading in the first column should go in the directory
+in the second column, and will appear under the heading in the third column.  
+
+    High-Level APIs          ==>  hl               High-Level Library
+    C Packet Table API       ==>  hl               High-Level Library
+    Fortran API              ==>  fortran          Fortran Library
+    Fortran High-Level APIs  ==>  fortran          Fortran Library
+    F90 APIs                 ==>  fortran          Fortran Library
+    C++ APIs                 ==>  cxx              C++ Library
+    Performance              ==>  the affected component
+
 ## Where a fragment goes
 
 ```
@@ -52,8 +65,9 @@ order of these tables. Only components with entries get a heading.
 ## Naming a fragment
 
 * `<issue#>.<type>.md`, using the number of the GitHub issue the change
-  addresses, e.g. `library/6757.bugfix.md`. The issue number is known before
-  the pull request is opened, so the file never needs to be renamed.
+  addresses, e.g. `library/6757.bugfix.md` (no leading 0s). The issue number
+  is known before the pull request is opened, so the file never needs to be
+  renamed.
 * `+<branch-name>.<type>.md` when there is no issue, e.g.
   `library/+btree2-node-nrec-bound.bugfix.md`. Replace any `/` in the branch
   name with `-`.
@@ -97,6 +111,14 @@ Pull requests that need no changelog entry (CI, test-only or other internal
 changes) can be given the `skip-changelog` label by a maintainer. The label
 only removes the requirement to add a fragment; the other two checks still
 apply.
+
+The check does not require a fragment from a pull request that changes
+CHANGELOG.md, because towncrier skips its check in that case. Editing the
+hand-written sections (Executive Summary, Platforms Tested, Known Problems)
+needs no fragment. But if the same pull request also changes code, the
+check will not catch a missing fragment for that change, so reviewers
+should confirm one was added.
+
 
 To see the rendered entries locally (optional):
 

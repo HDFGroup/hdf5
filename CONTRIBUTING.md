@@ -291,6 +291,10 @@ The "Changelog" check fails for a pull request that adds no fragment. Pull reque
 that need no entry (CI, test-only, or other internal changes) can be given the
 `skip-changelog` label by a maintainer.
 
+A pull request that only edits the hand-written sections of CHANGELOG.md
+needs no fragment; one that also changes code still does, although the
+check does not enforce this (see release_docs/changes/README.md).
+
 ### Branching Strategy
 
 * **Small features:** Develop in forks of the main repository.

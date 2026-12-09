@@ -1,0 +1,12 @@
+# Input for towncrier.txt, the hash-locked requirements that
+# .github/workflows/changelog.yml, tarball.yml and release.yml install with
+#   pip install --require-hashes --only-binary :all: -r .github/requirements/towncrier.txt
+#
+# After changing this file, regenerate towncrier.txt from this directory with
+# the command at the top of towncrier.txt. --python-version must match the
+# Python on the ubuntu-latest runner.
+#
+# .github/workflows/towncrier-lock.yml updates the towncrier pin below and
+# regenerates towncrier.txt every month, and opens a pull request when either
+# changes.
+towncrier==24.8.0

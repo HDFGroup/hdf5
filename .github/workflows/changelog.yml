@@ -41,7 +41,7 @@ jobs:
           root = os.path.join("release_docs", conf["directory"])
           components = {s["path"] for s in conf["section"]}
           types = "|".join(re.escape(t["directory"]) for t in conf["type"])
-          name_re = re.compile(r"^([0-9]+|\+[A-Za-z0-9][A-Za-z0-9._-]*)\.(%s)(\.[0-9]+)?\.md$" % types)
+          name_re = re.compile(r"^([1-9][0-9]*|\+[A-Za-z0-9][A-Za-z0-9._-]*)\.(%s)(\.[2-9][0-9]*)?\.md$" % types)
           errors = []
           for dirpath, _, files in os.walk(root):
               rel_dir = os.path.relpath(dirpath, root)
@@ -61,9 +61,14 @@ jobs:
           sys.exit(1 if errors else 0)
           EOF
 
+      # towncrier and its dependencies are installed from a hash-locked
+      # requirements file (see .github/requirements/towncrier.in)
       - name: Install towncrier
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'skip-changelog') }}
-        run: pipx install towncrier==24.8.0
+        run: |
+          python3 -m venv "$RUNNER_TEMP/towncrier"
+          "$RUNNER_TEMP/towncrier/bin/pip" install --require-hashes --only-binary :all: -r .github/requirements/towncrier.txt
+          echo "$RUNNER_TEMP/towncrier/bin" >> "$GITHUB_PATH"
 
       # towncrier check also validates the type of each new fragment. It skips
       # the check when CHANGELOG.md itself is changed, e.g. to edit the
@@ -87,17 +92,29 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
+          # Prints the generated block of CHANGELOG.md at commit $1. Fails if
+          # the file cannot be read or the block's markers are missing, so
+          # that two empty blocks never compare equal.
           block() {
-            git show "$1:release_docs/CHANGELOG.md" \
-              | sed -n '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/p'
+            local text out
+            text=$(git show "$1:release_docs/CHANGELOG.md") || return 1
+            out=$(sed -n '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/p' <<<"$text")
+            [ -n "$out" ] || return 1
+            printf '%s\n' "$out"
           }
-          if block "origin/$BASE_REF" | cmp -s - <(block HEAD); then
+          read_block() {
+            block "$1" || { echo "::error::Cannot read the generated block of release_docs/CHANGELOG.md at $1." >&2; return 1; }
+          }
+          base=$(read_block "origin/$BASE_REF") || exit 1
+          head=$(read_block HEAD) || exit 1
+          if [ "$base" = "$head" ]; then
             exit 0
           fi
-          if block origin/develop | cmp -s - <(block HEAD); then
+          develop=$(read_block origin/develop) || exit 1
+          if [ "$develop" = "$head" ]; then
             echo "The generated block of CHANGELOG.md is reset to the placeholder in develop."
             exit 0
           fi
-          diff -u <(block "origin/$BASE_REF") <(block HEAD) || true
+          diff -u <(printf '%s\n' "$base") <(printf '%s\n' "$head") || true
           echo "::error::This pull request edits the generated entries in release_docs/CHANGELOG.md. Put the entry in a fragment under release_docs/changes/ instead (see release_docs/changes/README.md)."
           exit 1

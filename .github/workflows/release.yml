@@ -46,7 +46,8 @@ jobs:
   # that the branch, the tag and the tarballs all carry the same CHANGELOG.md.
   # Nothing is pushed to the default branch (develop), which is protected.
   # The job always runs (only its steps are conditional) so that the jobs
-  # that need it are not skipped.
+  # that need it are not skipped. The token is not stored by checkout and is
+  # given only to the push step, not to the step that runs towncrier.
   commit-changelog:
     needs: log-the-inputs
     name: Commit assembled CHANGELOG.md to the release branch
@@ -61,22 +62,33 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.ref_name }}
-          persist-credentials: true # Needed to push the assembled file
+          persist-credentials: false # The push step passes the token itself
 
-      - name: Assemble and push CHANGELOG.md
-        id: commit
+      - name: Assemble CHANGELOG.md
         if: ${{ github.repository_owner == 'HDFGroup' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch }}
-        env:
-          BRANCH: ${{ github.ref_name }}
         run: |
           if [ -f release_docs/towncrier.toml ]; then
-            pipx install towncrier==24.8.0
+            grep -qx '<!-- towncrier release notes start -->' release_docs/CHANGELOG.md && grep -qx '<!-- towncrier release notes end -->' release_docs/CHANGELOG.md || { echo '::error file=release_docs/CHANGELOG.md::towncrier markers missing'; exit 1; }
+            # Hash-locked install; see .github/requirements/towncrier.in
+            python3 -m venv "$RUNNER_TEMP/towncrier"
+            "$RUNNER_TEMP/towncrier/bin/pip" install --require-hashes --only-binary :all: -r .github/requirements/towncrier.txt
+            export PATH="$RUNNER_TEMP/towncrier/bin:$PATH"
             major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
             minor=$(grep '^#define H5_VERS_MINOR' src/H5public.h | awk '{print $3}')
             release=$(grep '^#define H5_VERS_RELEASE' src/H5public.h | awk '{print $3}')
             sed -i '/^<!-- towncrier release notes start -->$/,/^<!-- towncrier release notes end -->$/{//!d}' release_docs/CHANGELOG.md
             towncrier build --config release_docs/towncrier.toml --keep --version "${major}.${minor}.${release}"
           fi
+
+      # Hooks are disabled for the push, so that a hook written by an earlier
+      # step cannot see the token
+      - name: Commit and push CHANGELOG.md
+        id: commit
+        if: ${{ github.repository_owner == 'HDFGroup' && github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch }}
+        env:
+          BRANCH: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
           if git diff --quiet -- release_docs/CHANGELOG.md; then
             echo "release_docs/CHANGELOG.md is up to date"
           else
@@ -84,7 +96,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add release_docs/CHANGELOG.md
             git commit -m "Assemble CHANGELOG.md from release_docs/changes [skip ci]"
-            git push origin "HEAD:$BRANCH"
+            git -c core.hooksPath=/dev/null push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:$BRANCH"
           fi
           echo "SHA=$(git rev-parse HEAD)" >> $GITHUB_OUTPUT
 
@@ -147,7 +159,9 @@ jobs:
     with:
       file_base: ${{ needs.call-workflow-tarball.outputs.file_base }}
       file_branch: ${{ needs.call-workflow-tarball.outputs.file_branch }}
-      # Tag the commit with the assembled CHANGELOG.md when there is one
+      # On a release branch, tag the commit with the assembled CHANGELOG.md.
+      # On develop, where nothing is committed, tag the commit the tarballs
+      # were built from (its CHANGELOG.md has only the placeholder).
       file_sha: ${{ needs.commit-changelog.outputs.sha || needs.call-workflow-tarball.outputs.file_sha }}
       use_tag: ${{ needs.log-the-inputs.outputs.rel_tag }}
       use_environ: release
