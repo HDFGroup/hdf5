@@ -76,6 +76,16 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed `H5Pcopy_prop()` losing a property that exists in the destination list
+
+When the property being copied already existed in the destination property
+list, or had been removed from it, `H5Pcopy_prop()` succeeded but the copied
+property could not be found afterwards: `H5Pget()` failed, `H5Pexist()`
+returned false and `H5Pequal()` reported the lists as different. The copied
+property is now found with the source list's value.
+
+Fixes GitHub issue #6955.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
