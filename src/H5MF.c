@@ -2430,9 +2430,13 @@ H5MF_get_free_sections(H5F_t *f, H5FD_mem_t type, size_t nsects, H5F_sect_info_t
 
         /* Check if there's free space sections of this type */
         if (f->shared->fs_man[ty])
-            if (H5MF__get_free_sects(f, f->shared->fs_man[ty], &sect_udata, &nums) < 0)
+            if (H5MF__get_free_sects(f, f->shared->fs_man[ty], &sect_udata, &nums) < 0) {
+                fs_started = false;
+                if (H5MF__close_fstype(f, ty) < 0)
+                    HDONE_ERROR(H5E_RESOURCE, H5E_CANTCLOSEOBJ, FAIL, "can't close file free space");
                 HGOTO_ERROR(H5E_RESOURCE, H5E_CANTRELEASE, FAIL,
                             "can't get section info for the free space manager");
+            }
 
         /* Increment total # of sections */
         total_sects += nums;
