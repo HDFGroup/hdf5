@@ -30,6 +30,133 @@
 #include "H5Tconv_float.h"
 
 /*-------------------------------------------------------------------------
+ * Function:    H5T__conv_f_f_shift_amount
+ *
+ * Purpose:     Checks whether converting between two floating-point types
+ *              amounts to shifting each value left by a fixed number of
+ *              bits, and returns that number.
+ *
+ *              This is the case when the types have the same size, the
+ *              machine's byte order and the same exponent field (size and
+ *              bias), both lay their fields out as sign, exponent and
+ *              mantissa from the most to the least significant bit with
+ *              an implied leading mantissa bit, and the destination has
+ *              no padding bits and at least as many mantissa bits as the
+ *              source. A common example is a "reduced precision" type
+ *              with a shortened mantissa, stored in the low bits of a
+ *              4- or 8-byte value and read into a native float or double.
+ *
+ *              Then every finite source value has exactly one
+ *              representation in the destination type: the same bits
+ *              with the extra mantissa bits set to zero.
+ *
+ * Return:      true/false
+ *
+ *-------------------------------------------------------------------------
+ */
+static bool
+H5T__conv_f_f_shift_amount(const H5T_t *src_p, const H5T_t *dst_p, unsigned *shift)
+{
+    const H5T_atomic_t *src       = &src_p->shared->u.atomic;
+    const H5T_atomic_t *dst       = &dst_p->shared->u.atomic;
+    size_t              size      = dst_p->shared->size;
+    bool                ret_value = false;
+
+    FUNC_ENTER_PACKAGE_NOERR
+
+    if (H5T_FLOAT != src_p->shared->type || H5T_FLOAT != dst_p->shared->type)
+        HGOTO_DONE(false);
+    if (src_p->shared->size != size || (size != 4 && size != 8))
+        HGOTO_DONE(false);
+    if (src->order != H5T_native_order_g || dst->order != H5T_native_order_g)
+        HGOTO_DONE(false);
+    if (H5T_NORM_IMPLIED != src->u.f.norm || H5T_NORM_IMPLIED != dst->u.f.norm)
+        HGOTO_DONE(false);
+    if (src->u.f.esize != dst->u.f.esize || src->u.f.ebias != dst->u.f.ebias)
+        HGOTO_DONE(false);
+
+    /* Fields are contiguous: mantissa, then exponent, then sign */
+    if (src->u.f.epos != src->u.f.mpos + src->u.f.msize || src->u.f.sign != src->u.f.epos + src->u.f.esize)
+        HGOTO_DONE(false);
+    if (dst->u.f.epos != dst->u.f.mpos + dst->u.f.msize || dst->u.f.sign != dst->u.f.epos + dst->u.f.esize)
+        HGOTO_DONE(false);
+
+    /* The source value starts at bit 0, and the destination fills all of its bits */
+    if (src->offset != 0 || src->u.f.mpos != 0)
+        HGOTO_DONE(false);
+    if (dst->offset != 0 || dst->u.f.mpos != 0 || dst->prec != 8 * size || dst->u.f.sign != 8 * size - 1)
+        HGOTO_DONE(false);
+    if (src->u.f.msize > dst->u.f.msize)
+        HGOTO_DONE(false);
+
+    *shift    = (unsigned)(dst->u.f.msize - src->u.f.msize);
+    ret_value = true;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__conv_f_f_shift_amount() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__conv_f_f_shift
+ *
+ * Purpose:     Converts floating-point values between two types for which
+ *              H5T__conv_f_f_shift_amount() returned true, by shifting
+ *              each value left by SHIFT bits. Source bits above the sign
+ *              bit are padding and are shifted out.
+ *
+ *              Infinities and NaNs (all exponent bits set) are handed to
+ *              the general conversion loop, which gives NaNs a canonical
+ *              mantissa.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5T__conv_f_f_shift(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t *conv_ctx, size_t nelmts,
+                    size_t buf_stride, void *buf, unsigned shift)
+{
+    const H5T_atomic_t *dst       = &dst_p->shared->u.atomic;
+    size_t              size      = dst_p->shared->size;
+    size_t              stride    = buf_stride ? buf_stride : size;
+    uint8_t            *p         = (uint8_t *)buf;
+    uint64_t            expo_mask = (((uint64_t)1 << dst->u.f.esize) - 1) << dst->u.f.epos;
+    uint64_t            v64       = 0;
+    uint32_t            v32       = 0;
+    size_t              elmtno;
+    herr_t              ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    for (elmtno = 0; elmtno < nelmts; elmtno++, p += stride) {
+        /* Shift the value; the bits shifted out are padding */
+        if (size == 4) {
+            H5MM_memcpy(&v32, p, sizeof(v32));
+            v64 = (uint64_t)(uint32_t)(v32 << shift);
+        }
+        else {
+            H5MM_memcpy(&v64, p, sizeof(v64));
+            v64 <<= shift;
+        }
+
+        /* Infinities and NaNs go through the general conversion */
+        if (H5_UNLIKELY((v64 & expo_mask) == expo_mask)) {
+            if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, (size_t)1, (size_t)0, p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
+        }
+        else if (size == 4) {
+            v32 = (uint32_t)v64;
+            H5MM_memcpy(p, &v32, sizeof(v32));
+        }
+        else
+            H5MM_memcpy(p, &v64, sizeof(v64));
+    }
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__conv_f_f_shift() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5T__conv_f_f
  *
  * Purpose:     Convert one floating point type to another. This is a catch
@@ -45,7 +172,8 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
               size_t nelmts, size_t buf_stride, size_t H5_ATTR_UNUSED bkg_stride, void *buf,
               void H5_ATTR_UNUSED *bkg)
 {
-    herr_t ret_value = SUCCEED;
+    unsigned shift     = 0; /* left shift that performs the conversion, if any */
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -82,7 +210,12 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
                 HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "not a datatype");
             if (NULL == conv_ctx)
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid datatype conversion context pointer");
-            if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf) < 0)
+            /* Without an exception callback, some conversions reduce to a shift */
+            if (NULL == conv_ctx->u.conv.cb_struct.func && H5T__conv_f_f_shift_amount(src_p, dst_p, &shift)) {
+                if (H5T__conv_f_f_shift(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf, shift) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
+            }
+            else if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
             break;
 

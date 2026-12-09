@@ -1521,6 +1521,204 @@ error:
 }
 
 /*-------------------------------------------------------------------------
+ * Function:    conv_unhandled_cb
+ *
+ * Purpose:     Conversion exception callback that leaves every exception to
+ *              the library. Setting it makes the library use its general
+ *              floating-point conversion code.
+ *
+ * Return:      H5T_CONV_UNHANDLED
+ *
+ *-------------------------------------------------------------------------
+ */
+static H5T_conv_ret_t
+conv_unhandled_cb(H5T_conv_except_t H5_ATTR_UNUSED except_type, hid_t H5_ATTR_UNUSED src_id,
+                  hid_t H5_ATTR_UNUSED dst_id, void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf,
+                  void H5_ATTR_UNUSED *user_data)
+{
+    return H5T_CONV_UNHANDLED;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_short_mantissa_type
+ *
+ * Purpose:     Converts NELMTS values of a copy of NATIVE_TYPE with only
+ *              MSIZE mantissa bits, stored in the low bits of the value, to
+ *              NATIVE_TYPE twice: with the default transfer properties and
+ *              with DXPL_ID, which sets an exception callback and so forces
+ *              the general conversion code. Checks that the results are the
+ *              same.
+ *
+ *              The source values are every bit pattern of the type if there
+ *              are at most 2^18 of them, otherwise every sign and exponent
+ *              with 64 mantissas each. Unused high bits are set to arbitrary
+ *              values.
+ *
+ * Return:      Success:    0
+ *              Failure:    -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_short_mantissa_type(hid_t native_type, size_t msize, hid_t dxpl_id)
+{
+    hid_t          tid      = H5I_INVALID_HID;
+    size_t         size     = H5Tget_size(native_type);
+    size_t         esize    = 0;
+    size_t         prec     = 0;
+    size_t         nelmts   = 0;
+    unsigned char *fast_buf = NULL;
+    unsigned char *ref_buf  = NULL;
+    uint64_t       value, mant, mant_mask;
+    size_t         i, k;
+
+    if (H5Tget_fields(native_type, NULL, NULL, &esize, NULL, NULL) < 0)
+        TEST_ERROR;
+    prec      = 1 + esize + msize;
+    mant_mask = ((uint64_t)1 << msize) - 1;
+    nelmts    = (prec <= 18) ? ((size_t)1 << prec) : ((size_t)2 << esize) * 64;
+
+    if ((tid = H5Tcopy(native_type)) < 0)
+        TEST_ERROR;
+    if (H5Tset_fields(tid, esize + msize, msize, esize, (size_t)0, msize) < 0)
+        TEST_ERROR;
+    if (H5Tset_precision(tid, prec) < 0)
+        TEST_ERROR;
+    if (H5Tset_offset(tid, (size_t)0) < 0)
+        TEST_ERROR;
+
+    if (NULL == (fast_buf = (unsigned char *)malloc(nelmts * size)))
+        TEST_ERROR;
+    if (NULL == (ref_buf = (unsigned char *)malloc(nelmts * size)))
+        TEST_ERROR;
+
+    for (i = 0; i < nelmts; i++) {
+        if (prec <= 18)
+            value = (uint64_t)i;
+        else {
+            /* Sign and exponent from i / 64; mantissa zero, one, all ones or arbitrary */
+            k     = i % 64;
+            mant  = (k == 0)   ? 0
+                    : (k == 1) ? 1
+                    : (k == 2) ? mant_mask
+                               : ((uint64_t)i * 2654435761u) & mant_mask;
+            value = ((uint64_t)(i / 64) << msize) | mant;
+        }
+        value |= ((uint64_t)i * 40503u) << prec; /* arbitrary unused bits */
+        memcpy(fast_buf + i * size, &value, size);
+    }
+    memcpy(ref_buf, fast_buf, nelmts * size);
+
+    if (H5Tconvert(tid, native_type, nelmts, fast_buf, NULL, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    if (H5Tconvert(tid, native_type, nelmts, ref_buf, NULL, dxpl_id) < 0)
+        TEST_ERROR;
+
+    for (i = 0; i < nelmts; i++)
+        if (0 != memcmp(fast_buf + i * size, ref_buf + i * size, size)) {
+            H5_FAILED();
+            printf("    %zu-byte type with %zu mantissa bits differs from the general conversion at "
+                   "element %zu\n",
+                   size, msize, i);
+            goto error;
+        }
+
+    if (H5Tclose(tid) < 0)
+        TEST_ERROR;
+    free(fast_buf);
+    free(ref_buf);
+
+    return 0;
+
+error:
+    free(fast_buf);
+    free(ref_buf);
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(tid);
+    }
+    H5E_END_TRY
+
+    return -1;
+} /* end test_short_mantissa_type() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_derived_flt_short_mantissa
+ *
+ * Purpose:     Tests converting floating-point types that differ from the
+ *              native type only by a shorter mantissa, stored in the low
+ *              bits of a value of the same size, to the native type.
+ *              Applications create such types to store values with reduced
+ *              precision, usually with the N-bit filter.
+ *
+ *              The results are compared with those of the general
+ *              conversion code, for every bit pattern of an 18-bit float
+ *              type and for every exponent of 33-bit and 40-bit double
+ *              types, including zeros, denormalized values, infinities and
+ *              NaNs. One value is also checked against its known result.
+ *
+ * Return:      Success:    0
+ *              Failure:    number of errors
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_derived_flt_short_mantissa(void)
+{
+    hid_t    tid     = H5I_INVALID_HID;
+    hid_t    dxpl_id = H5I_INVALID_HID;
+    uint32_t value   = 0x0000FF00; /* 1.5 as an 18-bit float: exponent 127, mantissa 0x100 */
+
+    TESTING("conversion of floating-point types with a shortened mantissa");
+
+    if ((dxpl_id = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+    if (H5Pset_type_conv_cb(dxpl_id, conv_unhandled_cb, NULL) < 0)
+        TEST_ERROR;
+
+    if (test_short_mantissa_type(H5T_NATIVE_FLOAT, (size_t)9, dxpl_id) < 0)
+        goto error;
+    if (test_short_mantissa_type(H5T_NATIVE_DOUBLE, (size_t)21, dxpl_id) < 0)
+        goto error;
+    if (test_short_mantissa_type(H5T_NATIVE_DOUBLE, (size_t)28, dxpl_id) < 0)
+        goto error;
+
+    /* 1.5 converts to the native float 1.5 (0x3FC00000) */
+    if ((tid = H5Tcopy(H5T_NATIVE_FLOAT)) < 0)
+        TEST_ERROR;
+    if (H5Tset_fields(tid, (size_t)17, (size_t)9, (size_t)8, (size_t)0, (size_t)9) < 0)
+        TEST_ERROR;
+    if (H5Tset_precision(tid, (size_t)18) < 0)
+        TEST_ERROR;
+    if (H5Tconvert(tid, H5T_NATIVE_FLOAT, (size_t)1, &value, NULL, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    if (value != 0x3FC00000) {
+        H5_FAILED();
+        printf("    1.5 converted to 0x%08x, expected 0x3fc00000\n", (unsigned)value);
+        goto error;
+    }
+
+    if (H5Tclose(tid) < 0)
+        TEST_ERROR;
+    if (H5Pclose(dxpl_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(tid);
+        H5Pclose(dxpl_id);
+    }
+    H5E_END_TRY
+
+    return 1;
+} /* end test_derived_flt_short_mantissa() */
+
+/*-------------------------------------------------------------------------
  * Function:    test_derived_integer
  *
  * Purpose:     Tests user-defined and query functions of integer types.
@@ -10865,6 +11063,10 @@ main(void)
     /* Test user-defined, query functions and software conversion
      * for user-defined floating-point types */
     nerrors += (unsigned long)test_derived_flt();
+
+    /* Test conversion of floating-point types that only have a shorter
+     * mantissa than the native type */
+    nerrors += (unsigned long)test_derived_flt_short_mantissa();
 
     /* Test user-defined, query functions and software conversion
      * for user-defined integer types */
