@@ -187,6 +187,14 @@ Fixes GitHub issue #6757.
 
 ## C++ APIs
 
+### Fixed `H5File::reOpen()` and `H5File::reopen()` always failing
+
+`H5File::reOpen()` closed the file before reopening it, which invalidated the
+id passed to `H5Freopen()`, so both functions always threw `FileIException`.
+The file is now reopened before the old id is closed.
+
+Fixes GitHub issue #6957.
+
 ## Testing
 
 # ✨ Support for new platforms and languages
