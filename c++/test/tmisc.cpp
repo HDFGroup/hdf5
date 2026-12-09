@@ -447,7 +447,8 @@ test_datatypes()
                    __FILE__);
         etype.getMemberValue(0, &val);
         verify_val(val, 1, "EnumType::getMemberValue", __LINE__, __FILE__);
-        EnumType etype_from_int(IntType(PredType::NATIVE_SHORT));
+        IntType  short_type(PredType::NATIVE_SHORT);
+        EnumType etype_from_int(short_type);
         EnumType etype_from_id(etype.getId());
         verify_val(etype_from_id.getNmembers(), 2, "EnumType(hid_t)", __LINE__, __FILE__);
 
