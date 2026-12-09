@@ -380,18 +380,20 @@ H5File::openFile(const H5std_string &name, unsigned int flags, const FileAccProp
 void
 H5File::reOpen()
 {
+    // Reopen the file before closing this id; close() invalidates it
+    hid_t new_id = H5Freopen(id);
+    if (new_id < 0) // Raise exception when H5Freopen returns a neg value
+        throw FileIException("H5File::reOpen", "H5Freopen failed");
+
     try {
         close();
     }
     catch (Exception &close_error) {
+        H5Fclose(new_id);
         throw FileIException("H5File::reOpen", close_error.getDetailMsg());
     }
 
-    // call C routine to reopen the file - Note: not sure about this,
-    // which id to be the parameter when closing?
-    id = H5Freopen(id);
-    if (id < 0) // Raise exception when H5Freopen returns a neg value
-        throw FileIException("H5File::reOpen", "H5Freopen failed");
+    id = new_id;
 }
 
 //--------------------------------------------------------------------------
