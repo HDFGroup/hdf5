@@ -8123,6 +8123,143 @@ test_unseekable_file(void)
     /* TODO - Does not properly fail on all systems */
     /* VERIFY(file_id, H5I_INVALID_HID, "H5Fopen"); */
 }
+
+/****************************************************************
+**
+**  test_failed_close_removes_id():
+**    Test that when closing a file fails after the file has been
+**    torn down, the file ID is removed instead of being left to
+**    refer to a closed file, and that a close refused before
+**    anything is released leaves the file ID usable.
+**
+****************************************************************/
+#define FAILED_CLOSE_FILE "tfile_failed_close"
+static void
+test_failed_close_removes_id(void)
+{
+    char   filename[FILENAME_LEN];
+    hid_t  fapl_id      = H5I_INVALID_HID;
+    hid_t  semi_fapl_id = H5I_INVALID_HID;
+    hid_t  fid          = H5I_INVALID_HID;
+    hid_t  gid          = H5I_INVALID_HID;
+    htri_t is_valid;
+    bool   vol_is_native;
+    herr_t ret;
+#ifndef H5_HAVE_WIN32_API
+    void   *handle = NULL;
+    int     ro_fd  = -1;
+    int     posix_ret;
+    ssize_t nfiles_before;
+    ssize_t nfiles_after;
+    ssize_t name_len;
+    int     use_dec_ref;
+#endif
+
+    /* Output message about test being performed */
+    MESSAGE(5, ("Testing that a file ID is removed when closing fails after teardown\n"));
+
+    fapl_id = H5Pcreate(H5P_FILE_ACCESS);
+    CHECK(fapl_id, H5I_INVALID_HID, "H5Pcreate");
+    ret = H5Pset_fapl_sec2(fapl_id);
+    CHECK(ret, FAIL, "H5Pset_fapl_sec2");
+
+    h5_fixname(FAILED_CLOSE_FILE, fapl_id, filename, sizeof(filename));
+
+    /* Check that the top-most VOL connector is the native one.  A
+     * pass-through connector stacked on the native connector keeps a file's
+     * ID after a failed close, so the stack as a whole is not checked. */
+    ret = h5_using_native_vol(fapl_id, H5I_INVALID_HID, &vol_is_native);
+    CHECK(ret, FAIL, "h5_using_native_vol");
+    if (!vol_is_native) {
+        MESSAGE(5, (" -- SKIPPED: requires the native VOL connector --\n"));
+        goto cleanup;
+    }
+
+    /* A close refused while objects are still open leaves the ID usable */
+    semi_fapl_id = H5Pcopy(fapl_id);
+    CHECK(semi_fapl_id, H5I_INVALID_HID, "H5Pcopy");
+    ret = H5Pset_fclose_degree(semi_fapl_id, H5F_CLOSE_SEMI);
+    CHECK(ret, FAIL, "H5Pset_fclose_degree");
+
+    fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, semi_fapl_id);
+    CHECK(fid, H5I_INVALID_HID, "H5Fcreate");
+    gid = H5Gcreate2(fid, "group", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(gid, H5I_INVALID_HID, "H5Gcreate2");
+
+    H5E_BEGIN_TRY
+    {
+        ret = H5Fclose(fid);
+    }
+    H5E_END_TRY
+    VERIFY(ret, FAIL, "H5Fclose");
+
+    is_valid = H5Iis_valid(fid);
+    VERIFY(is_valid, true, "H5Iis_valid");
+
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose");
+
+#ifdef H5_HAVE_WIN32_API
+    MESSAGE(5, (" -- SKIPPED: failing a close requires swapping a POSIX file descriptor --\n"));
+#else
+    /* Exercise both the file close API and the generic ID decrement */
+    for (use_dec_ref = 0; use_dec_ref < 2; use_dec_ref++) {
+        nfiles_before = H5Fget_obj_count((hid_t)H5F_OBJ_ALL, H5F_OBJ_FILE);
+        CHECK(nfiles_before, FAIL, "H5Fget_obj_count");
+
+        fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id);
+        CHECK(fid, H5I_INVALID_HID, "H5Fcreate");
+
+        ret = H5Fflush(fid, H5F_SCOPE_GLOBAL);
+        CHECK(ret, FAIL, "H5Fflush");
+
+        /* Swap in a read-only descriptor so the writes made while closing fail */
+        ret = H5Fget_vfd_handle(fid, H5P_DEFAULT, &handle);
+        CHECK(ret, FAIL, "H5Fget_vfd_handle");
+        ro_fd = HDopen(filename, O_RDONLY);
+        CHECK(ro_fd, -1, "HDopen");
+        posix_ret = dup2(ro_fd, *(int *)handle);
+        CHECK(posix_ret, -1, "dup2");
+        posix_ret = HDclose(ro_fd);
+        CHECK(posix_ret, -1, "HDclose");
+
+        H5E_BEGIN_TRY
+        {
+            if (use_dec_ref)
+                ret = (H5Idec_ref(fid) < 0) ? FAIL : SUCCEED;
+            else
+                ret = H5Fclose(fid);
+        }
+        H5E_END_TRY
+        VERIFY(ret, FAIL, use_dec_ref ? "H5Idec_ref" : "H5Fclose");
+
+        /* The ID must be gone, and using it must fail cleanly */
+        is_valid = H5Iis_valid(fid);
+        VERIFY(is_valid, false, "H5Iis_valid");
+
+        H5E_BEGIN_TRY
+        {
+            name_len = H5Iget_name(fid, NULL, 0);
+        }
+        H5E_END_TRY
+        VERIFY(name_len, -1, "H5Iget_name");
+
+        nfiles_after = H5Fget_obj_count((hid_t)H5F_OBJ_ALL, H5F_OBJ_FILE);
+        VERIFY(nfiles_after, nfiles_before, "H5Fget_obj_count");
+    }
+#endif
+
+    ret = H5Pclose(semi_fapl_id);
+    CHECK(ret, FAIL, "H5Pclose");
+
+cleanup:
+    HDremove(filename);
+    ret = H5Pclose(fapl_id);
+    CHECK(ret, FAIL, "H5Pclose");
+}
+
 /****************************************************************
 **
 **  test_deprec():
@@ -8466,11 +8603,12 @@ test_file(void H5_ATTR_UNUSED *params)
 
     test_libver_bounds(); /* Test compatibility for file space management */
     test_libver_bounds_low_high(driver_name);
-    test_libver_macros();   /* Test the macros for library version comparison */
-    test_libver_macros2();  /* Test the macros for library version comparison */
-    test_incr_filesize();   /* Test H5Fincrement_filesize() and H5Fget_eoa() */
-    test_min_dset_ohdr();   /* Test dataset object header minimization */
-    test_unseekable_file(); /* Test attempting to open/create an unseekable file */
+    test_libver_macros();           /* Test the macros for library version comparison */
+    test_libver_macros2();          /* Test the macros for library version comparison */
+    test_incr_filesize();           /* Test H5Fincrement_filesize() and H5Fget_eoa() */
+    test_min_dset_ohdr();           /* Test dataset object header minimization */
+    test_unseekable_file();         /* Test attempting to open/create an unseekable file */
+    test_failed_close_removes_id(); /* Test that a file ID is removed when closing fails after teardown */
 #ifndef H5_NO_DEPRECATED_SYMBOLS
     test_file_ishdf5(driver_name); /* Test detecting HDF5 files correctly */
     test_deprec(driver_name);      /* Test deprecated routines */

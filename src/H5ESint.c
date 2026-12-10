@@ -88,7 +88,7 @@ typedef struct H5ES_gei_ctx_t {
 /* Local Prototypes */
 /********************/
 static herr_t H5ES__close(H5ES_t *es);
-static herr_t H5ES__close_cb(void *es, void **request_token);
+static herr_t H5ES__close_cb(void *es, void **request_token, bool *released);
 static herr_t H5ES__insert(H5ES_t *es, H5VL_connector_t *connector, void *request_token, const char *app_file,
                            const char *app_func, unsigned app_line, const char *caller, const char *api_args);
 static int    H5ES__get_requests_cb(H5ES_event_t *ev, void *_ctx);
@@ -191,7 +191,7 @@ H5ES_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5ES__close_cb(void *_es, void H5_ATTR_UNUSED **rt)
+H5ES__close_cb(void *_es, void H5_ATTR_UNUSED **rt, bool H5_ATTR_UNUSED *released)
 {
     H5ES_t *es        = (H5ES_t *)_es; /* The event set to close */
     herr_t  ret_value = SUCCEED;       /* Return value */

@@ -83,6 +83,24 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a crash when using a file ID after closing the file failed
+
+   If an I/O error occurred while a file was being closed, for example because
+   the disk holding it became unavailable, `H5Fclose()` returned an error but
+   left the file ID registered even though the file had already been torn down.
+   Any later call that used that ID, such as `H5Iget_name()`, could crash.
+
+   When closing a file fails after the file has been torn down, the file ID is
+   now removed, so later calls that use it fail with an invalid ID error. A
+   close that is refused, for example because objects are still open with the
+   `H5F_CLOSE_SEMI` close degree, still leaves the file ID valid.
+
+   This applies to files opened directly with the native VOL connector. Files
+   opened through another VOL connector, including a pass-through connector
+   stacked on the native one, behave as before.
+
+   Fixes GitHub issue #6928.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
