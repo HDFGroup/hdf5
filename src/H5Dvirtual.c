@@ -127,6 +127,8 @@ static herr_t H5D__virtual_pre_io(H5D_dset_io_info_t *dset_info, H5O_storage_vir
                                   H5RT_result_set_t *mappings);
 static herr_t H5D__virtual_post_io(H5O_storage_virtual_t *storage, H5RT_result_set_t *mappings);
 static herr_t H5D__virtual_close_mapping(H5O_storage_virtual_ent_t *mapping);
+static herr_t H5D__virtual_check_source_bounds(const H5S_t                         *src_space,
+                                               const H5O_storage_virtual_srcdset_t *source_dset);
 static herr_t H5D__virtual_read_one_mapping(H5D_dset_io_info_t        *dset_info,
                                             H5O_storage_virtual_ent_t *mapping);
 static herr_t H5D__virtual_read_one_src(H5D_dset_io_info_t            *dset_info,
@@ -1386,9 +1388,10 @@ static herr_t
 H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *virtual_ent,
                               H5O_storage_virtual_srcdset_t *source_dset)
 {
-    H5F_t *src_file      = NULL;    /* Source file */
-    bool   src_file_open = false;   /* Whether we have opened and need to close src_file */
-    herr_t ret_value     = SUCCEED; /* Return value */
+    H5F_t       *src_file      = NULL;  /* Source file */
+    bool         src_file_open = false; /* Whether we have opened and need to close src_file */
+    H5S_sel_type sel_type;              /* Source selection type */
+    herr_t       ret_value = SUCCEED;   /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -1441,6 +1444,23 @@ H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *vir
                 (source_dset->dset = H5D__open_name(&src_root_loc, source_dset->dset_name,
                                                     vdset->shared->layout.storage.u.virt.source_dapl)))
                 HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
+
+            /* A hyperslab or point selection has its own rank, which must
+             * match the source dataset's.  An "all" or "none" selection takes
+             * its extent from the source dataset, so it fits any rank.  This
+             * is checked on every open because all source datasets of a
+             * printf-style mapping share one source selection. */
+            sel_type = H5S_GET_SELECT_TYPE(virtual_ent->source_select);
+            if ((sel_type == H5S_SEL_HYPERSLABS || sel_type == H5S_SEL_POINTS) &&
+                H5S_GET_EXTENT_NDIMS(virtual_ent->source_select) !=
+                    H5S_GET_EXTENT_NDIMS(source_dset->dset->shared->space)) {
+                if (H5D_close(source_dset->dset) < 0)
+                    HDONE_ERROR(H5E_DATASET, H5E_CLOSEERROR, FAIL, "unable to close source dataset");
+                source_dset->dset = NULL;
+                HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                            "rank of source selection doesn't match rank of source dataset '%s'",
+                            source_dset->dset_name);
+            } /* end if */
 
             /* Dataset exists */
             source_dset->dset_exists = true;
@@ -3255,6 +3275,61 @@ done:
 } /* end H5D__virtual_post_io() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5D__virtual_check_source_bounds
+ *
+ * Purpose:     Checks that a selection in a source dataset lies within the
+ *              source dataset's current extent.  Source dataset I/O from a
+ *              virtual dataset does not go through the selection checks
+ *              made for application I/O, so this must be checked here.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5D__virtual_check_source_bounds(const H5S_t *src_space, const H5O_storage_virtual_srcdset_t *source_dset)
+{
+    hsize_t src_dims[H5S_MAX_RANK];  /* Current source dataset dimensions */
+    hsize_t sel_start[H5S_MAX_RANK]; /* Selection bounds start */
+    hsize_t sel_end[H5S_MAX_RANK];   /* Selection bounds end (inclusive) */
+    int     rank;                    /* Source dataset rank */
+    int     u;                       /* Local index variable */
+    herr_t  ret_value = SUCCEED;     /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    assert(src_space);
+    assert(source_dset);
+    assert(source_dset->dset);
+
+    /* Nothing to check for an empty selection */
+    if (H5S_GET_SELECT_NPOINTS(src_space) == 0)
+        HGOTO_DONE(SUCCEED);
+
+    /* Get the source dataset's current dimensions */
+    if ((rank = H5S_get_simple_extent_dims(source_dset->dset->shared->space, src_dims, NULL)) < 0)
+        HGOTO_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't get source dataset dimensions");
+    if (rank != H5S_GET_EXTENT_NDIMS(src_space))
+        HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                    "source selection rank doesn't match rank of source dataset '%s'",
+                    source_dset->dset_name);
+
+    /* Get the bounds of the selection */
+    if (H5S_SELECT_BOUNDS(src_space, sel_start, sel_end) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTGET, FAIL, "can't get source selection bounds");
+
+    /* Check the selection against the source dataset's extent */
+    for (u = 0; u < rank; u++)
+        if (sel_end[u] >= src_dims[u])
+            HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                        "virtual dataset mapping selects elements outside the extent of source dataset '%s'",
+                        source_dset->dset_name);
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5D__virtual_check_source_bounds() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5D__virtual_read_one_src
  *
  * Purpose:     Read from a single source dataset in a virtual dataset.
@@ -3288,6 +3363,10 @@ H5D__virtual_read_one_src(H5D_dset_io_info_t *dset_info, H5O_storage_virtual_src
                                             &projected_src_space, true) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTCLIP, FAIL,
                         "can't project virtual intersection onto source space");
+
+        /* Make sure the source elements to read are within the source dataset's extent */
+        if (H5D__virtual_check_source_bounds(projected_src_space, source_dset) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_READERROR, FAIL, "invalid source dataset selection");
 
         {
             /* Initialize source_dinfo */
@@ -3535,6 +3614,10 @@ H5D__virtual_write_one_src(H5D_dset_io_info_t *dset_info, H5O_storage_virtual_sr
                                             &projected_src_space, true) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTCLIP, FAIL,
                         "can't project virtual intersection onto source space");
+
+        /* Make sure the source elements to write are within the source dataset's extent */
+        if (H5D__virtual_check_source_bounds(projected_src_space, source_dset) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_WRITEERROR, FAIL, "invalid source dataset selection");
 
         {
             /* Initialize source_dinfo */
