@@ -8,6 +8,12 @@ inputs:
 runs:
   using: 'composite'
   steps:
+    # The upstream installer uses `unzip`; Windows runners do not provide it by default.
+    - name: Install unzip (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install unzip --no-progress --yes
+
     - name: Install Doxygen
       uses: ssciwr/doxygen-install@fa3e94d34131d3990b6b8ba939ab982964aa3758 # v2.0.3
       with:
