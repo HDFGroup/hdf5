@@ -29,7 +29,9 @@ set (CPP_TEST_SOURCES
     ${HDF5_CPP_TEST_SOURCE_DIR}/th5s.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/titerate.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/tlinks.cpp
+    ${HDF5_CPP_TEST_SOURCE_DIR}/tmisc.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/tobject.cpp
+    ${HDF5_CPP_TEST_SOURCE_DIR}/tproplist.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/trefer.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/ttypes.cpp
     ${HDF5_CPP_TEST_SOURCE_DIR}/tvlstr.cpp
