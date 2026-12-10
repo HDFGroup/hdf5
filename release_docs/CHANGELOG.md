@@ -83,6 +83,27 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed `_Float16`-to-integer conversions skipping range and truncation checks
+
+   Conversions from `_Float16` to `unsigned short`, `int`, `unsigned int`, `long`,
+   `unsigned long`, `long long` and `unsigned long long` used a plain C cast on the
+   assumption that a wide enough integer cannot overflow. Out-of-range values,
+   such as infinities and negative values for unsigned types, were cast with
+   undefined, platform-dependent results (on x86-64, -1 gave `UINT_MAX` but +Inf
+   gave 0), and a registered conversion exception callback was never called. These
+   conversions now saturate out-of-range values and report range and truncation
+   exceptions to the callback, like the other floating-point to integer conversions.
+
+### Fixed float-to-integer conversion of values that round up to the integer maximum
+
+   An integer type's maximum rounds up to the next power of two when stored in a
+   floating-point type with fewer mantissa bits, such as `INT_MAX` in a `float` or
+   `LLONG_MAX` in a `double`. Converting that value to the integer type without a
+   conversion exception callback cast it out of range instead of saturating it,
+   giving `INT_MIN` for a `float` of 2^31 on x86-64. Floating-point and complex
+   values at or above the converted maximum now saturate, as they already did when
+   a callback was set.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
