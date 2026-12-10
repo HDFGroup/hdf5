@@ -731,7 +731,8 @@ H5S__point_release(H5S_t *space)
 herr_t
 H5S_select_elements(H5S_t *space, H5S_seloper_t op, size_t num_elem, const hsize_t *coord)
 {
-    herr_t ret_value = SUCCEED; /* Return value */
+    herr_t ret_value          = SUCCEED; /* Return value */
+    bool   allocated_pnt_list = false;
 
     FUNC_ENTER_NOAPI(FAIL)
 
@@ -752,6 +753,7 @@ H5S_select_elements(H5S_t *space, H5S_seloper_t op, size_t num_elem, const hsize
 
         if (NULL == (space->select.sel_info.pnt_lst = H5FL_CALLOC(H5S_pnt_list_t)))
             HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't allocate element information");
+        allocated_pnt_list = true;
 
         /* Set the bound box to the default value */
         H5VM_array_fill(space->select.sel_info.pnt_lst->low_bounds, &tmp, sizeof(hsize_t),
@@ -767,6 +769,11 @@ H5S_select_elements(H5S_t *space, H5S_seloper_t op, size_t num_elem, const hsize
     space->select.type = H5S_sel_point;
 
 done:
+    if (ret_value < 0) {
+        if (allocated_pnt_list)
+            space->select.sel_info.pnt_lst = H5FL_FREE(H5S_pnt_list_t, space->select.sel_info.pnt_lst);
+    }
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5S_select_elements() */
 
