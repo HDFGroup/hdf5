@@ -458,6 +458,7 @@ H5_bcursor_seek(H5_bcursor_t *byte_cursor, size_t offset)
  *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
+#ifndef __NVCOMPILER
 static inline H5_bcursor_ret_t
 H5_bcursor_decode_u16(H5_bcursor_t *restrict byte_cursor, uint16_t *restrict u16_out)
 {
@@ -479,6 +480,32 @@ H5_bcursor_decode_u16(H5_bcursor_t *restrict byte_cursor, uint16_t *restrict u16
 
     return H5_BCURSOR_SUCCESS;
 }
+#else /* Work around an optimization bug in NVHPC nvc compiler (at least version 26.9 and 26.11) */
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_u16(H5_bcursor_t *byte_cursor, uint16_t *restrict u16_out)
+{
+    const uint8_t *p;
+    uint16_t       tmp_u16;
+    bool           enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u16_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(uint16_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    p = byte_cursor->buf_ptr;
+    UINT16DECODE(p, tmp_u16);
+    byte_cursor->buf_ptr += sizeof(uint16_t);
+    *u16_out = tmp_u16;
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(uint16_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
+#endif
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_u32
@@ -495,6 +522,7 @@ H5_bcursor_decode_u16(H5_bcursor_t *restrict byte_cursor, uint16_t *restrict u16
  *           remaining number of bytes in the byte cursor
  *-------------------------------------------------------------------------
  */
+#ifndef __NVCOMPILER
 static inline H5_bcursor_ret_t
 H5_bcursor_decode_u32(H5_bcursor_t *restrict byte_cursor, uint32_t *restrict u32_out)
 {
@@ -516,6 +544,32 @@ H5_bcursor_decode_u32(H5_bcursor_t *restrict byte_cursor, uint32_t *restrict u32
 
     return H5_BCURSOR_SUCCESS;
 }
+#else /* Work around an optimization bug in NVHPC nvc compiler (at least version 26.9 and 26.11) */
+static inline H5_bcursor_ret_t
+H5_bcursor_decode_u32(H5_bcursor_t *byte_cursor, uint32_t *restrict u32_out)
+{
+    const uint8_t *p;
+    uint32_t       tmp_u32;
+    bool           enough_space;
+
+    assert(byte_cursor && byte_cursor->buf_ptr);
+    assert(u32_out);
+
+    enough_space = byte_cursor->buf_size_unknown || (sizeof(uint32_t) <= byte_cursor->buf_bytes_left);
+    if (!enough_space)
+        return H5_BCURSOR_OVERFLOW;
+
+    p = byte_cursor->buf_ptr;
+    UINT32DECODE(p, tmp_u32);
+    byte_cursor->buf_ptr += sizeof(uint32_t);
+    *u32_out = tmp_u32;
+
+    if (!byte_cursor->buf_size_unknown)
+        byte_cursor->buf_bytes_left -= sizeof(uint32_t);
+
+    return H5_BCURSOR_SUCCESS;
+}
+#endif
 
 /*-------------------------------------------------------------------------
  * Function: H5_bcursor_decode_var_u32
