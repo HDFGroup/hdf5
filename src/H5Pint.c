@@ -5099,6 +5099,18 @@ H5P__copy_prop_plist(hid_t dst_id, hid_t src_id, const char *name)
         } /* end if */
     }     /* end else */
 
+    /* Removing the property above, or earlier, recorded its name as deleted
+     * from the destination list. Clear that, or the property copied in
+     * would not be found.
+     */
+    if (NULL != H5SL_search(dst_plist->del, name)) {
+        char *del_name; /* Name removed from the deleted property skip list */
+
+        if (NULL == (del_name = (char *)H5SL_remove(dst_plist->del, name)))
+            HGOTO_ERROR(H5E_PLIST, H5E_CANTDELETE, FAIL, "can't remove property from deleted skip list");
+        H5MM_xfree(del_name);
+    } /* end if */
+
     /* Insert the initialized property into the property list */
     if (H5P__add_prop(dst_plist->props, new_prop) < 0)
         HGOTO_ERROR(H5E_PLIST, H5E_CANTINSERT, FAIL, "Can't insert property into list");

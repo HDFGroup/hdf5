@@ -1630,6 +1630,95 @@ test_genprop_list_add_remove_prop(void)
 
 /****************************************************************
 **
+**  test_genprop_list_copy_prop(): Test copying a property between
+**      two property lists with H5Pcopy_prop(), when the property
+**      already exists in the destination list and when it was
+**      removed from the destination list.
+**
+****************************************************************/
+static void
+test_genprop_list_copy_prop(void)
+{
+    hid_t  cid1;        /* Generic Property class ID */
+    hid_t  lid1, lid2;  /* Generic Property list IDs */
+    int    prop1_value; /* Value of property 1 */
+    htri_t ret_tri;     /* Generic tri-state return value */
+    herr_t ret;         /* Generic return value */
+
+    /* Output message about test being performed */
+    MESSAGE(5, ("Testing Copying Properties Between Generic Property Lists\n"));
+
+    /* Create a new generic class, derived from the root of the class hierarchy */
+    cid1 = H5Pcreate_class(H5P_ROOT, CLASS1_NAME, NULL, NULL, NULL, NULL, NULL, NULL);
+    CHECK_I(cid1, "H5Pcreate_class");
+
+    /* Insert first property into class (with no callbacks) */
+    ret =
+        H5Pregister2(cid1, PROP1_NAME, PROP1_SIZE, PROP1_DEF_VALUE, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+    CHECK_I(ret, "H5Pregister2");
+
+    /* Create two property lists of the class */
+    lid1 = H5Pcreate(cid1);
+    CHECK_I(lid1, "H5Pcreate");
+    lid2 = H5Pcreate(cid1);
+    CHECK_I(lid2, "H5Pcreate");
+
+    /* Change the property in the source list */
+    prop1_value = 20;
+    ret         = H5Pset(lid1, PROP1_NAME, &prop1_value);
+    CHECK_I(ret, "H5Pset");
+
+    /* Copy the property into the destination list, which still has the
+     * class's default value */
+    ret = H5Pcopy_prop(lid2, lid1, PROP1_NAME);
+    CHECK_I(ret, "H5Pcopy_prop");
+
+    /* The copied property must exist with the source's value */
+    ret_tri = H5Pexist(lid2, PROP1_NAME);
+    VERIFY(ret_tri, true, "H5Pexist");
+    prop1_value = 0;
+    ret         = H5Pget(lid2, PROP1_NAME, &prop1_value);
+    CHECK_I(ret, "H5Pget");
+    VERIFY(prop1_value, 20, "H5Pget");
+    ret_tri = H5Pequal(lid1, lid2);
+    VERIFY(ret_tri, true, "H5Pequal");
+
+    /* Copy again, now that the property is in the destination list itself */
+    prop1_value = 30;
+    ret         = H5Pset(lid1, PROP1_NAME, &prop1_value);
+    CHECK_I(ret, "H5Pset");
+    ret = H5Pcopy_prop(lid2, lid1, PROP1_NAME);
+    CHECK_I(ret, "H5Pcopy_prop");
+    prop1_value = 0;
+    ret         = H5Pget(lid2, PROP1_NAME, &prop1_value);
+    CHECK_I(ret, "H5Pget");
+    VERIFY(prop1_value, 30, "H5Pget");
+
+    /* Remove the property from the destination list, then copy it back */
+    ret = H5Premove(lid2, PROP1_NAME);
+    CHECK_I(ret, "H5Premove");
+    ret_tri = H5Pexist(lid2, PROP1_NAME);
+    VERIFY(ret_tri, false, "H5Pexist");
+    ret = H5Pcopy_prop(lid2, lid1, PROP1_NAME);
+    CHECK_I(ret, "H5Pcopy_prop");
+    ret_tri = H5Pexist(lid2, PROP1_NAME);
+    VERIFY(ret_tri, true, "H5Pexist");
+    prop1_value = 0;
+    ret         = H5Pget(lid2, PROP1_NAME, &prop1_value);
+    CHECK_I(ret, "H5Pget");
+    VERIFY(prop1_value, 30, "H5Pget");
+
+    /* Close property lists and class */
+    ret = H5Pclose(lid1);
+    CHECK_I(ret, "H5Pclose");
+    ret = H5Pclose(lid2);
+    CHECK_I(ret, "H5Pclose");
+    ret = H5Pclose_class(cid1);
+    CHECK_I(ret, "H5Pclose_class");
+} /* end test_genprop_list_copy_prop() */
+
+/****************************************************************
+**
 **  test_genprop_equal(): Test basic generic property list code.
 **      More tests for H5Pequal()
 **
@@ -2243,9 +2332,10 @@ test_genprop(void H5_ATTR_UNUSED *params)
 
     test_set_default_plist_fail(); /* Test that default property lists cannot be modified */
 
-    test_genprop_equal();    /* Tests for more H5Pequal verification */
-    test_genprop_path();     /* Tests for class path verification */
-    test_genprop_refcount(); /* Tests for class reference counting */
+    test_genprop_list_copy_prop(); /* Test copying properties between lists */
+    test_genprop_equal();          /* Tests for more H5Pequal verification */
+    test_genprop_path();           /* Tests for class path verification */
+    test_genprop_refcount();       /* Tests for class reference counting */
 
 #ifndef H5_NO_DEPRECATED_SYMBOLS
     test_genprop_deprec_class(); /* Tests for deprecated routines */
