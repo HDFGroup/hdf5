@@ -9,6 +9,9 @@
  * S3-compatible object stores such as MinIO and Ceph RADOS Gateway. It is selected with
  * #H5Pset_fapl_ros3.
  *
+ * This page covers how the driver is configured, including its caches. For how to arrange HDF5
+ * files so that they can be read efficiently from object storage, see \ref cloud_optimized_hdf5.
+ *
  * The driver takes its configuration from the same places as the AWS CLI and the AWS SDKs: the
  * File Access Property List (FAPL), AWS environment variables, and the shared AWS configuration
  * files in the <code>~/.aws</code> folder. It does not honor every AWS setting, so this page states
@@ -122,6 +125,73 @@
  * \li the bucket name contains a '.'
  *
  * The \c addressing_style setting of the shared AWS configuration file is not consulted.
+ *
+ * \section sec_ros3_caching Caching
+ *
+ * Every read that the driver cannot answer from memory becomes a request to the object store, so
+ * the driver caches what it fetches. Which cache does this depends on the file.
+ *
+ * \subsection subsec_ros3_block_cache The block cache
+ *
+ * Since HDF5 2.2.0 the driver fetches a file in pieces of one fixed size, called cache blocks, and
+ * keeps them in a block cache. The first read that falls inside a cache block fetches the whole
+ * block, and later reads inside the same block are answered from memory. The block cache is on by
+ * default, with cache blocks of 16 MiB in a cache of 128 MiB. Both sizes are set with
+ * #H5Pset_fapl_ros3_block_caching, which must be called after #H5Pset_fapl_ros3:
+ *
+ * \code{.c}
+ * H5FD_ros3_fapl_t ros3 = {.version = H5FD_CURR_ROS3_FAPL_T_VERSION, .authenticate = false};
+ *
+ * hid_t fapl = H5Pcreate(H5P_FILE_ACCESS);
+ * H5Pset_fapl_ros3(fapl, &ros3);
+ *
+ * // Cache blocks of 8 MiB, and room for 32 of them
+ * H5Pset_fapl_ros3_block_caching(fapl, 8 * 1024 * 1024, 256 * 1024 * 1024, true);
+ *
+ * hid_t file = H5Fopen("s3://my-bucket/path/to/file.h5", H5F_ACC_RDONLY, fapl);
+ * \endcode
+ *
+ * The sizes are read when the file is opened and cannot be changed while it is open. The number
+ * of cache blocks that the cache can hold is the cache size divided by the block size, and this
+ * number matters more than either size alone.
+ *
+ * \attention Keep the cache at least eight times as large as the cache block, and make it larger
+ *            when memory allows. When the block size is raised and the cache size is left
+ *            unchanged, the cache holds fewer blocks. With fewer than eight, blocks are discarded
+ *            and fetched again and again, and reading can become slower than with no cache at all.
+ *            The default settings, a cache block of 16 MiB in a cache of 128 MiB, give exactly
+ *            eight blocks, so always raise the two values together.
+ *
+ * Beyond eight blocks, a larger cache is better, up to the size of the file. A cache as large as
+ * the file fetches every block exactly once. A cache a quarter to half the size of the file
+ * already removes most of the requests.
+ *
+ * The cache block size is also the size of every request, because the driver fetches each missing
+ * cache block with a request of its own. Choose it for the kind of reading the application mostly
+ * does:
+ *
+ * \li To read parts of datasets, such as a few chunks here and there, use cache blocks of 8 MiB.
+ *     Each request then brings little that was not asked for.
+ * \li To read whole datasets, or long stretches of one in the order in which it is stored, use
+ *     cache blocks of 24 MiB or more, in multiples of 8 MiB. The S3 client that the driver uses,
+ *     aws-c-s3, divides a request into parts of 8 MiB, sends the first one alone and the rest
+ *     concurrently, so a request of three parts or more transfers faster for each byte. This
+ *     follows from how the S3 client works and has not yet been confirmed by measurement.
+ * \li For a file written with default settings, whose metadata is scattered through the file, use
+ *     24 MiB or more in either case, because each cache block also has to pick up some of that
+ *     metadata.
+ *
+ * These sizes assume a reader in the same cloud region as the storage. On a slower connection,
+ * 8 MiB is the better choice throughout. \ref subsec_cohdf5_readers_table lists the sizes for each
+ * file layout.
+ *
+ * \subsection subsec_ros3_paged Files created with paged aggregation
+ *
+ * A file created with paged aggregation is read through the library's page buffer instead (see
+ * \ref subsec_cohdf5_paged). The driver switches its block cache off for such a file. Since
+ * HDF5 2.0.0 it also sets a page buffer of 64 MiB when the application has set none, which holds
+ * eight pages of 8 MiB. For larger pages, set a page buffer of at least eight pages with
+ * #H5Pset_page_buffer_size.
  *
  * \section sec_ros3_debug Debugging Output
  *
