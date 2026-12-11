@@ -128,6 +128,17 @@ Fixes GitHub issue #6757.
 
    Fixes GitHub issue #6725
 
+## Fortran Library
+
+### Fixed Fortran tests failing on OpenBSD although all subtests passed
+
+   With gfortran on OpenBSD, a program that loads libpthread, as programs linked
+   with HDF5 do, loses Fortran output that is still buffered when it exits with
+   stdout redirected to a file. `testhdf5_fortran` and `testhdf5_fortran_1_8`
+   therefore lacked the " 0 error(s)" summary line that ctest checks and were
+   reported as failed. The Fortran test programs now flush standard output after
+   writing the summary, and `h5_exit_f` flushes it before exiting.
+
 ## Java Library
 
 ### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`
