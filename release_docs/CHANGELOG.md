@@ -42,6 +42,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # 🚀 New Features & Improvements
 
+### Added a Linux ARM64 binary that runs on glibc 2.28 and newer
+
+   Releases now also carry `hdf5-<version>-linux-aarch64_gcc.tar.gz`, the ARM64 (aarch64)
+   counterpart of `hdf5-<version>-linux-x86_64_gcc.tar.gz`. It is built the same way, in an
+   AlmaLinux 8 container with gcc-toolset-14, natively on an ARM64 runner, and has the same
+   **glibc 2.28** requirement, which CI checks just as it does for x86_64.
+
 ## Configuration
 
 ## Library
@@ -76,6 +83,19 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed thread-enabled builds on platforms without pthread cancellation support
+
+   CMake now checks whether the pthread cancellation APIs can be compiled and
+   linked. On platforms without these APIs, such as Android, the library uses
+   its existing no-op cancellation path while retaining thread synchronization
+   and thread-safe support. The existing cancellation behavior is unchanged
+   on platforms where the check succeeds.
+
+   The thread cancellation test is only enabled when the required pthread
+   cancellation APIs are available.
+
+   Addresses GitHub issue #4987.
+
 ### Fixed an uninitialized pointer read in H5Pget_fapl_ros3_token()
 
 `H5Pget_fapl_ros3_token()` declared its source pointer without an initializer
@@ -97,7 +117,33 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed conversion of small negative floating-point values to signed integers
+
+   The software floating-point to integer conversion, used for example for big-endian
+   data on a little-endian machine, converted negative values with a magnitude below 0.5,
+   such as -0.25, to the minimum value of a signed integer type instead of 0 and reported
+   `H5T_CONV_EXCEPT_RANGE_LOW` to a conversion exception callback. These values now
+   convert to 0, as they do in the hardware conversion path, and no longer raise a range
+   exception.
+
+   Fixes GitHub issue #6725
+
 ## Java Library
+
+### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`
+
+   Exporting as binary crashed when a dataset, attribute, array or sequence held more than
+   one variable-length string, because the string's length replaced the element size used
+   to step to the next element. Where it did not crash, it could write the wrong strings. It
+   also crashed on a NULL variable-length string. These strings are now exported correctly,
+   and a NULL string is written as nothing, the same as an empty string.
+
+### Fixed empty text output from `H5export_dataset()` and `H5export_attribute()` on macOS
+
+   On macOS, exporting a dataset or attribute as text always wrote a single empty line,
+   with no error. The text formatting code branched on an uninitialized format string for
+   64-bit integers, which is undefined behavior and broke formatting for every type. That
+   format string was replaced with direct format specifiers.
 
 ## Configuration
 
@@ -112,6 +158,18 @@ Fixes GitHub issue #6757.
    `H5_HAVE_DARWIN` is now defined for these platforms too.
 
    Fixes GitHub issue #6917
+
+### Fixed shared library test failures on Cygwin
+
+   Cygwin builds PE DLLs, but the public API was not declared with
+   `__declspec(dllimport)`, so the address of a library function taken by an
+   application, such as `H5Eprint1`, did not compare equal to the address the
+   library itself uses. The API is now decorated the same way as with MSVC, which
+   fixes the `cache_api` and `err_compat` tests. Test helper programs started by
+   `runExecute.cmake` now also find the HDF5 DLLs through `PATH`, which fixes the
+   `accum` test.
+
+   Addresses GitHub issue #5067
 
 ## Tools
 
