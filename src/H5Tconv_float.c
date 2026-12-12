@@ -64,8 +64,9 @@ H5T__conv_f_f_shift_amount(const H5T_t *src_p, const H5T_t *dst_p, unsigned *shi
 
     FUNC_ENTER_PACKAGE_NOERR
 
-    if (H5T_FLOAT != src_p->shared->type || H5T_FLOAT != dst_p->shared->type)
-        HGOTO_DONE(false);
+    /* H5T__conv_f_f() is only registered for floating-point types */
+    assert(H5T_FLOAT == src_p->shared->type && H5T_FLOAT == dst_p->shared->type);
+
     if (src_p->shared->size != size || (size != 4 && size != 8))
         HGOTO_DONE(false);
     if (src->order != H5T_native_order_g || dst->order != H5T_native_order_g)
@@ -86,8 +87,10 @@ H5T__conv_f_f_shift_amount(const H5T_t *src_p, const H5T_t *dst_p, unsigned *shi
         HGOTO_DONE(false);
     if (dst->offset != 0 || dst->u.f.mpos != 0 || dst->prec != 8 * size || dst->u.f.sign != 8 * size - 1)
         HGOTO_DONE(false);
-    if (src->u.f.msize > dst->u.f.msize)
-        HGOTO_DONE(false);
+
+    /* Both values start at bit 0 with the same exponent size, and the destination
+     * uses all of its bits, so its mantissa is at least as long as the source's */
+    assert(src->u.f.msize <= dst->u.f.msize);
 
     *shift    = (unsigned)(dst->u.f.msize - src->u.f.msize);
     ret_value = true;
