@@ -182,6 +182,15 @@ Fixes GitHub issue #6757.
    computed with `strnlen()` bounded by the string size, which gives the same result without the
    over-read.
 
+### Fixed crashes in the tools when a long option is missing its value
+
+   A long option that requires a value, such as `--dataset` in h5dump, could be given without
+   one when it was followed by another option or ended the command line. The option was
+   accepted with no value, and h5dump crashed for `h5dump --dataset --header file.h5`, as it
+   did for `--attribute`, `--group`, `--datatype`, `--soft-link` and `--width`. The check in
+   the shared option parser that reports `option required for "--<name>" flag` could never
+   run. It now does, and the tools print their usage and exit with an error instead.
+
 ## Performance
 
 ## Fortran API
