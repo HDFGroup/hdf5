@@ -2,8 +2,9 @@ cmake_minimum_required (VERSION 3.26)
 project (HDF5_UTILS_SUBFILINGVFD C)
 
 # h5fuse -p compiles a small MPI program at run time to find its rank and size,
-# so it needs an MPI C compiler. When MPI was found without a compiler wrapper,
-# the C compiler itself is assumed to be one (for example Cray's cc).
+# so it needs an MPI C compiler. When MPI was found without a compiler wrapper
+# (for example through pkg-config), fall back to the C compiler; if that can't
+# build MPI programs, h5fuse -p says to set H5FUSE_CC.
 if (MPI_C_COMPILER)
   set (H5FUSE_MPI_CC "${MPI_C_COMPILER}")
 else ()

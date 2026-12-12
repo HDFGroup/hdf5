@@ -186,6 +186,9 @@ Fixes GitHub issue #6757.
    and size, it now reports an error and exits instead of failing with a
    division by zero. A new test runs `h5fuse -p` on two ranks.
 
+   On macOS, `h5fuse` run without `-f` couldn't find the configuration
+   file, because it used a GNU-only `find` option. It now finds it.
+
    Fixes GitHub issue #6846
 
 ### Fixed a heap buffer over-read in h5diff when comparing fixed-length strings
