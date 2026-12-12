@@ -561,7 +561,10 @@ H5G__link_append_table(H5G_link_table_t *ltable, size_t *capacity, const H5O_lin
         /* Check both doubling and the allocation-size multiplication. */
         if (*capacity >= max_capacity)
             HGOTO_ERROR(H5E_RESOURCE, H5E_OVERFLOW, FAIL, "link table is too large");
-        new_capacity = *capacity > max_capacity / 2 ? max_capacity : MAX(1, 2 * *capacity);
+        if (*capacity > max_capacity / 2)
+            new_capacity = max_capacity;
+        else
+            new_capacity = MAX(H5G_LINK_TABLE_INIT_SIZE, 2 * *capacity);
         if (NULL ==
             (new_table = (H5O_link_t *)H5MM_realloc(ltable->lnks, new_capacity * sizeof(*ltable->lnks))))
             HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "unable to extend link table");

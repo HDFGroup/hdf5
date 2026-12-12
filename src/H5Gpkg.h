@@ -50,6 +50,9 @@
      /* Entries */                                                                                           \
      + ((2 * H5F_SYM_LEAF_K(f)) * (unsigned)H5G_SIZEOF_ENTRY_FILE(f)))
 
+/* Initial capacity of a link table built incrementally (see H5G__link_append_table()) */
+#define H5G_LINK_TABLE_INIT_SIZE 16
+
 /****************************/
 /* Package Private Typedefs */
 /****************************/

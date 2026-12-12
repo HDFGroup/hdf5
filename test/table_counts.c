@@ -15,10 +15,12 @@
 #define H5A_FRIEND
 #define H5B2_FRIEND
 #define H5G_FRIEND
+#define H5O_FRIEND
 #include "H5ACprivate.h"
 #include "H5Apkg.h"
 #include "H5B2pkg.h"
 #include "H5Gpkg.h"
+#include "H5Opkg.h"
 #include "H5CXprivate.h"
 #include "H5VLnative_private.h"
 
@@ -37,12 +39,25 @@ check_link(const H5O_link_t *lnk, void *op_data)
     return SUCCEED;
 }
 
+/* Exact capacity left by H5A__attr_table_extend() when growing from empty. */
+static size_t
+expected_attr_capacity(unsigned nrecords)
+{
+    size_t cap = H5A_ATTR_TABLE_INIT_SIZE;
+
+    if (nrecords == 0)
+        return 0;
+    while (cap < (size_t)nrecords)
+        cap *= 2;
+    return cap;
+}
+
 /* Alter only in-memory counts and restore them before closing the file. This
  * reaches the builders directly, including compact counts normally derived
  * from the object header, without relying on a particular disk encoding.
  */
 static int
-test_table_counts(bool attributes, bool dense)
+test_table_counts(bool attributes, bool dense, unsigned nrecords)
 {
     hid_t            file = H5I_INVALID_HID, group = H5I_INVALID_HID;
     hid_t            gcpl = H5I_INVALID_HID, space = H5I_INVALID_HID, attr = H5I_INVALID_HID;
@@ -58,14 +73,23 @@ test_table_counts(bool attributes, bool dense)
     hsize_t          saved_count      = 0;
     unsigned         saved_node_count = 0;
     const hsize_t    counts[]         = {
-        0, 1, NRECORDS - 1, NRECORDS, NRECORDS + 1, (hsize_t)0x3ffffffd, (hsize_t)0x3fffffff, HSIZET_MAX};
-    char     name[32];
-    herr_t   status;
-    unsigned seen;
+        0, 1, nrecords - 1, nrecords, nrecords + 1, (hsize_t)0x3ffffffd, (hsize_t)0x3fffffff, HSIZET_MAX};
+    const char *kind;
+    char        name[32];
+    char        title[96];
+    herr_t      status;
+    unsigned    seen;
 
-    TESTING(attributes ? "dense attribute tables with fabricated counts"
-            : dense    ? "dense link tables with fabricated counts"
-                       : "compact link tables with fabricated counts");
+    if (nrecords < 1)
+        TEST_ERROR;
+    if (attributes)
+        kind = "dense attribute";
+    else if (dense)
+        kind = "dense link";
+    else
+        kind = "compact link";
+    snprintf(title, sizeof(title), "%s tables with fabricated counts (%u records)", kind, nrecords);
+    TESTING(title);
 
     if ((file = H5Fcreate("table_counts.h5", H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
         TEST_ERROR;
@@ -73,7 +97,7 @@ test_table_counts(bool attributes, bool dense)
         TEST_ERROR;
     if (H5Pset_link_creation_order(gcpl, H5P_CRT_ORDER_TRACKED) < 0)
         TEST_ERROR;
-    if (H5Pset_link_phase_change(gcpl, dense ? 0 : NRECORDS + 1, 0) < 0)
+    if (H5Pset_link_phase_change(gcpl, dense ? 0 : nrecords + 1, 0) < 0)
         TEST_ERROR;
     if (H5Pset_attr_phase_change(gcpl, 0, 0) < 0)
         TEST_ERROR;
@@ -81,7 +105,7 @@ test_table_counts(bool attributes, bool dense)
         TEST_ERROR;
     if ((space = H5Screate(H5S_SCALAR)) < 0)
         TEST_ERROR;
-    for (unsigned i = 0; i < NRECORDS; i++) {
+    for (unsigned i = 0; i < nrecords; i++) {
         snprintf(name, sizeof(name), attributes ? "attr%02u" : "link%02u", i);
         if (attributes) {
             if ((attr = H5Acreate2(group, name, H5T_NATIVE_INT, space, H5P_DEFAULT, H5P_DEFAULT)) < 0)
@@ -122,7 +146,7 @@ test_table_counts(bool attributes, bool dense)
      * are copied, but malformed metadata must still fail without leaking.
      */
     for (unsigned empty = 0; empty < (bt2 ? 2u : 1u); empty++) {
-        unsigned actual = empty ? 0 : NRECORDS;
+        unsigned actual = empty ? 0 : nrecords;
 
         if (bt2)
             bt2->hdr->root.node_nrec = empty ? 0 : (uint16_t)saved_node_count;
@@ -144,14 +168,15 @@ test_table_counts(bool attributes, bool dense)
             }
             H5E_END_TRY
             if (counts[i] != actual) {
-                if (status >= 0 || atable.attrs || ltable.lnks || seen || atable.num_attrs || ltable.nlinks)
+                if (status >= 0 || atable.attrs || ltable.lnks || seen || atable.num_attrs ||
+                    atable.max_attrs || ltable.nlinks)
                     TEST_ERROR;
             }
             else {
                 if (status < 0)
                     TEST_ERROR;
                 if (attributes) {
-                    if (atable.num_attrs != actual || atable.max_attrs > 2 * actual)
+                    if (atable.num_attrs != actual || atable.max_attrs != expected_attr_capacity(actual))
                         TEST_ERROR;
                     for (unsigned j = 0; j < actual; j++) {
                         snprintf(name, sizeof(name), "attr%02u", j);
@@ -177,11 +202,13 @@ test_table_counts(bool attributes, bool dense)
     }
 
     if (bt2) {
-        bt2->hdr->root.all_nrec  = saved_count;
-        bt2->hdr->root.node_nrec = (uint16_t)saved_node_count;
-        if (H5B2_close(bt2) < 0)
+        H5B2_t *tmp_bt2 = bt2;
+
+        bt2                          = NULL;
+        tmp_bt2->hdr->root.all_nrec  = saved_count;
+        tmp_bt2->hdr->root.node_nrec = (uint16_t)saved_node_count;
+        if (H5B2_close(tmp_bt2) < 0)
             TEST_ERROR;
-        bt2 = NULL;
     }
     if (H5CX_pop(false) < 0)
         TEST_ERROR;
@@ -216,15 +243,160 @@ error:
     return 1;
 }
 
+static int
+test_compact_attr_table(unsigned nrecords)
+{
+    hid_t            file = H5I_INVALID_HID, group = H5I_INVALID_HID;
+    hid_t            gcpl = H5I_INVALID_HID, space = H5I_INVALID_HID, attr = H5I_INVALID_HID;
+    H5G_t           *grp;
+    H5O_loc_t       *oloc    = NULL;
+    H5O_t           *oh      = NULL;
+    H5A_attr_table_t atable  = {0, 0, NULL};
+    H5CX_node_t      api_ctx = {{0}, NULL};
+    bool             pushed  = false;
+    char             name[32];
+    char             title[96];
+
+    snprintf(title, sizeof(title), "compact attribute tables (%u records)", nrecords);
+    TESTING(title);
+
+    if ((file = H5Fcreate("table_counts.h5", H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if ((gcpl = H5Pcreate(H5P_GROUP_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_attr_phase_change(gcpl, nrecords + 1, 0) < 0)
+        TEST_ERROR;
+    if ((group = H5Gcreate2(file, "group", H5P_DEFAULT, gcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if ((space = H5Screate(H5S_SCALAR)) < 0)
+        TEST_ERROR;
+    for (unsigned i = 0; i < nrecords; i++) {
+        snprintf(name, sizeof(name), "attr%02u", i);
+        if ((attr = H5Acreate2(group, name, H5T_NATIVE_INT, space, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if (H5Aclose(attr) < 0)
+            TEST_ERROR;
+        attr = H5I_INVALID_HID;
+    }
+
+    if (H5CX_push(&api_ctx) < 0)
+        TEST_ERROR;
+    pushed = true;
+    if (NULL == (grp = (H5G_t *)H5VL_object_verify(group, H5I_GROUP)))
+        TEST_ERROR;
+    oloc = H5G_oloc(grp);
+    H5AC_tag(oloc->addr, NULL);
+    if (NULL == (oh = H5O_protect(oloc, H5AC__READ_ONLY_FLAG, false)))
+        TEST_ERROR;
+    if (H5A__compact_build_table(oloc->file, oh, H5_INDEX_NAME, H5_ITER_INC, &atable) < 0)
+        TEST_ERROR;
+    if (H5O_unprotect(oloc, oh, H5AC__NO_FLAGS_SET) < 0) {
+        oh = NULL;
+        TEST_ERROR;
+    }
+    oh = NULL;
+
+    if (atable.num_attrs != nrecords || atable.max_attrs != expected_attr_capacity(nrecords))
+        TEST_ERROR;
+    for (unsigned j = 0; j < nrecords; j++) {
+        snprintf(name, sizeof(name), "attr%02u", j);
+        if (strcmp(atable.attrs[j]->shared->name, name))
+            TEST_ERROR;
+    }
+    if (H5A__attr_release_table(&atable) < 0)
+        TEST_ERROR;
+
+    if (H5CX_pop(false) < 0)
+        TEST_ERROR;
+    pushed = false;
+    if (H5Sclose(space) < 0 || H5Pclose(gcpl) < 0 || H5Gclose(group) < 0 || H5Fclose(file) < 0)
+        TEST_ERROR;
+    PASSED();
+    return 0;
+
+error:
+    H5Eprint2(H5E_DEFAULT, stdout);
+    H5E_BEGIN_TRY
+    {
+        if (oh && oloc)
+            H5O_unprotect(oloc, oh, H5AC__NO_FLAGS_SET);
+        if (atable.attrs)
+            H5A__attr_release_table(&atable);
+        if (pushed)
+            H5CX_pop(false);
+        H5Aclose(attr);
+        H5Sclose(space);
+        H5Pclose(gcpl);
+        H5Gclose(group);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
+static int
+test_link_append_capacity(void)
+{
+    H5G_link_table_t ltable   = {0, NULL};
+    size_t           capacity = 0;
+    H5O_link_t       lnk;
+    char             name[32];
+
+    TESTING("link table growth in H5G__link_append_table");
+
+    memset(&lnk, 0, sizeof(lnk));
+    lnk.type        = H5L_TYPE_SOFT;
+    lnk.cset        = H5F_DEFAULT_CSET;
+    lnk.name        = name;
+    lnk.u.soft.name = (char *)"/target";
+
+    for (size_t i = 1; i <= H5G_LINK_TABLE_INIT_SIZE + 1; i++) {
+        size_t expected =
+            i <= H5G_LINK_TABLE_INIT_SIZE ? H5G_LINK_TABLE_INIT_SIZE : 2 * H5G_LINK_TABLE_INIT_SIZE;
+
+        snprintf(name, sizeof(name), "link%02zu", i);
+        if (H5G__link_append_table(&ltable, &capacity, &lnk) < 0)
+            TEST_ERROR;
+        if (ltable.nlinks != i || capacity != expected)
+            TEST_ERROR;
+    }
+    if (H5G__link_release_table(&ltable) < 0)
+        TEST_ERROR;
+    if (ltable.lnks != NULL || ltable.nlinks != 0)
+        TEST_ERROR;
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        if (ltable.lnks)
+            H5G__link_release_table(&ltable);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
 int
 main(void)
 {
     int nerrors = 0;
 
     h5_test_init();
-    nerrors += test_table_counts(false, false);
-    nerrors += test_table_counts(false, true);
-    nerrors += test_table_counts(true, true);
+    nerrors += test_table_counts(false, false, 1);
+    nerrors += test_table_counts(false, true, 1);
+    nerrors += test_table_counts(true, true, 1);
+    nerrors += test_table_counts(true, true, H5A_ATTR_TABLE_INIT_SIZE);
+    nerrors += test_table_counts(true, true, H5A_ATTR_TABLE_INIT_SIZE + 1);
+    nerrors += test_table_counts(false, false, NRECORDS);
+    nerrors += test_table_counts(false, true, NRECORDS);
+    nerrors += test_table_counts(true, true, NRECORDS);
+    nerrors += test_compact_attr_table(0);
+    nerrors += test_compact_attr_table(1);
+    nerrors += test_compact_attr_table(H5A_ATTR_TABLE_INIT_SIZE);
+    nerrors += test_compact_attr_table(H5A_ATTR_TABLE_INIT_SIZE + 1);
+    nerrors += test_compact_attr_table(NRECORDS);
+    nerrors += test_link_append_capacity();
     if (nerrors)
         return EXIT_FAILURE;
     if (remove("table_counts.h5") < 0)
