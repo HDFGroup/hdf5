@@ -174,11 +174,14 @@ if (HDF5_ENABLE_SUBFILING_VFD AND (NOT DEFINED HDF5_BUILD_UTILS OR HDF5_BUILD_UT
               $<TARGET_FILE:t_h5fuse_parallel_mode> ${MPIEXEC_POSTFLAGS} write
       WORKING_DIRECTORY ${HDF5_TEST_PAR_BINARY_DIR}
   )
-  # h5fuse -p: each rank combines a share of the subfiles
+  # h5fuse -p: each rank combines a share of the subfiles. The script also
+  # checks that every rank reported its rank and size.
+  set (h5fuse_cmd ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${h5fuse_nprocs} ${MPIEXEC_PREFLAGS}
+                  ${HDF5_TEST_PAR_BINARY_DIR}/h5fuse ${MPIEXEC_POSTFLAGS} -p -v)
   add_test (
       NAME MPI_TEST_h5fuse_parallel_mode-fuse
-      COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} ${h5fuse_nprocs} ${MPIEXEC_PREFLAGS}
-              ${HDF5_TEST_PAR_BINARY_DIR}/h5fuse ${MPIEXEC_POSTFLAGS} -p -q
+      COMMAND ${CMAKE_COMMAND} "-DFUSE_CMD=${h5fuse_cmd}" -DNPROCS=${h5fuse_nprocs}
+              -P ${HDF5_TEST_PAR_SOURCE_DIR}/h5fuse_parallel_mode.cmake
       WORKING_DIRECTORY ${HDF5_TEST_PAR_BINARY_DIR}/h5fuse_parallel_mode
   )
   add_test (

@@ -115,6 +115,9 @@ if [ "$parallel" == "true" ]; then
     if [ $iwork2 -gt "$mpi_rank" ]; then
         nend=$(( nend + 1 ))
     fi
+    if [ "$verbose" == "true" ]; then
+        echo "h5fuse: rank $mpi_rank of $mpi_size combines subfiles $nstart to $nend of $nsubfiles"
+    fi
 fi
 
 ############################################################

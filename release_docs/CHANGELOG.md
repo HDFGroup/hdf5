@@ -184,7 +184,9 @@ Fixes GitHub issue #6757.
    `H5FUSE_CC` environment variable to use a different MPI compiler wrapper.
    If the program can't be compiled, or `h5fuse -p` can't determine its rank
    and size, it now reports an error and exits instead of failing with a
-   division by zero. A new test runs `h5fuse -p` on two ranks.
+   division by zero. With `-v`, each rank also prints its rank, the number
+   of ranks and the subfiles it combines. A new test runs `h5fuse -p` on two
+   ranks and checks that each rank found its rank and size.
 
    On macOS, `h5fuse` run without `-f` couldn't find the configuration
    file, because it used a GNU-only `find` option. It now finds it.
