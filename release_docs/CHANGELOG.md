@@ -97,6 +97,10 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed a buffer overflow when decoding a chunked layout from an encoded property list
+
+   The dataset creation property list decoder read the number of chunk dimensions from an encoded property list as a single byte and only rejected a count of zero, then wrote that many dimensions into a fixed-size array holding `H5S_MAX_RANK + 1` entries. A crafted buffer passed to `H5Pdecode()` with a larger count overran that array and read past the end of the input buffer. `H5P__dcrt_layout_dec()` now rejects a count greater than `H5O_LAYOUT_NDIMS`, the bound the object header layout message decoder already enforces.
+
 ## Java Library
 
 ## Configuration
