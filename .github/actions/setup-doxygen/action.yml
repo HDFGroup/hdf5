@@ -9,6 +9,28 @@ runs:
   using: 'composite'
   steps:
     - name: Install Doxygen
+      if: runner.os != 'Windows'
       uses: ssciwr/doxygen-install@fa3e94d34131d3990b6b8ba939ab982964aa3758 # v2.0.3
       with:
         version: ${{ inputs.version }}
+
+    # ssciwr/doxygen-install runs 'unzip' in Git Bash on Windows, and the
+    # Git Bash on the windows-11-arm runner has no unzip. Unpack with
+    # PowerShell instead. Doxygen publishes only an x64 Windows build, which
+    # runs under emulation on ARM64.
+    - name: Install Doxygen (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        DOXYGEN_VERSION: ${{ inputs.version }}
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tag = 'Release_' + ($env:DOXYGEN_VERSION -replace '\.', '_')
+        $url = "https://github.com/doxygen/doxygen/releases/download/$tag/doxygen-$env:DOXYGEN_VERSION.windows.x64.bin.zip"
+        $zip = Join-Path $env:RUNNER_TEMP 'doxygen.zip'
+        $dest = Join-Path $env:RUNNER_TEMP "doxygen-$env:DOXYGEN_VERSION"
+        Invoke-WebRequest -Uri $url -OutFile $zip
+        Expand-Archive -Path $zip -DestinationPath $dest -Force
+        Remove-Item $zip
+        Add-Content -Path $env:GITHUB_PATH -Value $dest
+        & (Join-Path $dest 'doxygen.exe') --version
