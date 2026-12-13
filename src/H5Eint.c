@@ -1751,7 +1751,7 @@ H5E__set_stack_entry(H5E_error2_t *err_entry, const char *file, const char *func
     err_entry->file_name = file;
     err_entry->line      = line;
     if (ap) {
-        char *desc = NULL;
+        char *desc      = NULL;
         char *formatted = NULL;
 
         H5_WARN_FORMAT_NONLITERAL_OFF
