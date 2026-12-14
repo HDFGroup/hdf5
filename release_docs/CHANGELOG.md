@@ -185,10 +185,9 @@ Fixes GitHub issue #6757.
     - `-D_LARGEFILE_SOURCE`
 
    in the `INTERFACE_COMPILE_DEFINITIONS` on Linux systems. This caused those consuming
-   projects to include these flags at build time, potentially causing breakage. The flags
-   were also previously included on the existing (hdf5::)hdf5-shared and (hdf5::)hdf5-static
-   targets. The flags are now properly library-private and no longer transitive compile
-   definitions.
+   projects to inherit these flags at build time, potentially causing breakage. These flags
+   were also previously exposed on the existing (hdf5::)hdf5-shared and (hdf5::)hdf5-static
+   targets. They are now properly library-private and no longer transitive compile definitions.
 
 ### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
 
