@@ -690,10 +690,12 @@ H5S__point_release(H5S_t *space)
     assert(space);
 
     /* Free the point list */
-    H5S__free_pnt_list(space->select.sel_info.pnt_lst);
+    if (space->select.sel_info.pnt_lst) {
+        H5S__free_pnt_list(space->select.sel_info.pnt_lst);
 
-    /* Reset the point list header */
-    space->select.sel_info.pnt_lst = NULL;
+        /* Reset the point list header */
+        space->select.sel_info.pnt_lst = NULL;
+    }
 
     /* Reset the number of elements in the selection */
     space->select.num_elem = 0;
