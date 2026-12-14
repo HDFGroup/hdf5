@@ -100,7 +100,7 @@ done:
 } /* end H5T__conv_f_f_shift_amount() */
 
 /*-------------------------------------------------------------------------
- * Function:    H5T__conv_f_f_shift
+ * Function:    H5T__conv_f_f_shift_loop
  *
  * Purpose:     Converts floating-point values between two types for which
  *              H5T__conv_f_f_shift_amount() returned true, by shifting
@@ -116,8 +116,8 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5T__conv_f_f_shift(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t *conv_ctx, size_t nelmts,
-                    size_t buf_stride, void *buf, unsigned shift)
+H5T__conv_f_f_shift_loop(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t *conv_ctx,
+                         size_t nelmts, size_t buf_stride, void *buf, unsigned shift)
 {
     const H5T_atomic_t *dst       = &dst_p->shared->u.atomic;
     size_t              size      = dst_p->shared->size;
@@ -157,7 +157,7 @@ H5T__conv_f_f_shift(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
-} /* end H5T__conv_f_f_shift() */
+} /* end H5T__conv_f_f_shift_loop() */
 
 /*-------------------------------------------------------------------------
  * Function:    H5T__conv_f_f
@@ -175,8 +175,7 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
               size_t nelmts, size_t buf_stride, size_t H5_ATTR_UNUSED bkg_stride, void *buf,
               void H5_ATTR_UNUSED *bkg)
 {
-    unsigned shift     = 0; /* left shift that performs the conversion, if any */
-    herr_t   ret_value = SUCCEED;
+    herr_t ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -213,12 +212,7 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
                 HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "not a datatype");
             if (NULL == conv_ctx)
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid datatype conversion context pointer");
-            /* Without an exception callback, some conversions reduce to a shift */
-            if (NULL == conv_ctx->u.conv.cb_struct.func && H5T__conv_f_f_shift_amount(src_p, dst_p, &shift)) {
-                if (H5T__conv_f_f_shift(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf, shift) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
-            }
-            else if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf) < 0)
+            if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
             break;
 
@@ -229,6 +223,68 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__conv_f_f() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__conv_f_f_shift
+ *
+ * Purpose:     Convert one floating point type to another when the
+ *              conversion amounts to shifting each value left (see
+ *              H5T__conv_f_f_shift_amount()). Registered ahead of
+ *              H5T__conv_f_f(), which handles all other floating point
+ *              conversions.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5T__conv_f_f_shift(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata,
+                    const H5T_conv_ctx_t *conv_ctx, size_t nelmts, size_t buf_stride,
+                    size_t H5_ATTR_UNUSED bkg_stride, void *buf, void H5_ATTR_UNUSED *bkg)
+{
+    unsigned shift     = 0;
+    herr_t   ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    switch (cdata->command) {
+        case H5T_CONV_INIT:
+            if (NULL == src_p || NULL == dst_p)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "not a datatype");
+            if (!H5T__conv_f_f_shift_amount(src_p, dst_p, &shift))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "conversion not supported");
+            cdata->need_bkg = H5T_BKG_NO;
+            break;
+
+        case H5T_CONV_FREE:
+            break;
+
+        case H5T_CONV_CONV:
+            if (NULL == src_p || NULL == dst_p)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "not a datatype");
+            if (NULL == conv_ctx)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid datatype conversion context pointer");
+
+            /* An exception callback may need to see each value, so use the general conversion */
+            if (conv_ctx->u.conv.cb_struct.func) {
+                if (H5T__conv_f_f_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
+            }
+            else {
+                /* The types were checked when this path was initialized */
+                shift = (unsigned)(dst_p->shared->u.atomic.u.f.msize - src_p->shared->u.atomic.u.f.msize);
+                if (H5T__conv_f_f_shift_loop(src_p, dst_p, conv_ctx, nelmts, buf_stride, buf, shift) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCONVERT, FAIL, "unable to convert data values");
+            }
+            break;
+
+        default:
+            HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "unknown conversion command");
+    }
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__conv_f_f_shift() */
 
 /*-------------------------------------------------------------------------
  * Function:    H5T__conv_f_f_loop
