@@ -79,7 +79,7 @@ H5FD__onion_ingest_history(H5FD_onion_history_t *history_out, H5FD_t *raw_file, 
 done:
     H5MM_xfree(buf);
     if (ret_value < 0)
-        H5MM_xfree(history_out->record_locs);
+        history_out->record_locs = H5MM_xfree(history_out->record_locs);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5FD__onion_ingest_history() */
