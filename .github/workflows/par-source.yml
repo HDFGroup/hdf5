@@ -80,7 +80,7 @@ jobs:
           echo "FC=${{ runner.workspace }}/openmpi/bin/mpif90" >> $GITHUB_ENV
 
       - name: Install CMake
-        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -123,7 +123,7 @@ jobs:
             ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (OpenMPI)
-        uses: "DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -161,7 +161,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (OpenMPI)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openmpi-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -198,7 +198,7 @@ jobs:
           echo "FC=${{ runner.workspace }}/mpich/bin/mpif90" >> $GITHUB_ENV
 
       - name: Install CMake
-        uses: lukka/get-cmake@f86dd60acae0d132056913e248bdabf0e0580b7a # latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -241,7 +241,7 @@ jobs:
             ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (MPICH)
-        uses: "DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -278,7 +278,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (MPICH)
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: mpich-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
