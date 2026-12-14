@@ -1540,6 +1540,29 @@ conv_unhandled_cb(H5T_conv_except_t H5_ATTR_UNUSED except_type, hid_t H5_ATTR_UN
 }
 
 /*-------------------------------------------------------------------------
+ * Function:    store_native_uint
+ *
+ * Purpose:     Stores the low SIZE bytes of VALUE at BUF as a 4- or 8-byte
+ *              unsigned integer in the machine's byte order, so the bit
+ *              positions are the same on big- and little-endian machines.
+ *
+ * Return:      void
+ *
+ *-------------------------------------------------------------------------
+ */
+static void
+store_native_uint(unsigned char *buf, uint64_t value, size_t size)
+{
+    if (size == 4) {
+        uint32_t value32 = (uint32_t)value;
+
+        memcpy(buf, &value32, sizeof(value32));
+    }
+    else
+        memcpy(buf, &value, sizeof(value));
+} /* end store_native_uint() */
+
+/*-------------------------------------------------------------------------
  * Function:    test_short_mantissa_type
  *
  * Purpose:     Converts NELMTS values of a copy of NATIVE_TYPE with only
@@ -1605,7 +1628,7 @@ test_short_mantissa_type(hid_t native_type, size_t msize, hid_t dxpl_id)
             value = ((uint64_t)(i / 64) << msize) | mant;
         }
         value |= ((uint64_t)i * 40503u) << prec; /* arbitrary unused bits */
-        memcpy(fast_buf + i * size, &value, size);
+        store_native_uint(fast_buf + i * size, value, size);
     }
     memcpy(ref_buf, fast_buf, nelmts * size);
 
@@ -1743,7 +1766,7 @@ test_shift_rejected_pair(hid_t src, hid_t dst, uint64_t set_bits, hid_t dxpl_id,
     uint64_t       value;
     size_t         i;
 
-    if (size == 0 || H5Tget_size(src) != size || size > sizeof(value))
+    if ((size != 4 && size != 8) || H5Tget_size(src) != size)
         TEST_ERROR;
     if (NULL == (fast_buf = (unsigned char *)malloc(nelmts * size)))
         TEST_ERROR;
@@ -1752,7 +1775,7 @@ test_shift_rejected_pair(hid_t src, hid_t dst, uint64_t set_bits, hid_t dxpl_id,
 
     for (i = 0; i < nelmts; i++) {
         value = (((uint64_t)i * 0x9E3779B97F4A7C15ULL) ^ ((uint64_t)i << 17)) | set_bits;
-        memcpy(fast_buf + i * size, &value, size);
+        store_native_uint(fast_buf + i * size, value, size);
     }
     memcpy(ref_buf, fast_buf, nelmts * size);
 
