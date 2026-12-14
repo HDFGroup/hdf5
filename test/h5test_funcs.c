@@ -16,7 +16,7 @@
 
 #include "h5test.h"
 
-#define FILE_NAME "h5test_tests.h5"
+#define FILE_NAME "h5test_tests"
 
 static int
 test_h5_using_native_vol(void)
@@ -26,9 +26,13 @@ test_h5_using_native_vol(void)
     hid_t         fapl_id = H5I_INVALID_HID;
     hid_t         vol_id  = H5I_INVALID_HID;
     bool          is_native;
+    char          filename[256];
     herr_t        ret;
 
-    if ((file_id = H5Fcreate(FILE_NAME, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+    TESTING("h5_using_native_vol()");
+
+    h5_fixname(FILE_NAME, H5P_DEFAULT, filename, sizeof(filename));
+    if ((file_id = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
         TEST_ERROR;
 
     /* At least one of the fapl_id / obj_id arguments must be valid */
@@ -78,8 +82,10 @@ test_h5_using_native_vol(void)
     if (H5Fclose(file_id) < 0)
         TEST_ERROR;
 
-    if (H5Fdelete(FILE_NAME, H5P_DEFAULT) < 0)
+    if (H5Fdelete(filename, H5P_DEFAULT) < 0)
         TEST_ERROR;
+
+    PASSED();
 
     return 0;
 
@@ -91,7 +97,7 @@ error:
         H5VLunregister_connector(vol_id);
         H5Pclose(fapl_id);
         H5Fclose(file_id);
-        H5Fdelete(FILE_NAME, H5P_DEFAULT);
+        H5Fdelete(filename, H5P_DEFAULT);
     }
     H5E_END_TRY;
 
