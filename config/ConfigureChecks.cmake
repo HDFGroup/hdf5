@@ -278,7 +278,7 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
   # added to everything linking to the library's targets. For now, just retain
   # that behavior by adding the flags to the compile definitions for all source
   # files.
-  add_definitions ("${HDF_EXTRA_PRIV_C_FLAGS}")
+  add_definitions (${HDF_EXTRA_PRIV_C_FLAGS})
 
   set (CMAKE_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS} ${HDF_EXTRA_PRIV_C_FLAGS})
 endif ()
