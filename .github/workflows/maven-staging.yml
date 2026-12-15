@@ -246,18 +246,18 @@ jobs:
         if: ${{ runner.os == 'Linux' }}
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
 
       - name: Install Dependencies (macOS)
         if: ${{ runner.os == 'macOS' }}
         run: |
-          brew install graphviz
+          brew install
 
       - name: Install Dependencies (Windows)
         if: ${{ runner.os == 'Windows' }}
         run: |
           choco install ninja
-          choco install graphviz
+          choco install
 
       - name: Enable Developer Command Prompt (Windows)
         if: ${{ runner.os == 'Windows' }}
