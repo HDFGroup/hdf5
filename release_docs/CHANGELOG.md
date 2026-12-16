@@ -140,6 +140,15 @@ documented.
 
 Fixes GitHub issue #6757.
 
+### Fixed a stack buffer overflow when reading a corrupted multi driver superblock
+
+   The multi file driver reads the mapping of file memory types to member files from the
+   driver information block in the superblock and uses it to index its per member arrays.
+   The mapped types were not checked, so a corrupted file could name a type outside the
+   map and the driver wrote member addresses, end of allocation values and name pointers
+   past the end of those arrays. The driver now rejects such a mapping, as it already does
+   for one that comes in through `H5Pset_fapl_multi()`.
+
 ### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
