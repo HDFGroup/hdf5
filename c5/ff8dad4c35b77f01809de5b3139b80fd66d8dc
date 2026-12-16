@@ -1,0 +1,21 @@
+.github/workflows/release_milestones.py
+  s_10f935c18ec714::t_0ff8613d5b3e97 3-6,21-22,25-32,36,63-68,72
+.github/workflows/test_update_progress.py
+  s_10f935c18ec714::t_d49e0a03177e8e 175-186
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5ff8dad4c35b77f01809de5b3139b80fd66d8dc",
+  "prompts": {},
+  "sessions": {
+    "s_10f935c18ec714": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c378b3bd-5978-4911-8a74-3b0ac4fb20a3",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
