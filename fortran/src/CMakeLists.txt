@@ -210,7 +210,7 @@ if (BUILD_STATIC_LIBS)
   if (HDF5_ENABLE_PARALLEL)
     # MPICH 5.1 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIB_TARGET} PRIVATE MPI_FORTRAN)
-    target_link_libraries (${HDF5_F90_C_LIB_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
+    target_link_libraries (${HDF5_F90_C_LIB_TARGET} PRIVATE ${MPI_Fortran_LIBRARIES})
   endif ()
   set_global_variable (HDF5_LIBRARIES_TO_EXPORT "${HDF5_LIBRARIES_TO_EXPORT};${HDF5_F90_C_LIB_TARGET}")
   H5_SET_LIB_OPTIONS (${HDF5_F90_C_LIB_TARGET} ${HDF5_F90_C_LIB_NAME} STATIC 0)
@@ -235,7 +235,7 @@ if (BUILD_SHARED_LIBS)
   if (HDF5_ENABLE_PARALLEL)
     # MPICH 5.1 declares MPI_Fint and MPI_*_f2c/c2f only with MPI_FORTRAN
     target_compile_definitions (${HDF5_F90_C_LIBSH_TARGET} PRIVATE MPI_FORTRAN)
-    target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PRIVATE ${H5_MPI_Fortran_C_LIBRARIES})
+    target_link_libraries (${HDF5_F90_C_LIBSH_TARGET} PRIVATE ${MPI_Fortran_LIBRARIES})
   endif ()
   set_global_variable (HDF5_LIBRARIES_TO_EXPORT "${HDF5_LIBRARIES_TO_EXPORT};${HDF5_F90_C_LIBSH_TARGET}")
   H5_SET_LIB_OPTIONS (${HDF5_F90_C_LIBSH_TARGET} ${HDF5_F90_C_LIB_NAME} SHARED "F")
@@ -243,6 +243,12 @@ if (BUILD_SHARED_LIBS)
       FOLDER libraries/fortran
       LINKER_LANGUAGE C
   )
+  # The C stubs call MPI_*_f2c, which MPICH's MPI ABI build has only in its
+  # Fortran library. FindMPI lists no libraries when the compiler is the MPI
+  # wrapper, so link with the wrapper, which adds its own Fortran MPI library.
+  if (HDF5_ENABLE_PARALLEL AND NOT MPI_Fortran_LIBRARIES)
+    set_target_properties (${HDF5_F90_C_LIBSH_TARGET} PROPERTIES LINKER_LANGUAGE Fortran)
+  endif ()
   add_dependencies (${HDF5_F90_C_LIBSH_TARGET} H5gen_iSH)
   set (install_targets_shared ${HDF5_F90_C_LIBSH_TARGET})
 endif ()

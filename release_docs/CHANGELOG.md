@@ -189,7 +189,7 @@ Fixes GitHub issue #6757.
    requires always provides these functions. The Fortran C stub libraries are
    now compiled with `MPI_FORTRAN` defined and linked with the MPI Fortran
    library, which holds these functions in MPICH's MPI ABI build. When the
-   compiler is the MPI wrapper, `libmpifort` is looked up next to it.
+   compiler is the MPI wrapper, the shared stub library is linked with it.
    `H5_HAVE_MPI_MULTI_LANG_Comm` and `H5_HAVE_MPI_MULTI_LANG_Info` are no
    longer defined in `H5pubconf.h`.
 
