@@ -158,7 +158,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: Install CMake
         uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
@@ -611,7 +611,7 @@ jobs:
       - name: Install Dependencies (Linux_intel)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: add oneAPI to env
         uses: fortran-lang/setup-fortran@4b0d970b3801207ebcef014f759c435985c53486 # main, fixes apt-key removal on ubuntu-26.04 (fortran-lang/setup-fortran#301)
@@ -720,7 +720,7 @@ jobs:
       - name: Install Dependencies (Linux_clang)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: check clang version
         shell: bash
