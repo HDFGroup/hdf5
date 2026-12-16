@@ -116,7 +116,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
 
       - name: Set up JDK ${{ inputs.java_version }}
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
@@ -238,7 +238,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
 
       - name: Set up JDK ${{ inputs.java_version }}
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v5
