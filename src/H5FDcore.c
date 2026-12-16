@@ -680,9 +680,10 @@ H5FDcore_set_params(hid_t file_id, size_t increment, bool backing_store)
             HGOTO_ERROR(H5E_VFL, H5E_WRITEERROR, FAIL, "unable to write to backing store");
 
         /* Only use write tracking if the file is open for writing */
-        use_write_tracking = (true == core_driver->write_tracking)    /* user asked for write tracking */
-                             && !(core_driver->o_flags & O_RDONLY)    /* file is open for writing (i.e. not read-only) */
-                             && (core_driver->bstore_page_size != 0); /* page size is not zero */
+        use_write_tracking =
+            (true == core_driver->write_tracking)    /* user asked for write tracking */
+            && !(core_driver->o_flags & O_RDONLY)    /* file is open for writing (i.e. not read-only) */
+            && (core_driver->bstore_page_size != 0); /* page size is not zero */
 
         /* initialize the dirty list */
         if (use_write_tracking) {
