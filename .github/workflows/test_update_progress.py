@@ -172,6 +172,18 @@ class MissingMilestones(unittest.TestCase):
     def test_no_releases_yet(self):
         self.assertEqual(rm.missing_milestones(["refs/heads/hdf5_1_0_0"], [], None), ["HDF5 1.0.0"])
 
+    def test_develop_version(self):
+        self.assertEqual(rm.missing_milestones([], ["HDF5 2.3.1"], self.LATEST, (2, 4, 0)), ["HDF5 2.4.0"])
+        self.assertEqual(rm.missing_milestones(["refs/heads/hdf5_2_4_0"], [], self.LATEST, (2, 4, 0)),
+                         ["HDF5 2.4.0"])
+        self.assertEqual(rm.missing_milestones([], ["HDF5 2.4.0"], self.LATEST, (2, 4, 0)), [])
+        self.assertEqual(rm.missing_milestones([], [], self.LATEST, (2, 3, 0)), [])
+
+    def test_header_version(self):
+        text = "#define H5_VERS_MAJOR 2 /**< major */\n#define H5_VERS_MINOR   4\n#define H5_VERS_RELEASE 0\n"
+        self.assertEqual(rm.header_version(text), (2, 4, 0))
+        self.assertIsNone(rm.header_version("#define H5_VERS_MAJOR 2\n"))
+
 
 if __name__ == "__main__":
     unittest.main()

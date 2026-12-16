@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Create an "HDF5 X.Y.Z" milestone for every hdf5_X_Y_Z release branch that has
-none, so the README progress badges can track the release. Versions already
-released are skipped, and existing milestones (open or closed) are left alone.
+Create an "HDF5 X.Y.Z" milestone for every hdf5_X_Y_Z release branch, and for
+the version in this checkout's src/H5public.h, that has none, so the README
+progress badges can track the release. Versions already released are skipped,
+and existing milestones (open or closed) are left alone.
 
 Environment:
   GITHUB_TOKEN       token with issues: write
@@ -17,13 +18,22 @@ import urllib.error
 from update_progress import API, latest_release, request
 
 BRANCH_RE = re.compile(r"^refs/heads/hdf5_(\d+)_(\d+)_(\d+)$")
+HEADER_RE = re.compile(r"^#define H5_VERS_(MAJOR|MINOR|RELEASE)\s+(\d+)", re.MULTILINE)
+HEADER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../src/H5public.h")
 
 
-def missing_milestones(refs, milestone_titles, latest):
+def header_version(text):
+    found = dict(HEADER_RE.findall(text))
+    if len(found) != 3:
+        return None
+    return tuple(int(found[k]) for k in ("MAJOR", "MINOR", "RELEASE"))
+
+
+def missing_milestones(refs, milestone_titles, latest, develop=None):
     """Titles of milestones to create, lowest version first."""
     base = latest[0] if latest else (0, 0, 0)
     existing = set(milestone_titles)
-    wanted = set()
+    wanted = {develop} if develop and develop > base else set()
     for ref in refs:
         m = BRANCH_RE.match(ref)
         if not m:
@@ -50,10 +60,16 @@ def main(argv):
     token = os.getenv("GITHUB_TOKEN")
     repo = os.getenv("GITHUB_REPOSITORY", "HDFGroup/hdf5")
 
+    with open(HEADER) as f:
+        develop = header_version(f.read())
+    if develop is None:
+        print(f"::error::No H5_VERS_MAJOR/MINOR/RELEASE in {HEADER}", file=sys.stderr)
+        return 1
+
     try:
         refs = [r["ref"] for r in request(token, "GET", f"{API}/repos/{repo}/git/matching-refs/heads/hdf5_")]
         latest = latest_release(request(token, "GET", f"{API}/repos/{repo}/releases?per_page=100"))
-        todo = missing_milestones(refs, all_milestone_titles(token, repo), latest)
+        todo = missing_milestones(refs, all_milestone_titles(token, repo), latest, develop)
     except (urllib.error.URLError, ValueError) as e:
         print(f"::error::Could not read branches, releases or milestones: {e}", file=sys.stderr)
         return 1
