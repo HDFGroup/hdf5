@@ -9,6 +9,7 @@ on:
       - '.github/workflows/update-progress.yml'
       - '.github/workflows/update_progress.py'
       - '.github/workflows/test_update_progress.py'
+      - '.github/workflows/release_milestones.py'
 
 permissions:
   contents: read

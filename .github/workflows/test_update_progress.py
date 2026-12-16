@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Offline tests for update_progress.py. Run: python3 -m unittest test_update_progress"""
+"""Offline tests for update_progress.py and release_milestones.py. Run: python3 -m unittest test_update_progress"""
 
 import unittest
 
+import release_milestones as rm
 import update_progress as up
 
 
@@ -149,6 +150,27 @@ class Badges(unittest.TestCase):
         self.assertEqual(files["release-major-version-hdf5.json"]["message"], "error")
         self.assertEqual(files["release-major-high-hdf5.json"]["message"], "error")
         self.assertEqual(files["release-latest-hdf5.json"]["message"], "N/A")
+
+
+class MissingMilestones(unittest.TestCase):
+    LATEST = ((2, 3, 0), "2026-11-25")
+    REFS = ["refs/heads/hdf5_2_2_0", "refs/heads/hdf5_2_3_0", "refs/heads/hdf5_2_3_0_pre1",
+            "refs/heads/hdf5_2_3_1", "refs/heads/hdf5_2_4_0", "refs/heads/hdf5_tools_fix"]
+
+    def test_creates_only_unreleased_and_missing(self):
+        todo = rm.missing_milestones(self.REFS, ["HDF5 2.3.0", "HDF5 2.3.1"], self.LATEST)
+        self.assertEqual(todo, ["HDF5 2.4.0"])
+
+    def test_closed_milestone_counts_as_existing(self):
+        self.assertEqual(rm.missing_milestones(["refs/heads/hdf5_2_3_1"], ["HDF5 2.3.1"], self.LATEST), [])
+
+    def test_version_order(self):
+        refs = ["refs/heads/hdf5_2_10_0", "refs/heads/hdf5_2_3_2", "refs/heads/hdf5_2_4_0"]
+        self.assertEqual(rm.missing_milestones(refs, [], self.LATEST),
+                         ["HDF5 2.3.2", "HDF5 2.4.0", "HDF5 2.10.0"])
+
+    def test_no_releases_yet(self):
+        self.assertEqual(rm.missing_milestones(["refs/heads/hdf5_1_0_0"], [], None), ["HDF5 1.0.0"])
 
 
 if __name__ == "__main__":
