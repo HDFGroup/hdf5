@@ -98,6 +98,26 @@ H5_DLL herr_t H5Pset_fapl_core(hid_t fapl_id, size_t increment, bool backing_sto
  *
  */
 H5_DLL herr_t H5Pget_fapl_core(hid_t fapl_id, size_t *increment /*out*/, bool *backing_store /*out*/);
+
+/**
+ * \ingroup FAPL
+ *
+ * \brief Modifies existing properties for a file opened with the #H5FD_CORE driver
+ *
+ * \file_id{file_id}
+ * \param[out] increment Size, in bytes, of memory increments
+ * \param[out] backing_store Boolean flag indicating whether to write the file
+ *             contents to disk when the file is closed
+ * \returns \herr_t
+ *
+ * \details H5FDcore_set_params() changes the #H5FD_CORE driver properties for an
+ *          already opened file.
+ *
+ * \since 3.0.0
+ *
+ */
+H5_DLL herr_t H5FDcore_set_params(hid_t file_id, size_t increment, bool backing_store);
+
 #ifdef __cplusplus
 }
 #endif

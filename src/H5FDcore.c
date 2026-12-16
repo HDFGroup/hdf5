@@ -54,6 +54,7 @@ typedef struct H5FD_core_t {
     size_t         bstore_page_size; /* backing store page size              */
     bool           ignore_disabled_file_locks;
     int            fd; /* backing store file descriptor        */
+    int            o_flags;
     /* Information for determining uniqueness of a file with a backing store */
 #ifndef H5_HAVE_WIN32_API
     /* On most systems the combination of device and i-node number uniquely
@@ -641,6 +642,60 @@ done:
     FUNC_LEAVE_API(ret_value)
 } /* end H5Pget_fapl_core() */
 
+herr_t
+H5FDcore_set_params(hid_t file_id, size_t increment, bool backing_store)
+{
+    H5FD_core_t *core_driver = NULL;
+    H5FD_t      *driver      = NULL;
+    H5F_t       *file_ptr    = NULL;
+    herr_t       ret_value   = SUCCEED;
+
+    FUNC_ENTER_API(FAIL)
+
+    if (file_id < 0)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid file ID");
+
+    if (NULL == (file_ptr = H5VL_object(file_id)))
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid file ID");
+    if (H5FD_CORE != H5F_get_driver_id(file_ptr))
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "file is not using Core VFD");
+
+    if (H5F_shared_get_file_driver(H5F_SHARED(file_ptr), &driver) < 0)
+        HGOTO_ERROR(H5E_FILE, H5E_CANTGET, FAIL, "can't get driver structure from file ID");
+    core_driver = (H5FD_core_t *)driver;
+
+    core_driver->increment = (increment > 0) ? increment : H5FD_CORE_INCREMENT;
+
+    core_driver->backing_store = backing_store;
+    if (backing_store && core_driver->fd < 0) {
+        bool use_write_tracking = false;
+
+        /* Open backing store file */
+        if ((core_driver->fd = HDopen(core_driver->name, core_driver->o_flags, H5_POSIX_CREATE_MODE_RW)) < 0)
+            HGOTO_ERROR(H5E_FILE, H5E_CANTOPENFILE, FAIL, "unable to open backing store file");
+
+        /* Write current contents of file to backing store so we are up to date */
+        ((H5FD_core_t *)driver)->dirty = true;
+        if (H5FD__core_flush(driver, H5P_DEFAULT, false) < 0)
+            HGOTO_ERROR(H5E_VFL, H5E_WRITEERROR, FAIL, "unable to write to backing store");
+
+        /* Only use write tracking if the file is open for writing */
+        use_write_tracking = (true == core_driver->write_tracking)    /* user asked for write tracking */
+                             && !(core_driver->o_flags & O_RDONLY)    /* file is open for writing (i.e. not read-only) */
+                             && (core_driver->bstore_page_size != 0); /* page size is not zero */
+
+        /* initialize the dirty list */
+        if (use_write_tracking) {
+            assert(!core_driver->dirty_list);
+            if (NULL == (core_driver->dirty_list = H5SL_create(H5SL_TYPE_HADDR, NULL)))
+                HGOTO_ERROR(H5E_SLIST, H5E_CANTCREATE, FAIL, "can't create core vfd dirty region list");
+        }
+    }
+
+done:
+    FUNC_LEAVE_API(ret_value)
+}
+
 /*-------------------------------------------------------------------------
  * Function:    H5FD__core_fapl_get
  *
@@ -766,7 +821,8 @@ H5FD__core_open(const char *name, unsigned flags, hid_t fapl_id, haddr_t maxaddr
     /* Create the new file struct */
     if (NULL == (file = (H5FD_core_t *)H5MM_calloc(sizeof(H5FD_core_t))))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "unable to allocate file struct");
-    file->fd = fd;
+    file->fd      = fd;
+    file->o_flags = o_flags;
     if (name && *name)
         file->name = H5MM_xstrdup(name);
 
