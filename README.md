@@ -97,32 +97,30 @@ section shows **past HDF5 releases that have reached end of life (EOL)**.
 
 ### Release Progress
 
-The badges below track the release **currently in development**.
-
-[![Next Release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-version-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
-
 [![Latest Release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-latest-hdf5.json)](https://github.com/HDFGroup/hdf5/releases)
 
-[![Critical Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-blocker-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
+The table below tracks the next scheduled major, minor, and patch release.
 
-[![High Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-mustdo-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
+| Major | Minor | Patch |
+|:---:|:---:|:---:|
+| [![Major release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) | [![Minor release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) | [![Patch release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) |
+| [![Major Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
 
-[![Medium Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
-
-[![Low Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
-
-The **Next Release** badge shows the in-development version (derived from `H5_VERS_MAJOR`/`H5_VERS_MINOR` in
-[src/H5public.h](src/H5public.h)), annotated with the target due date of the matching GitHub milestone, or **TBD**
-when no due date is set. The **Latest Release** badge shows the most recently published release in that same major series, with its
-release date. The badges below them show the current progress of **critical**, **high**, **medium**, and
-**low priority** issues for the in-development release, with colors that reflect completion status:
+Each column follows the lowest open `HDF5 X.Y.Z` [milestone](https://github.com/HDFGroup/hdf5/milestones) of
+its kind that is newer than the latest release (`X.0.0` major, `X.Y.0` minor, otherwise patch). The top badge
+shows its version and due date; a column reads **not scheduled** when no such milestone is open. The badges
+below it count the **critical**, **high**, **medium**, and **low priority** issues in that milestone that
+are done, with colors that reflect completion status:
 
 - 🟢 **Green (90%+)**: Readying for Deployment - most issues completed
 - 🟡 **Yellow (60-89%)**: Nearing Completion - on track for release
 - 🟠 **Orange (40-59%)**: In Development - attention needed
 - 🔴 **Red (<40%)**: Initial Phase - significant issues remain
 
-Click the badges to view the detailed project board with current release items.
+Click a priority badge to view the project board with current release items.
 
 ### EOL Releases
 
