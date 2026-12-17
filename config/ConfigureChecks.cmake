@@ -163,11 +163,6 @@ else ()
   set (C_INCLUDE_QUADMATH_H 0)
 endif ()
 
-if (MINGW OR CYGWIN)
-  set (CMAKE_REQUIRED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS} -D_GNU_SOURCE")
-  add_definitions ("-D_GNU_SOURCE")
-endif ()
-
 #-----------------------------------------------------------------------------
 #  Library checks
 #-----------------------------------------------------------------------------
@@ -236,7 +231,13 @@ endmacro ()
 #  Platform-specific flags
 #-----------------------------------------------------------------------------
 
-set (HDF_EXTRA_C_FLAGS)
+set (HDF_EXTRA_PRIV_C_FLAGS)
+set (HDF_EXTRA_PUB_C_FLAGS)
+
+if (MINGW OR CYGWIN)
+  set (CMAKE_REQUIRED_DEFINITIONS "${CMAKE_REQUIRED_DEFINITIONS} -D_GNU_SOURCE")
+  add_definitions ("-D_GNU_SOURCE")
+endif ()
 
 # Linux-specific flags
 if (CMAKE_SYSTEM_NAME MATCHES "Linux")
@@ -250,11 +251,11 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
   #
   # POSIX feature information can be found in the gcc manual at:
   # http://www.gnu.org/s/libc/manual/html_node/Feature-Test-Macros.html
-  set (HDF_EXTRA_C_FLAGS -D_POSIX_C_SOURCE=200809L)
+  set (HDF_EXTRA_PRIV_C_FLAGS -D_POSIX_C_SOURCE=200809L)
 
   # Need to add this so that O_DIRECT is visible for the direct
   # VFD on Linux systems.
-  set (HDF_EXTRA_C_FLAGS ${HDF_EXTRA_C_FLAGS} -D_GNU_SOURCE)
+  set (HDF_EXTRA_PRIV_C_FLAGS ${HDF_EXTRA_PRIV_C_FLAGS} -D_GNU_SOURCE)
 
   # Set up large file support. This is only necessary on 32-bit systems
   # but is used on all Linux systems. It has no effect on 64-bit systems
@@ -262,10 +263,24 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
   #
   # The library currently does not use any of the 64-flavored API calls
   # or types
-  set (HDF_EXTRA_C_FLAGS ${HDF_EXTRA_C_FLAGS} -D_LARGEFILE_SOURCE)
-  set (HDF_EXTRA_C_FLAGS ${HDF_EXTRA_C_FLAGS} -D_FILE_OFFSET_BITS=64)
+  set (HDF_EXTRA_PRIV_C_FLAGS ${HDF_EXTRA_PRIV_C_FLAGS} -D_LARGEFILE_SOURCE)
+  set (HDF_EXTRA_PRIV_C_FLAGS ${HDF_EXTRA_PRIV_C_FLAGS} -D_FILE_OFFSET_BITS=64)
 
-  set (CMAKE_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS} ${HDF_EXTRA_C_FLAGS})
+  # With off_t (HDoff_t) currently in the public API, _FILE_OFFSET_BITS=64
+  # is kept in the public compile definitions to ensure that consuming
+  # projects compile off_t the same as the library. This is not an ideal
+  # solution, but is retaining existing behavior. Once off_t is removed from
+  # the public API, this flag should be made private.
+  set (HDF_EXTRA_PUB_C_FLAGS -D_FILE_OFFSET_BITS=64)
+
+  # While not needed by most source files, the flags in HDF_EXTRA_PRIV_C_FLAGS
+  # were previously in the PUBLIC section of target_compile_definitions() and
+  # added to everything linking to the library's targets. For now, just retain
+  # that behavior by adding the flags to the compile definitions for all source
+  # files.
+  add_definitions (${HDF_EXTRA_PRIV_C_FLAGS})
+
+  set (CMAKE_REQUIRED_DEFINITIONS ${CMAKE_REQUIRED_DEFINITIONS} ${HDF_EXTRA_PRIV_C_FLAGS})
 endif ()
 
 # As of 2024, both AIX and Solaris are uncommon, but still exist! The default
