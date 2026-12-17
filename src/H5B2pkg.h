@@ -97,15 +97,13 @@
 
 /* Size of a v2 B-tree internal node on disk */
 /* (prefix header + records + child pointer triplets, including trailing checksum) */
-#define H5B2_INT_NODE_SIZE(hdr, depth, nrec)                                                                  \
-    ((size_t)H5B2_INT_PREFIX_SIZE + ((size_t)(nrec) * (hdr)->rrec_size) +                                     \
-    (((size_t)(nrec) + 1) * H5B2_INT_POINTER_SIZE(hdr, depth))                                         )
+#define H5B2_INT_NODE_SIZE(hdr, depth, nrec)                                                                 \
+    ((size_t)H5B2_INT_PREFIX_SIZE + ((size_t)(nrec) * (hdr)->rrec_size) +                                    \
+     (((size_t)(nrec) + 1) * H5B2_INT_POINTER_SIZE(hdr, depth)))
 
 /* Size of a v2 B-tree leaf node on disk */
 /* (prefix header + records, including trailing checksum) */
-#define H5B2_LEAF_NODE_SIZE(hdr, nrec)                                                                        \
-    ((size_t)H5B2_LEAF_PREFIX_SIZE +                                                                          \
-    ((size_t)(nrec) * (hdr)->rrec_size)                                                                )
+#define H5B2_LEAF_NODE_SIZE(hdr, nrec) ((size_t)H5B2_LEAF_PREFIX_SIZE + ((size_t)(nrec) * (hdr)->rrec_size))
 
 /* Macro to retrieve pointer to i'th native record for native record buffer */
 #define H5B2_NAT_NREC(b, hdr, idx) ((b) + (hdr)->nat_off[(idx)])
