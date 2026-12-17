@@ -132,11 +132,11 @@ Fixes GitHub issue #6757.
 
    `H5FD__onion_ingest_revision_record()` allocates the revision record's comment and archival
    index list from counts in the file, then decodes the record a second time to populate them.
-   When that second decode fails, for example because an index entry does not match its stored
-   checksum, both buffers were freed but their pointers were left in the caller's record, and
-   `H5FD__onion_open()` freed the comment a second time while cleaning up.
+   When that second decode fails - for example, because an index entry does not match its stored
+   checksum - both buffers are freed, but their pointers were left in the caller's record, allowing
+   `H5FD__onion_open()` to free the comment a second time during cleanup.
    `H5FD__onion_ingest_history()` left `record_locs` dangling the same way. Both functions now
-   clear the fields they free.
+   clear the pointers they free.
 
 ## Java Library
 
