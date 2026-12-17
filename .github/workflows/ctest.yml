@@ -424,7 +424,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
 
       - name: Get Actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1455,7 +1455,7 @@ jobs:
       - name: Install Dependencies (Linux_intel)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz pkg-config
+          sudo apt-get install ninja-build pkg-config
 
       - name: add oneAPI to env
         uses: fortran-lang/setup-fortran@0d5f20c1e84319e4c7da0a09888010d43f6c3f6b # v1.11.2
