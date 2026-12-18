@@ -14366,6 +14366,266 @@ error:
 #undef VERANAME
 #undef VERTNAME
 
+/* Helpers to hand-assemble raw datatype messages for the structural bounds tests */
+static size_t
+dtype_put32(uint8_t *buf, size_t pos, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        buf[pos + (size_t)i] = (uint8_t)(v >> (8 * i));
+    return pos + 4;
+}
+
+static size_t
+dtype_put16(uint8_t *buf, size_t pos, uint16_t v)
+{
+    buf[pos]     = (uint8_t)v;
+    buf[pos + 1] = (uint8_t)(v >> 8);
+    return pos + 2;
+}
+
+/* Datatype message header: version, class, class bit field, size */
+static size_t
+dtype_put_hdr(uint8_t *buf, size_t pos, unsigned version, unsigned cls, unsigned cflags, uint32_t size)
+{
+    pos = dtype_put32(buf, pos, (version << 4) | cls | (cflags << 8));
+    return dtype_put32(buf, pos, size);
+}
+
+static size_t
+dtype_put_int(uint8_t *buf, size_t pos, unsigned version, uint32_t size)
+{
+    pos = dtype_put_hdr(buf, pos, version, (unsigned)H5T_INTEGER, 0x08, size);
+    pos = dtype_put16(buf, pos, 0);
+    return dtype_put16(buf, pos, (uint16_t)(size * 8));
+}
+
+/* Floating-point message. 'cflags' is the class bit field without the sign position. */
+static size_t
+dtype_put_float(uint8_t *buf, size_t pos, unsigned version, unsigned cflags, uint32_t size, unsigned sign,
+                unsigned offset, unsigned prec, unsigned epos, unsigned esize, unsigned mpos, unsigned msize)
+{
+    pos = dtype_put_hdr(buf, pos, version, (unsigned)H5T_FLOAT, cflags | (sign << 8), size);
+    pos = dtype_put16(buf, pos, (uint16_t)offset);
+    pos = dtype_put16(buf, pos, (uint16_t)prec);
+    buf[pos++] = (uint8_t)epos;
+    buf[pos++] = (uint8_t)esize;
+    buf[pos++] = (uint8_t)mpos;
+    buf[pos++] = (uint8_t)msize;
+    return dtype_put32(buf, pos, 127);
+}
+
+/* IEEE single precision, little endian, with caller-supplied offset and precision */
+static size_t
+dtype_put_f32(uint8_t *buf, size_t pos, unsigned version, unsigned offset, unsigned prec)
+{
+    return dtype_put_float(buf, pos, version, 0x20, 4, 31, offset, prec, 23, 8, 0, 23);
+}
+
+/* Decode a message; return true if the library rejected it */
+static bool
+dtype_decode_rejected(const uint8_t *buf, size_t len)
+{
+    uint8_t enc[1032];
+    hid_t   tid;
+
+    if (len + 2 > sizeof(enc)) {
+        fprintf(stderr, "dtype_decode_rejected: message too large for test buffer\n");
+        abort();
+    }
+
+    /* H5Tdecode2() expects the H5Tencode() envelope: object header message ID
+     * and encoding version, followed by the raw datatype message.  H5T_decode()
+     * skips the 2 envelope bytes without reducing the size, so passing len makes
+     * the message end exactly at the end of the data. */
+    enc[0] = 0x03; /* H5O_DTYPE_ID */
+    enc[1] = 0x00; /* H5T_ENCODE_VERSION */
+    memcpy(enc + 2, buf, len);
+    enc[2 + len] = 0;
+    enc[3 + len] = 0;
+
+    H5E_BEGIN_TRY
+    {
+        tid = H5Tdecode2(enc, len);
+    }
+    H5E_END_TRY
+    if (tid >= 0) {
+        H5Tclose(tid);
+        return false;
+    }
+    return true;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_decode_structural_bounds
+ *
+ * Purpose:     Check that corrupt datatype messages are rejected cleanly:
+ *              version 1 compound array members, complex numbers with an
+ *              inconsistent base type, floating-point layouts that don't fit
+ *              their size, and excessive nesting.
+ *
+ * Return:      Success:        0
+ *              Failure:        number of errors
+ *-------------------------------------------------------------------------
+ */
+static int
+test_decode_structural_bounds(void)
+{
+    uint8_t buf[1024];
+    size_t  pos;
+    hid_t   tid = H5I_INVALID_HID;
+    char    msg[64];
+
+    TESTING("datatype message structural bounds");
+
+    /* Baseline: well-formed single precision float is accepted */
+    pos = dtype_put_f32(buf, 0, 1, 0, 32);
+    if (dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("valid float message was rejected");
+
+    /* Version 1 compound with one array member: 'a' padded to 8 bytes, offset, ndims, reserved,
+     * permutation, reserved, 4 dimensions, then the member datatype */
+    for (int variant = 0; variant < 3; variant++) {
+        uint32_t dims[4] = {100, 1, 1, 1};
+
+        if (variant == 1) /* dimensions whose product overflows size_t */
+            dims[0] = dims[1] = dims[2] = dims[3] = 0x10000;
+        if (variant == 2) /* array fits in the parent: must be accepted */
+            dims[0] = 4;
+
+        pos = dtype_put_hdr(buf, 0, 1, (unsigned)H5T_COMPOUND, 1, 16);
+        memset(buf + pos, 0, 8);
+        buf[pos] = 'a';
+        pos += 8;
+        pos = dtype_put32(buf, pos, 0);
+        buf[pos] = 1; /* ndims */
+        if (variant == 1)
+            buf[pos] = 4;
+        pos += 4;
+        pos = dtype_put32(buf, pos, 0);
+        pos = dtype_put32(buf, pos, 0);
+        for (int i = 0; i < 4; i++)
+            pos = dtype_put32(buf, pos, dims[i]);
+        pos = dtype_put_int(buf, pos, 1, 4);
+
+        if (variant < 2) {
+            if (!dtype_decode_rejected(buf, pos)) {
+                snprintf(msg, sizeof(msg), "compound array member variant %d was accepted", variant);
+                FAIL_PUTS_ERROR(msg);
+            }
+        }
+        else if (dtype_decode_rejected(buf, pos))
+            FAIL_PUTS_ERROR("valid compound array member was rejected");
+    }
+
+    /* Compound member that does not fit even without arrayness */
+    pos = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 1, 4);
+    buf[pos++] = 'a';
+    buf[pos++] = 0;
+    buf[pos++] = 2; /* offset (one byte at this size) */
+    pos = dtype_put_int(buf, pos, 3, 4);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("compound member extending past parent was accepted");
+
+    /* Complex number: valid, wrong size, non-float base */
+    pos = dtype_put_hdr(buf, 0, 5, (unsigned)H5T_COMPLEX, 0x01, 8);
+    pos = dtype_put_f32(buf, pos, 5, 0, 32);
+    if (dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("valid complex message was rejected");
+
+    pos = dtype_put_hdr(buf, 0, 5, (unsigned)H5T_COMPLEX, 0x01, 16);
+    pos = dtype_put_f32(buf, pos, 5, 0, 32);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("complex message with wrong size was accepted");
+
+    pos = dtype_put_hdr(buf, 0, 5, (unsigned)H5T_COMPLEX, 0x01, 8);
+    pos = dtype_put_int(buf, pos, 5, 4);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("complex message with integer base was accepted");
+
+    /* Floating-point layout that doesn't fit its size */
+    pos = dtype_put_f32(buf, 0, 1, 0, 0);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with zero precision was accepted");
+    pos = dtype_put_f32(buf, 0, 1, 32, 32);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with offset >= size*8 was accepted");
+    pos = dtype_put_f32(buf, 0, 1, 8, 32);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with offset+precision > size*8 was accepted");
+
+    /* Odd sized VAX float (byte order bits 0x41, version 3) */
+    pos = dtype_put_float(buf, 0, 3, 0x61, 5, 39, 0, 40, 31, 8, 0, 31);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("odd sized VAX float was accepted");
+    /* Same layout with an even size is fine */
+    pos = dtype_put_float(buf, 0, 3, 0x61, 4, 31, 0, 32, 23, 8, 0, 23);
+    if (dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("even sized VAX float was rejected");
+
+    /* Nesting: chains of variable-length wrappers around an integer */
+    for (int depth = 60; depth <= 70; depth += 5) {
+        bool rejected;
+
+        pos = 0;
+        for (int i = 0; i < depth; i++)
+            pos = dtype_put_hdr(buf, pos, 1, (unsigned)H5T_VLEN, 0, 16);
+        pos      = dtype_put_int(buf, pos, 1, 4);
+        rejected = dtype_decode_rejected(buf, pos);
+        if (depth <= 64 && rejected)
+            FAIL_PUTS_ERROR("nested datatype within the depth limit was rejected");
+        if (depth > 64 && !rejected)
+            FAIL_PUTS_ERROR("nested datatype beyond the depth limit was accepted");
+    }
+
+    /* In-memory VAX float with an odd size must not convert */
+    {
+        hid_t dsts[3] = {H5T_NATIVE_FLOAT, H5T_NATIVE_DOUBLE, H5T_NATIVE_INT64};
+        char  cbuf[64];
+
+        if ((tid = H5Tcopy(H5T_VAX_F32)) < 0)
+            TEST_ERROR;
+        H5E_BEGIN_TRY
+        {
+            herr_t status = H5Tset_size(tid, 5);
+            (void)status;
+        }
+        H5E_END_TRY
+        for (int i = 0; i < 3; i++) {
+            herr_t status;
+
+            memset(cbuf, 0, sizeof(cbuf));
+            H5E_BEGIN_TRY
+            {
+                status = H5Tconvert(tid, dsts[i], 1, cbuf, NULL, H5P_DEFAULT);
+            }
+            H5E_END_TRY
+            if (status >= 0)
+                FAIL_PUTS_ERROR("conversion of odd sized VAX float succeeded");
+            H5E_BEGIN_TRY
+            {
+                status = H5Tconvert(dsts[i], tid, 1, cbuf, NULL, H5P_DEFAULT);
+            }
+            H5E_END_TRY
+            if (status >= 0)
+                FAIL_PUTS_ERROR("conversion to odd sized VAX float succeeded");
+        }
+        if (H5Tclose(tid) < 0)
+            TEST_ERROR;
+        tid = H5I_INVALID_HID;
+    }
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(tid);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    main
  *
@@ -14488,6 +14748,7 @@ main(void)
     nerrors += test_versionbounds();
 
     nerrors += test_complex_type_versionbounds();
+    nerrors += test_decode_structural_bounds();
 
     if (nerrors) {
         printf("***** %lu FAILURE%s! *****\n", nerrors, 1 == nerrors ? "" : "S");

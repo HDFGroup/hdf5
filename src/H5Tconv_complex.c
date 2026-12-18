@@ -90,6 +90,10 @@ H5T__conv_complex(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, co
             if (8 * sizeof(int64_t) - 1 < src_atomic.u.f.esize ||
                 8 * sizeof(int64_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_complex(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number source datatype");
+            if (H5T__conv_check_complex(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
@@ -798,6 +802,8 @@ H5T__conv_complex_i(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata,
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "destination datatype size is too large");
             if (8 * sizeof(hssize_t) - 1 < src_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_complex(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number source datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
@@ -870,6 +876,10 @@ H5T__conv_complex_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata,
             if (8 * sizeof(int64_t) - 1 < src_atomic.u.f.esize ||
                 8 * sizeof(int64_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_complex(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number source datatype");
+            if (H5T__conv_check_float(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;

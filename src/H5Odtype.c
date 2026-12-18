@@ -105,10 +105,15 @@ const H5O_msg_class_t H5O_MSG_DTYPE[1] = {{
     H5O__dtype_shared_debug                    /* debug the message		*/
 }};
 
+/* Maximum nesting depth of a datatype message (compound members, enum, vlen,
+ * array and complex base types).  The outermost datatype is at depth 0.
+ */
+#define H5O_DTYPE_MAX_DEPTH 64
+
 /*-------------------------------------------------------------------------
- * Function:    H5O__dtype_decode_helper
+ * Function:    H5O__dtype_decode_helper_recurse
  *
- * Purpose:     Decodes a datatype
+ * Purpose:     Decodes a datatype, tracking the nesting depth
  *
  * Return:      true if we can upgrade the parent type's version even
  *                  with strict format checks
@@ -117,8 +122,8 @@ const H5O_msg_class_t H5O_MSG_DTYPE[1] = {{
  *-------------------------------------------------------------------------
  */
 static htri_t
-H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
-                         const uint8_t *p_end)
+H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
+                                 const uint8_t *p_end, unsigned depth)
 {
     unsigned flags;
     unsigned version;
@@ -128,6 +133,10 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
 
     assert(pp && *pp);
     assert(dt && dt->shared);
+
+    /* Bound the recursion; the datatype message is untrusted input */
+    if (depth > H5O_DTYPE_MAX_DEPTH)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "datatype nesting depth exceeds maximum");
 
     /* XXX NOTE!
      *
@@ -178,11 +187,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
             /* Sanity checks */
-            if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "integer offset out of bounds");
             if (0 == dt->shared->u.atomic.prec)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "precision is zero");
-            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >= (dt->shared->size * 8))
+            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >=
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "integer offset+precision out of bounds");
             break;
 
@@ -197,8 +207,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                     HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "bad byte order for datatype message");
 
                 /* VAX order if both 1st and 6th bits are turned on*/
-                if (flags & 0x40)
+                if (flags & 0x40) {
+                    if ((dt->shared->size % 2) != 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                                    "VAX byte order requires an even datatype size");
                     dt->shared->u.atomic.order = H5T_ORDER_VAX;
+                }
             }
             dt->shared->u.atomic.lsb_pad = (flags & 0x2) ? H5T_PAD_ONE : H5T_PAD_ZERO;
             dt->shared->u.atomic.msb_pad = (flags & 0x4) ? H5T_PAD_ONE : H5T_PAD_ZERO;
@@ -220,7 +234,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                     HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "unknown floating-point normalization");
             }
             dt->shared->u.atomic.u.f.sign = (flags >> 8) & 0xff;
-            if (dt->shared->u.atomic.u.f.sign >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.sign >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit position out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2 + 2, p_end))
@@ -228,16 +242,26 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.offset);
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
+            /* Sanity checks */
+            if ((uint64_t)dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "floating-point offset out of bounds");
+            if (0 == dt->shared->u.atomic.prec)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "floating-point precision is zero");
+            if (((uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) >
+                ((uint64_t)dt->shared->size * 8))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL,
+                            "floating-point offset+precision out of bounds");
+
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
             dt->shared->u.atomic.u.f.epos  = *(*pp)++;
             dt->shared->u.atomic.u.f.esize = *(*pp)++;
             if (dt->shared->u.atomic.u.f.esize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "exponent size can't be zero");
-            if (dt->shared->u.atomic.u.f.epos >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.epos >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent starting position out of bounds");
             if (((dt->shared->u.atomic.u.f.epos + dt->shared->u.atomic.u.f.esize) - 1) >=
-                (dt->shared->size * 8))
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent range out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
@@ -246,10 +270,10 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             dt->shared->u.atomic.u.f.msize = *(*pp)++;
             if (dt->shared->u.atomic.u.f.msize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "mantissa size can't be zero");
-            if (dt->shared->u.atomic.u.f.mpos >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.mpos >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa starting position out of bounds");
             if (((dt->shared->u.atomic.u.f.mpos + dt->shared->u.atomic.u.f.msize) - 1) >=
-                (dt->shared->size * 8))
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa range out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
@@ -309,11 +333,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
             /* Sanity checks */
-            if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "bitfield offset out of bounds");
             if (0 == dt->shared->u.atomic.prec)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "bitfield precision is zero");
-            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >= (dt->shared->size * 8))
+            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >=
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "bitfield offset+precision out of bounds");
 
             break;
@@ -372,10 +397,11 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 size_t   actual_name_length = 0; /* Actual length of name */
                 unsigned ndims              = 0; /* Number of dimensions of the array field */
                 htri_t   can_upgrade;            /* Whether we can upgrade this type's version */
-                hsize_t  dim[H5O_LAYOUT_NDIMS];  /* Dimensions of the array */
+                hsize_t  dim[4];                 /* Dimensions of the array */
                 H5T_t   *array_dt;               /* Temporary pointer to the array datatype */
                 H5T_t   *temp_type;              /* Temporary pointer to the field's datatype */
                 unsigned memb_idx;               /* Local index counter */
+                size_t   memb_offset;            /* Offset of the current member */
 
                 /* Get the length of the field name */
                 if (!skip) {
@@ -497,17 +523,27 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                 }
 
                 /* Decode the field's datatype information */
-                if ((can_upgrade = H5O__dtype_decode_helper(ioflags, pp, temp_type, skip, p_end)) < 0) {
+                if ((can_upgrade = H5O__dtype_decode_helper_recurse(ioflags, pp, temp_type, skip, p_end,
+                                                                    depth + 1)) < 0) {
                     dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
                         H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
                     if (H5T_close_real(temp_type) < 0)
                         HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode member type");
                 }
-                if (temp_type->shared->size == 0)
+                if (temp_type->shared->size == 0) {
+                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
+                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                    if (H5T_close_real(temp_type) < 0)
+                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "type size can't be zero");
-                if ((dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset +
-                     temp_type->shared->size) > dt->shared->size) {
+                }
+                /* Written to avoid overflow of offset + size on 32-bit size_t */
+                memb_offset = dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset;
+                if (memb_offset > dt->shared->size ||
+                    temp_type->shared->size > (dt->shared->size - memb_offset)) {
+                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
+                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
                     if (H5T_close_real(temp_type) < 0)
                         HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
@@ -558,6 +594,18 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
 
                         /* Make the array type the type that is set for the field */
                         temp_type = array_dt;
+
+                        /* The array member as a whole must fit in the parent compound */
+                        if (memb_offset > dt->shared->size ||
+                            temp_type->shared->size > (dt->shared->size - memb_offset)) {
+                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
+                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                            if (H5T_close_real(temp_type) < 0)
+                                HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
+                                            "can't release datatype info");
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
+                                        "member type extends outside its parent compound type");
+                        }
 
                         /* Reset array version if NOCHANGE is specified (i.e. h5debug) */
                         if (*ioflags & H5O_DECODEIO_NOCHANGE)
@@ -680,7 +728,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             nmembs = flags & 0xffff;
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, FAIL, "can't allocate parent datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper_recurse(ioflags, pp, dt->shared->parent, skip, p_end, depth + 1) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode parent datatype");
             if (dt->shared->parent->shared->size != dt->shared->size)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "ENUM datatype size does not match parent");
@@ -770,7 +818,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             /* Decode base type of VL information */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper_recurse(ioflags, pp, dt->shared->parent, skip, p_end, depth + 1) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode VL parent type");
 
             /* Check if the parent of this vlen has a version greater than the
@@ -828,7 +876,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             /* Decode base type of array */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper_recurse(ioflags, pp, dt->shared->parent, skip, p_end, depth + 1) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode array parent type");
 
             /* Check for multiplication overflow */
@@ -892,9 +940,18 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL,
                             "unable to allocate complex number base datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
+            if (H5O__dtype_decode_helper_recurse(ioflags, pp, dt->shared->parent, skip, p_end, depth + 1) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
                             "unable to decode complex number base datatype");
+
+            /* The base type must be floating-point and the size must be twice its size */
+            if (dt->shared->parent->shared->type != H5T_FLOAT)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL,
+                            "complex number base datatype is not floating-point");
+            if (dt->shared->parent->shared->size > SIZE_MAX / 2 ||
+                dt->shared->size != 2 * dt->shared->parent->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL,
+                            "complex number datatype size does not match base datatype");
 
             /* Check if the parent of this complex number type has a version greater
              * than the type itself.
@@ -936,7 +993,22 @@ done:
             HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
 
     FUNC_LEAVE_NOAPI(ret_value)
-} /* end H5O__dtype_decode_helper() */
+} /* end H5O__dtype_decode_helper_recurse() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5O__dtype_decode_helper
+ *
+ * Purpose:     Decodes a datatype (outermost level)
+ *
+ * Return:      See H5O__dtype_decode_helper_recurse()
+ *-------------------------------------------------------------------------
+ */
+static htri_t
+H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
+                         const uint8_t *p_end)
+{
+    return H5O__dtype_decode_helper_recurse(ioflags, pp, dt, skip, p_end, 0);
+}
 
 /*-------------------------------------------------------------------------
  * Function:	H5O__dtype_encode_helper
