@@ -413,13 +413,13 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
             for (dt->shared->u.compnd.nmembs = 0; dt->shared->u.compnd.nmembs < nmembs;
                  dt->shared->u.compnd.nmembs++) {
 
-                size_t   actual_name_length = 0; /* Actual length of name */
-                unsigned ndims              = 0; /* Number of dimensions of the array field */
-                htri_t   can_upgrade;            /* Whether we can upgrade this type's version */
+                size_t   actual_name_length = 0;             /* Actual length of name */
+                unsigned ndims              = 0;             /* Number of dimensions of the array field */
+                htri_t   can_upgrade;                        /* Whether we can upgrade this type's version */
                 hsize_t  dim[H5O_DTYPE_COMPND_V1_MAX_NDIMS]; /* Dimensions of the array */
-                H5T_t   *array_dt; /* Temporary pointer to the array datatype */
-                unsigned memb_idx;               /* Local index counter */
-                size_t   memb_offset;            /* Offset of the current member */
+                H5T_t   *array_dt;                           /* Temporary pointer to the array datatype */
+                unsigned memb_idx;                           /* Local index counter */
+                size_t   memb_offset;                        /* Offset of the current member */
 
                 /* Get the length of the field name */
                 if (!skip) {
