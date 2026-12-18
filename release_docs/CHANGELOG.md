@@ -83,6 +83,33 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
+
+A virtual dataset mapping can select elements outside the extent of its source
+dataset: the source selection can be made that way, the source dataset can
+shrink after the mapping is created, or a source dataset found through a
+printf-style name can be smaller than its block of the mapping. Reads and
+writes of source datasets through a virtual dataset did not check this, so I/O
+touching those elements failed with misleading errors such as "can't insert
+duplicate key", silently read or wrote the wrong elements, or hung, depending
+on the source dataset's layout and chunk size.
+
+The library now checks the elements accessed in each source dataset against the
+source dataset's current extent, and fails the read or write with an error
+naming the source dataset. I/O on the parts of a virtual dataset that map to
+elements inside the source dataset's extent is unchanged.
+
+For printf-style mappings, reading a virtual dataset whose source datasets are
+smaller than their blocks previously succeeded and returned undefined values for
+the missing elements. It now fails, so applications that relied on the old
+behavior must limit the selection to elements that exist in the source datasets.
+
+Reads and writes also now fail, instead of crashing, when a mapping's source
+selection has a different rank than its source dataset, such as a 2-D selection
+on a scalar or 3-D source dataset.
+
+Fixes GitHub issue #6893.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
@@ -117,6 +144,10 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
+
+   The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
+
 ### Fixed conversion of small negative floating-point values to signed integers
 
    The software floating-point to integer conversion, used for example for big-endian
@@ -146,6 +177,21 @@ Fixes GitHub issue #6757.
    format string was replaced with direct format specifiers.
 
 ## Configuration
+
+### Fixed an issue with library-private compile definitions being propagated to consuming projects
+
+   For consuming projects linking against a CMake target named hdf5::hdf5 (from CMake's
+   FindHDF5 module), the version of this target added to the installed hdf5-config.cmake
+   configuration file in 2.3.0 included library-private compile definitions of:
+
+    - `-D_POSIX_C_SOURCE=200809L`
+    - `-D_GNU_SOURCE`
+    - `-D_LARGEFILE_SOURCE`
+
+   in the `INTERFACE_COMPILE_DEFINITIONS` on Linux systems. This caused those consuming
+   projects to inherit these flags at build time, potentially causing breakage. These flags
+   were also previously exposed on the existing (hdf5::)hdf5-shared and (hdf5::)hdf5-static
+   targets. They are now properly library-private and no longer transitive compile definitions.
 
 ### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
 
