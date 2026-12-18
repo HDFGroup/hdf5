@@ -45,6 +45,8 @@
 /* Local Prototypes */
 /********************/
 
+static H5T_t *H5T__array_build(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */], bool adopt_base);
+
 /*********************/
 /* Public Variables */
 /*********************/
@@ -115,21 +117,21 @@ done:
 } /* end H5Tarray_create2() */
 
 /*-------------------------------------------------------------------------
- * Function:	H5T__array_create
+ * Function:	H5T__array_build
  *
- * Purpose:	Internal routine to create a new array data type based on the
- *      specified BASE_TYPE.  The type is an array with NDIMS dimensionality
- *      and the size of the array is DIMS.
- *      Array datatypes are currently limited to H5S_MAX_RANK number
- *      of dimensions.
+ * Purpose:	Shared implementation of H5T__array_create and
+ *      H5T__array_create_adopt.  When ADOPT_BASE is true, the new array
+ *      takes ownership of BASE only after every fallible step has
+ *      succeeded; on failure BASE is untouched and still owned by the
+ *      caller.  Otherwise a copy of BASE is used.
  *
- * Return:	Success:	ID of new array data type
- *		Failure:	Negative
+ * Return:	Success:	Pointer to new array data type
+ *		Failure:	NULL
  *
  *-------------------------------------------------------------------------
  */
-H5T_t *
-H5T__array_create(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */])
+static H5T_t *
+H5T__array_build(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */], bool adopt_base)
 {
     unsigned u;                /* Local index variable */
     H5T_t   *dt        = NULL; /* New array data type */
@@ -146,10 +148,6 @@ H5T__array_create(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */])
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
     dt->shared->type = H5T_ARRAY;
 
-    /* Copy the base type of the array */
-    if (NULL == (dt->shared->parent = H5T_copy(base, H5T_COPY_ALL)))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "unable to copy base datatype");
-
     /* Set the array parameters */
     dt->shared->u.array.ndims = ndims;
 
@@ -164,10 +162,19 @@ H5T__array_create(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */])
         dt->shared->u.array.nelem *= dt->shared->u.array.dim[u];
     } /* end for */
 
-    /* Set the array's size (number of elements * element datatype's size) */
-    if (dt->shared->parent->shared->size > 0 &&
-        dt->shared->u.array.nelem > SIZE_MAX / dt->shared->parent->shared->size)
+    /* Check the array's size (number of elements * element datatype's size) */
+    if (base->shared->size > 0 && dt->shared->u.array.nelem > SIZE_MAX / base->shared->size)
         HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "array datatype size calculation would overflow");
+
+    if (adopt_base)
+        /* Last fallible step is done, so taking ownership cannot leave a half-owned base behind */
+        dt->shared->parent = base;
+    else {
+        /* Copy the base type of the array */
+        if (NULL == (dt->shared->parent = H5T_copy(base, H5T_COPY_ALL)))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "unable to copy base datatype");
+    } /* end else */
+
     dt->shared->size = dt->shared->parent->shared->size * dt->shared->u.array.nelem;
 
     /* Set the "force conversion" flag if the base datatype indicates */
@@ -185,7 +192,61 @@ done:
             HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, NULL, "can't release datatype");
 
     FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__array_build */
+
+/*-------------------------------------------------------------------------
+ * Function:	H5T__array_create
+ *
+ * Purpose:	Internal routine to create a new array data type based on the
+ *      specified BASE_TYPE.  The type is an array with NDIMS dimensionality
+ *      and the size of the array is DIMS.
+ *      Array datatypes are currently limited to H5S_MAX_RANK number
+ *      of dimensions.
+ *
+ * Return:	Success:	ID of new array data type
+ *		Failure:	Negative
+ *
+ *-------------------------------------------------------------------------
+ */
+H5T_t *
+H5T__array_create(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */])
+{
+    H5T_t *ret_value = NULL; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    if (NULL == (ret_value = H5T__array_build(base, ndims, dim, false)))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "unable to create array datatype");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__array_create */
+
+/*-------------------------------------------------------------------------
+ * Function:	H5T__array_create_adopt
+ *
+ * Purpose:	Like H5T__array_create, but the new array takes ownership of
+ *      BASE instead of copying it.  On failure BASE is not closed and
+ *      remains owned by the caller.
+ *
+ * Return:	Success:	Pointer to new array data type
+ *		Failure:	NULL
+ *
+ *-------------------------------------------------------------------------
+ */
+H5T_t *
+H5T__array_create_adopt(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */])
+{
+    H5T_t *ret_value = NULL; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    if (NULL == (ret_value = H5T__array_build(base, ndims, dim, true)))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "unable to create array datatype");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__array_create_adopt */
 
 /*-------------------------------------------------------------------------
  * Function:	H5Tget_array_ndims

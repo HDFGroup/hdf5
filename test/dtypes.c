@@ -14366,6 +14366,10 @@ error:
 #undef VERANAME
 #undef VERTNAME
 
+/* Nesting depth and buffer size (levels of 8 byte headers plus a leaf) of the deep datatype tests */
+#define DTYPE_DEEP_LEVELS   4096
+#define DTYPE_DEEP_BUF_SIZE (DTYPE_DEEP_LEVELS * 8 + 1024)
+
 /* Helpers to hand-assemble raw datatype messages for the structural bounds tests */
 static size_t
 dtype_put32(uint8_t *buf, size_t pos, uint32_t v)
@@ -14452,6 +14456,63 @@ dtype_decode_rejected(const uint8_t *buf, size_t len)
     return true;
 }
 
+/* Decode a message that includes the H5Tencode() envelope, encode the result again and decode that
+ * too.  Return NULL on success, otherwise a description of the first failing step. */
+static const char *
+dtype_roundtrip_error(const uint8_t *buf, size_t len)
+{
+    uint8_t    *reenc   = NULL;
+    const char *errmsg  = NULL;
+    size_t      enc_len = 0;
+    hid_t       tid     = H5I_INVALID_HID;
+    hid_t       tid2    = H5I_INVALID_HID;
+
+    if ((tid = H5Tdecode2(buf, len)) < 0) {
+        errmsg = "decode of a deeply nested datatype failed";
+        goto done;
+    }
+    if (H5Tencode(tid, NULL, &enc_len) < 0 || enc_len <= 2) {
+        errmsg = "size query for encoding a deeply nested datatype failed";
+        goto done;
+    }
+    if (NULL == (reenc = (uint8_t *)malloc(enc_len))) {
+        errmsg = "out of memory";
+        goto done;
+    }
+    if (H5Tencode(tid, reenc, &enc_len) < 0) {
+        errmsg = "encode of a deeply nested datatype failed";
+        goto done;
+    }
+    if ((tid2 = H5Tdecode2(reenc, enc_len)) < 0) {
+        errmsg = "decode of a re-encoded deeply nested datatype failed";
+        goto done;
+    }
+    if (H5Tclose(tid2) < 0) {
+        tid2   = H5I_INVALID_HID;
+        errmsg = "close of a re-decoded deeply nested datatype failed";
+        goto done;
+    }
+    tid2 = H5I_INVALID_HID;
+    if (H5Tclose(tid) < 0) {
+        tid    = H5I_INVALID_HID;
+        errmsg = "close of a deeply nested datatype failed";
+        goto done;
+    }
+    tid = H5I_INVALID_HID;
+
+done:
+    free(reenc);
+    H5E_BEGIN_TRY
+    {
+        if (tid2 >= 0)
+            H5Tclose(tid2);
+        if (tid >= 0)
+            H5Tclose(tid);
+    }
+    H5E_END_TRY
+    return errmsg;
+}
+
 /* Expected memory bytes of a VAX floating-point value of 'size' bytes whose
  * little-endian logical value has 'bits' in its low 32 bits: the 16-bit words
  * are stored in reverse order. */
@@ -14496,7 +14557,9 @@ put_le32(uint8_t *out, uint32_t v)
  * Purpose:     Check that corrupt datatype messages are rejected cleanly:
  *              version 1 compound array members, complex numbers with an
  *              inconsistent base type, floating-point layouts that don't fit
- *              their size, and excessive nesting.
+ *              their size, and deep nesting.  Valid deeply nested datatypes
+ *              must decode, encode and close without an arbitrary depth
+ *              limit, and malformed ones must be rejected without leaks.
  *
  * Return:      Success:        0
  *              Failure:        number of errors
@@ -14505,10 +14568,12 @@ put_le32(uint8_t *out, uint32_t v)
 static int
 test_decode_structural_bounds(void)
 {
-    uint8_t buf[1024];
-    size_t  pos;
-    hid_t   tid = H5I_INVALID_HID;
-    char    msg[64];
+    uint8_t *deep_buf = NULL;
+    hid_t    tid      = H5I_INVALID_HID;
+    uint8_t  buf[1024];
+    size_t   pos;
+    size_t   deep_pos;
+    char     msg[128];
 
     TESTING("datatype message structural bounds");
 
@@ -14597,22 +14662,150 @@ test_decode_structural_bounds(void)
     if (dtype_decode_rejected(buf, pos))
         FAIL_PUTS_ERROR("even sized VAX float was rejected");
 
-    /* Nesting: chains of variable-length wrappers around an integer */
-    for (int d = 0; d < 5; d++) {
-        const int depths[5] = {60, 63, 64, 65, 70};
-        int       depth     = depths[d];
-        bool      rejected;
+    /* Nesting: deep chains must not be limited by an arbitrary depth */
+    if (NULL == (deep_buf = (uint8_t *)malloc(DTYPE_DEEP_BUF_SIZE)))
+        TEST_ERROR;
+    deep_buf[0] = H5O_DTYPE_ID;
+    deep_buf[1] = 0; /* H5T_ENCODE_VERSION */
 
-        pos = 0;
-        for (int i = 0; i < depth; i++)
-            pos = dtype_put_hdr(buf, pos, 1, (unsigned)H5T_VLEN, 0, 16);
-        pos      = dtype_put_int(buf, pos, 1, 4);
-        rejected = dtype_decode_rejected(buf, pos);
-        if (depth <= 64 && rejected)
-            FAIL_PUTS_ERROR("nested datatype within the depth limit was rejected");
-        if (depth > 64 && !rejected)
-            FAIL_PUTS_ERROR("nested datatype beyond the depth limit was accepted");
+    /* Test A: valid chain of variable-length wrappers around an integer */
+    deep_pos = 2;
+    for (int i = 0; i < DTYPE_DEEP_LEVELS; i++)
+        deep_pos = dtype_put_hdr(deep_buf, deep_pos, 1, (unsigned)H5T_VLEN, 0, 16);
+    deep_pos = dtype_put_int(deep_buf, deep_pos, 1, 4);
+    {
+        const char *errmsg = dtype_roundtrip_error(deep_buf, deep_pos);
+
+        if (errmsg)
+            FAIL_PUTS_ERROR(errmsg);
     }
+
+    /* Test B: the same chain around a version 5 complex number, so that every wrapper's version has to
+     * be checked against (and possibly upgraded to) the version of its parent */
+    deep_pos = 2;
+    for (int i = 0; i < DTYPE_DEEP_LEVELS; i++)
+        deep_pos = dtype_put_hdr(deep_buf, deep_pos, 1, (unsigned)H5T_VLEN, 0, 16);
+    deep_pos = dtype_put_hdr(deep_buf, deep_pos, 5, (unsigned)H5T_COMPLEX, 0x01, 8);
+    deep_pos = dtype_put_f32(deep_buf, deep_pos, 5, 0, 32);
+#ifdef H5_STRICT_FORMAT_CHECKS
+    H5E_BEGIN_TRY
+    {
+        tid = H5Tdecode2(deep_buf, deep_pos);
+    }
+    H5E_END_TRY
+    if (tid >= 0)
+        FAIL_PUTS_ERROR("deep chain with a too low version was accepted with strict format checks");
+#else
+    {
+        const char *errmsg = dtype_roundtrip_error(deep_buf, deep_pos);
+
+        if (errmsg)
+            FAIL_PUTS_ERROR(errmsg);
+    }
+
+    /* Upgrading an outer v1 array across a v3 compound must still upgrade a v1 enum member inside it */
+    {
+        size_t enc_len = 0;
+
+        pos        = 0;
+        buf[pos++] = H5O_DTYPE_ID;
+        buf[pos++] = 0;
+        pos        = dtype_put_hdr(buf, pos, 1, (unsigned)H5T_ARRAY, 0, 4);
+        buf[pos++] = 1; /* ndims */
+        buf[pos++] = 0; /* reserved */
+        buf[pos++] = 0; /* reserved */
+        buf[pos++] = 0; /* reserved */
+        pos        = dtype_put32(buf, pos, 1);
+        pos        = dtype_put32(buf, pos, 0); /* permutation */
+        pos        = dtype_put_hdr(buf, pos, 3, (unsigned)H5T_COMPOUND, 1, 4);
+        buf[pos++] = 'a';
+        buf[pos++] = 0;
+        buf[pos++] = 0;
+        pos        = dtype_put_hdr(buf, pos, 1, (unsigned)H5T_ENUM, 1, 4);
+        pos        = dtype_put_int(buf, pos, 1, 4);
+        memset(buf + pos, 0, 8);
+        buf[pos] = 'A';
+        pos += 8;
+        pos = dtype_put32(buf, pos, 7);
+
+        if ((tid = H5Tdecode2(buf, pos)) < 0)
+            FAIL_PUTS_ERROR("upgrade of v1 array over v3 compound with v1 enum failed");
+        if (H5Tencode(tid, NULL, &enc_len) < 0)
+            FAIL_PUTS_ERROR("size query of upgraded array/compound/enum failed");
+        /* Re-encoding at v3 drops the 8-byte v1 enum name padding (2 + 13 + 11 + 26 = 52 bytes) */
+        if (enc_len != 52)
+            FAIL_PUTS_ERROR("inner v1 enum was not upgraded when outer array upgraded to v3");
+        if (H5Tclose(tid) < 0)
+            FAIL_PUTS_ERROR("can't close upgraded array/compound/enum");
+        tid = H5I_INVALID_HID;
+    }
+#endif
+
+    /* Test C: valid chain mixing version 3 compounds, version 1 compounds with an array member, arrays and
+     * variable-length wrappers.  Each group of four ends in a variable-length type, whose on-disk size is
+     * independent of its base type, so the sizes of the next group can start over. */
+    deep_pos = 2;
+    for (int g = 0; g < DTYPE_DEEP_LEVELS / 4 / 4; g++) {
+        /* Version 3 compound of size 16 with one member at offset 0 */
+        deep_pos             = dtype_put_hdr(deep_buf, deep_pos, 3, (unsigned)H5T_COMPOUND, 1, 16);
+        deep_buf[deep_pos++] = 'a';
+        deep_buf[deep_pos++] = 0;
+        deep_buf[deep_pos++] = 0;
+
+        /* Version 1 compound of size 16 whose only member is a 1x1x1x1 array */
+        deep_pos = dtype_put_hdr(deep_buf, deep_pos, 1, (unsigned)H5T_COMPOUND, 1, 16);
+        memset(deep_buf + deep_pos, 0, 8);
+        deep_buf[deep_pos] = 'a';
+        deep_pos += 8;
+        deep_pos = dtype_put32(deep_buf, deep_pos, 0); /* offset */
+        deep_pos = dtype_put32(deep_buf, deep_pos, 1); /* ndims and reserved bytes */
+        deep_pos = dtype_put32(deep_buf, deep_pos, 0); /* permutation */
+        deep_pos = dtype_put32(deep_buf, deep_pos, 0); /* reserved */
+        for (int i = 0; i < 4; i++)
+            deep_pos = dtype_put32(deep_buf, deep_pos, 1);
+
+        /* Version 3 one dimensional array of one element of size 16 */
+        deep_pos             = dtype_put_hdr(deep_buf, deep_pos, 3, (unsigned)H5T_ARRAY, 0, 16);
+        deep_buf[deep_pos++] = 1; /* ndims */
+        deep_pos             = dtype_put32(deep_buf, deep_pos, 1);
+
+        /* Variable-length sequence */
+        deep_pos = dtype_put_hdr(deep_buf, deep_pos, 3, (unsigned)H5T_VLEN, 0, 16);
+    }
+    /* Version 3 enum with one member around a 4 byte integer */
+    deep_pos             = dtype_put_hdr(deep_buf, deep_pos, 3, (unsigned)H5T_ENUM, 1, 4);
+    deep_pos             = dtype_put_int(deep_buf, deep_pos, 3, 4);
+    deep_buf[deep_pos++] = 'A';
+    deep_buf[deep_pos++] = 0;
+    deep_pos             = dtype_put32(deep_buf, deep_pos, 7);
+    {
+        const char *errmsg = dtype_roundtrip_error(deep_buf, deep_pos);
+
+        if (errmsg)
+            FAIL_PUTS_ERROR(errmsg);
+    }
+
+    /* Test D: malformed deep chains must unwind all of their partial results */
+    deep_pos = 0;
+    for (int i = 0; i < DTYPE_DEEP_LEVELS; i++)
+        deep_pos = dtype_put_hdr(deep_buf, deep_pos, 1, (unsigned)H5T_VLEN, 0, 16);
+    deep_pos = dtype_put_int(deep_buf, deep_pos, 1, 4) - 2; /* truncated leaf */
+    if (!dtype_decode_rejected(deep_buf, deep_pos))
+        FAIL_PUTS_ERROR("deep chain with a truncated leaf was accepted");
+
+    deep_pos = 0;
+    for (int i = 0; i < DTYPE_DEEP_LEVELS / 2; i++) {
+        deep_pos             = dtype_put_hdr(deep_buf, deep_pos, 3, (unsigned)H5T_COMPOUND, 1, 4);
+        deep_buf[deep_pos++] = 'a';
+        deep_buf[deep_pos++] = 0;
+        deep_buf[deep_pos++] = 0;
+    }
+    deep_pos = dtype_put_int(deep_buf, deep_pos, 3, 8); /* leaf larger than its compound */
+    if (!dtype_decode_rejected(deep_buf, deep_pos))
+        FAIL_PUTS_ERROR("deep compound chain with an oversized leaf was accepted");
+
+    free(deep_buf);
+    deep_buf = NULL;
 
     /* Envelope shorter than or equal to the 2-byte header, and a truncated message */
     {
@@ -14862,6 +15055,7 @@ test_decode_structural_bounds(void)
     return 0;
 
 error:
+    free(deep_buf);
     H5E_BEGIN_TRY
     {
         H5Tclose(tid);

@@ -474,6 +474,19 @@
 /* Local Typedefs */
 /******************/
 
+/* Number of traversal frames kept on the C stack by H5T_set_loc() before spilling to the heap */
+#define H5T_SETLOC_INLINE_FRAMES 16
+
+/* One composite datatype being processed by H5T_set_loc() */
+typedef struct H5T_setloc_frame_t {
+    H5T_t   *dt;       /* Composite datatype this frame belongs to */
+    H5T_t   *child;    /* Child currently being processed (NULL if none pending) */
+    size_t   old_size; /* Size of 'child' before it was processed */
+    unsigned i;        /* Index of the compound member being processed */
+    ssize_t  accum;    /* Accumulated size change of the compound's members */
+    htri_t   ret;      /* Result accumulated for this datatype */
+} H5T_setloc_frame_t;
+
 /* Typedef for recursive const-correct datatype copying routines */
 typedef H5T_t *(*H5T_copy_func_t)(H5T_t *old_dt);
 
@@ -3939,6 +3952,7 @@ H5T_t *
 H5T_decode(size_t buf_size, const unsigned char *buf)
 {
     H5F_t *f         = NULL; /* Fake file structure*/
+    H5T_t *dt        = NULL; /* Decoded datatype */
     H5T_t *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI_NOINIT
@@ -3969,16 +3983,22 @@ H5T_decode(size_t buf_size, const unsigned char *buf)
     }
 
     /* Decode the serialized datatype message */
-    if (NULL == (ret_value = (H5T_t *)H5O_msg_decode(f, NULL, H5O_DTYPE_ID, buf_size, buf)))
+    if (NULL == (dt = (H5T_t *)H5O_msg_decode(f, NULL, H5O_DTYPE_ID, buf_size, buf)))
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, NULL, "can't decode object");
 
     /* Mark datatype as being in memory now */
-    if (H5T_set_loc(ret_value, NULL, H5T_LOC_MEMORY) < 0)
+    if (H5T_set_loc(dt, NULL, H5T_LOC_MEMORY) < 0)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "invalid datatype location");
 
     /* No VOL object */
-    ret_value->vol_obj = NULL;
+    dt->vol_obj = NULL;
+    ret_value   = dt;
+
 done:
+    if (!ret_value && dt)
+        if (H5T_close_real(dt) < 0)
+            HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, NULL, "unable to release datatype");
+
     /* Release fake file structure */
     if (f && H5F_fake_free(f) < 0)
         HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, NULL, "unable to release fake file struct");
@@ -4704,8 +4724,9 @@ done:
 herr_t
 H5T__free(H5T_t *dt)
 {
-    unsigned i;
-    herr_t   ret_value = SUCCEED; /* Return value */
+    H5T_t *cur          = dt;      /* Datatype currently being released */
+    H5T_t *compnd_stack = NULL;    /* Intrusive stack of compounds whose members are being released */
+    herr_t ret_value    = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -4718,60 +4739,120 @@ H5T__free(H5T_t *dt)
     if (H5T_STATE_IMMUTABLE == dt->shared->state)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close immutable datatype");
 
-    /* Close the datatype */
-    switch (dt->shared->type) {
-        case H5T_COMPOUND:
-            for (i = 0; i < dt->shared->u.compnd.nmembs; i++) {
-                dt->shared->u.compnd.memb[i].name = (char *)H5MM_xfree(dt->shared->u.compnd.memb[i].name);
-                if (H5T_close_real(dt->shared->u.compnd.memb[i].type) < 0)
-                    /* Push errors, but keep going */
-                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL,
-                                "unable to close datatype for compound member");
+    /* Iterative release, so deeply nested types cannot overflow the C stack and no memory is allocated.
+     * Compounds being unwound are chained through their own (otherwise unused here) parent pointer.
+     */
+    while (cur || compnd_stack) {
+        if (cur) {
+            if (cur != dt) {
+                /* Same semantics as H5T_close_real() for a child */
+                if (!cur->shared || cur->shared->state == H5T_STATE_OPEN) {
+                    H5G_name_free(&(cur->path));
+                    cur = H5FL_FREE(H5T_t, cur);
+                    cur = NULL;
+                    continue;
+                }
+                else if (H5T_STATE_IMMUTABLE == cur->shared->state) {
+                    H5G_name_free(&(cur->path));
+                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close immutable datatype");
+                    cur = NULL;
+                    continue;
+                }
+                H5G_name_free(&(cur->path));
             }
-            dt->shared->u.compnd.memb   = (H5T_cmemb_t *)H5MM_xfree(dt->shared->u.compnd.memb);
-            dt->shared->u.compnd.nmembs = 0;
-            break;
 
-        case H5T_ENUM:
-            for (i = 0; i < dt->shared->u.enumer.nmembs; i++)
-                dt->shared->u.enumer.name[i] = (char *)H5MM_xfree(dt->shared->u.enumer.name[i]);
-            dt->shared->u.enumer.name   = (char **)H5MM_xfree(dt->shared->u.enumer.name);
-            dt->shared->u.enumer.value  = (uint8_t *)H5MM_xfree(dt->shared->u.enumer.value);
-            dt->shared->u.enumer.nmembs = 0;
-            break;
+            if (cur->shared->type == H5T_COMPOUND && cur->shared->u.compnd.nmembs > 0) {
+                assert(NULL == cur->shared->parent);
+                cur->shared->parent = compnd_stack;
+                compnd_stack        = cur;
+                cur                 = NULL;
+            }
+            else {
+                H5T_t *next; /* Parent to release after this datatype */
 
-        case H5T_OPAQUE:
-            dt->shared->u.opaque.tag = (char *)H5MM_xfree(dt->shared->u.opaque.tag);
-            break;
+                switch (cur->shared->type) {
+                    case H5T_COMPOUND:
+                        cur->shared->u.compnd.memb = (H5T_cmemb_t *)H5MM_xfree(cur->shared->u.compnd.memb);
+                        break;
 
-        case H5T_NO_CLASS:
-        case H5T_INTEGER:
-        case H5T_FLOAT:
-        case H5T_TIME:
-        case H5T_STRING:
-        case H5T_BITFIELD:
-        case H5T_REFERENCE:
-        case H5T_VLEN:
-        case H5T_ARRAY:
-        case H5T_COMPLEX:
-        case H5T_NCLASSES:
-        default:
-            break;
-    } /* end switch */
-    dt->shared->type = H5T_NO_CLASS;
+                    case H5T_ENUM:
+                        for (unsigned i = 0; i < cur->shared->u.enumer.nmembs; i++)
+                            cur->shared->u.enumer.name[i] = (char *)H5MM_xfree(cur->shared->u.enumer.name[i]);
+                        cur->shared->u.enumer.name   = (char **)H5MM_xfree(cur->shared->u.enumer.name);
+                        cur->shared->u.enumer.value  = (uint8_t *)H5MM_xfree(cur->shared->u.enumer.value);
+                        cur->shared->u.enumer.nmembs = 0;
+                        break;
 
-    /* Close the parent */
-    assert(dt->shared->parent != dt);
-    if (dt->shared->parent && H5T_close_real(dt->shared->parent) < 0)
-        /* Push errors, but keep going */
-        HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close parent data type");
-    dt->shared->parent = NULL;
+                    case H5T_OPAQUE:
+                        cur->shared->u.opaque.tag = (char *)H5MM_xfree(cur->shared->u.opaque.tag);
+                        break;
 
-    /* Close the owned VOL object */
-    if (dt->shared->owned_vol_obj && H5VL_free_object(dt->shared->owned_vol_obj) < 0)
-        /* Push errors, but keep going */
-        HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close owned VOL object");
-    dt->shared->owned_vol_obj = NULL;
+                    case H5T_NO_CLASS:
+                    case H5T_INTEGER:
+                    case H5T_FLOAT:
+                    case H5T_TIME:
+                    case H5T_STRING:
+                    case H5T_BITFIELD:
+                    case H5T_REFERENCE:
+                    case H5T_VLEN:
+                    case H5T_ARRAY:
+                    case H5T_COMPLEX:
+                    case H5T_NCLASSES:
+                    default:
+                        break;
+                } /* end switch */
+                cur->shared->type = H5T_NO_CLASS;
+
+                next = cur->shared->parent;
+                assert(next != cur);
+                cur->shared->parent = NULL;
+
+                if (cur->shared->owned_vol_obj && H5VL_free_object(cur->shared->owned_vol_obj) < 0)
+                    /* Push errors, but keep going */
+                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close owned VOL object");
+                cur->shared->owned_vol_obj = NULL;
+
+                if (cur != dt) {
+                    cur->shared = H5FL_FREE(H5T_shared_t, cur->shared);
+                    cur         = H5FL_FREE(H5T_t, cur);
+                }
+                cur = next;
+            }
+        }
+
+        if (NULL == cur && compnd_stack) {
+            /* Finish any compounds whose members have all been released */
+            while (compnd_stack && 0 == compnd_stack->shared->u.compnd.nmembs) {
+                H5T_t *done_comp = compnd_stack;
+
+                compnd_stack              = done_comp->shared->parent;
+                done_comp->shared->parent = NULL;
+                done_comp->shared->u.compnd.memb =
+                    (H5T_cmemb_t *)H5MM_xfree(done_comp->shared->u.compnd.memb);
+                done_comp->shared->type = H5T_NO_CLASS;
+
+                if (done_comp->shared->owned_vol_obj &&
+                    H5VL_free_object(done_comp->shared->owned_vol_obj) < 0)
+                    /* Push errors, but keep going */
+                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, FAIL, "unable to close owned VOL object");
+                done_comp->shared->owned_vol_obj = NULL;
+
+                if (done_comp != dt) {
+                    done_comp->shared = H5FL_FREE(H5T_shared_t, done_comp->shared);
+                    done_comp         = H5FL_FREE(H5T_t, done_comp);
+                }
+            }
+
+            if (compnd_stack) {
+                unsigned     idx  = --compnd_stack->shared->u.compnd.nmembs;
+                H5T_cmemb_t *memb = &compnd_stack->shared->u.compnd.memb[idx];
+
+                memb->name = (char *)H5MM_xfree(memb->name);
+                cur        = memb->type;
+                memb->type = NULL;
+            }
+        }
+    }
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -6912,149 +6993,256 @@ done:
 htri_t
 H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
 {
-    htri_t   changed;       /* Whether H5T_set_loc changed the type (even if the size didn't change) */
-    htri_t   ret_value = 0; /* Indicate that success, but no location change */
-    unsigned i;             /* Local index variable */
-    size_t   old_size;      /* Previous size of a field */
+    H5T_setloc_frame_t  inline_stack[H5T_SETLOC_INLINE_FRAMES]; /* Frames kept on the C stack */
+    H5T_setloc_frame_t *stack     = inline_stack;               /* Active frame stack */
+    size_t              nalloc    = H5T_SETLOC_INLINE_FRAMES;   /* Frames available in 'stack' */
+    size_t              nframes   = 0;                          /* Frames in use */
+    H5T_t              *cur       = dt;                         /* Datatype being entered */
+    htri_t              changed   = 0;                          /* Result of completed datatype */
+    htri_t              ret_value = 0;                          /* Return value */
 
     FUNC_ENTER_NOAPI(FAIL)
 
     assert(dt);
     assert(loc >= H5T_LOC_BADLOC && loc < H5T_LOC_MAXLOC);
 
-    /* Datatypes can't change in size if the force_conv flag is not set */
-    if (dt->shared->force_conv) {
-        /* Check the datatype of this element */
-        switch (dt->shared->type) {
-            case H5T_ARRAY: /* Recurse on VL, compound and array base element type */
-                /* Recurse if it's VL, compound, enum or array */
-                /* (If the force_conv flag is _not_ set, the type cannot change in size, so don't recurse) */
-                if (dt->shared->parent->shared->force_conv &&
-                    H5T_IS_COMPOSITE(dt->shared->parent->shared->type)) {
-                    /* Keep the old base element size for later */
-                    old_size = dt->shared->parent->shared->size;
+    /* Each datatype is entered (descend) and, once it and its children are done, left (unwind) with its
+     * result in 'changed'.  Composite types push a frame instead of recursing.
+     */
+    while (true) {
+        H5T_setloc_frame_t *f;               /* Frame being resumed */
+        H5T_setloc_frame_t  nf;              /* Frame to push */
+        bool                do_push = false; /* Whether a frame must be pushed for 'cur' */
 
-                    /* Mark the VL, compound or array type */
-                    if ((changed = H5T_set_loc(dt->shared->parent, file, loc)) < 0)
+        if (cur) {
+            changed = 0;
+
+            /* Datatypes can't change in size if the force_conv flag is not set */
+            if (cur->shared->force_conv) {
+                switch (cur->shared->type) {
+                    case H5T_ARRAY:
+                        /* (If the force_conv flag is _not_ set, the type cannot change in size, so don't
+                         * recurse) */
+                        if (cur->shared->parent->shared->force_conv &&
+                            H5T_IS_COMPOSITE(cur->shared->parent->shared->type)) {
+                            nf.dt       = cur;
+                            nf.child    = cur->shared->parent;
+                            nf.old_size = nf.child->shared->size;
+                            nf.i        = 0;
+                            nf.accum    = 0;
+                            nf.ret      = 0;
+                            do_push     = true;
+                        }
+                        break;
+
+                    case H5T_COMPOUND:
+                        /* Sort the fields based on offsets */
+                        H5T__sort_value(cur, NULL);
+
+                        nf.dt       = cur;
+                        nf.child    = NULL;
+                        nf.old_size = 0;
+                        nf.i        = 0;
+                        nf.accum    = 0;
+                        nf.ret      = 0;
+                        do_push     = true;
+                        break;
+
+                    case H5T_VLEN:
+                        /* Ignore references here so that we can encode them as part of the same blob */
+                        if (cur->shared->parent->shared->force_conv &&
+                            H5T_IS_COMPOSITE(cur->shared->parent->shared->type) &&
+                            (cur->shared->parent->shared->type != H5T_REFERENCE)) {
+                            nf.dt       = cur;
+                            nf.child    = cur->shared->parent;
+                            nf.old_size = 0;
+                            nf.i        = 0;
+                            nf.accum    = 0;
+                            nf.ret      = 0;
+                            do_push     = true;
+                        }
+                        else {
+                            /* Validate file pointer for disk-based VL types */
+                            if (loc == H5T_LOC_DISK && NULL == file)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                                            "NULL file pointer for disk-based VL datatype");
+
+                            /* Mark this VL sequence */
+                            if ((changed = H5T__vlen_set_loc(cur, file, loc)) < 0)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL,
+                                            "Unable to set VL location");
+                        }
+                        break;
+
+                    case H5T_REFERENCE:
+                        /* Reference types go through type conversion */
+                        if ((changed = H5T__ref_set_loc(cur, file, loc)) < 0)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTSET, FAIL, "Unable to set reference location");
+                        break;
+
+                    case H5T_NO_CLASS:
+                    case H5T_INTEGER:
+                    case H5T_FLOAT:
+                    case H5T_TIME:
+                    case H5T_STRING:
+                    case H5T_BITFIELD:
+                    case H5T_OPAQUE:
+                    case H5T_ENUM:
+                    case H5T_COMPLEX:
+                    case H5T_NCLASSES:
+                    default:
+                        break;
+                } /* end switch */
+            }     /* end if */
+
+            if (do_push) {
+                /* Make room for one more frame, spilling to the heap if the inline frames run out */
+                if (nframes == nalloc) {
+                    H5T_setloc_frame_t *new_stack;
+
+                    if (stack == inline_stack) {
+                        if (NULL == (new_stack = (H5T_setloc_frame_t *)H5MM_malloc(
+                                         2 * nalloc * sizeof(H5T_setloc_frame_t))))
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
+                                        "memory allocation failed for datatype traversal stack");
+                        memcpy(new_stack, inline_stack, nframes * sizeof(H5T_setloc_frame_t));
+                    }
+                    else if (NULL == (new_stack = (H5T_setloc_frame_t *)H5MM_realloc(
+                                          stack, 2 * nalloc * sizeof(H5T_setloc_frame_t))))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
+                                    "memory allocation failed for datatype traversal stack");
+                    stack = new_stack;
+                    nalloc *= 2;
+                }
+                stack[nframes++] = nf;
+
+                /* Array and VL types go straight to their base type; compounds go to their members */
+                if (nf.child) {
+                    cur = nf.child;
+                    continue;
+                }
+            }
+        }
+
+        /* Unwind: 'changed' holds the result of the datatype just completed */
+        cur = NULL;
+        while (!cur) {
+            if (0 == nframes) {
+                ret_value = changed;
+                goto done;
+            }
+
+            f = &stack[nframes - 1];
+            if (changed > 0)
+                f->ret = changed;
+
+            switch (f->dt->shared->type) {
+                case H5T_ARRAY:
+                    /* Check if the base type changed size */
+                    if (f->old_size != f->dt->shared->parent->shared->size)
+                        /* Adjust the size of the array */
+                        f->dt->shared->size =
+                            f->dt->shared->u.array.nelem * f->dt->shared->parent->shared->size;
+                    changed = f->ret;
+                    nframes--;
+                    break;
+
+                case H5T_VLEN:
+                    /* Validate file pointer for disk-based VL types */
+                    if (loc == H5T_LOC_DISK && NULL == file)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                                    "NULL file pointer for disk-based VL datatype");
+
+                    /* Mark this VL sequence */
+                    if ((changed = H5T__vlen_set_loc(f->dt, file, loc)) < 0)
                         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "Unable to set VL location");
                     if (changed > 0)
-                        ret_value = changed;
+                        f->ret = changed;
+                    changed = f->ret;
+                    nframes--;
+                    break;
 
-                    /* Check if the field changed size */
-                    if (old_size != dt->shared->parent->shared->size) {
-                        /* Adjust the size of the array */
-                        dt->shared->size = dt->shared->u.array.nelem * dt->shared->parent->shared->size;
-                    } /* end if */
-                }     /* end if */
-                break;
+                case H5T_COMPOUND: {
+                    H5T_shared_t *sh = f->dt->shared;
 
-            case H5T_COMPOUND: /* Check each field and recurse on VL, compound and array type */
-            {
-                ssize_t accum_change = 0; /* Amount of change in the offset of the fields */
+                    if (f->child) {
+                        /* A member just finished: check if it changed size */
+                        H5T_t *memb_type = f->child;
 
-                /* Sort the fields based on offsets */
-                H5T__sort_value(dt, NULL);
-
-                for (i = 0; i < dt->shared->u.compnd.nmembs; i++) {
-                    H5T_t *memb_type; /* Member's datatype pointer */
-
-                    /* Range check against compound member's offset */
-                    if ((accum_change < 0) && ((ssize_t)dt->shared->u.compnd.memb[i].offset < accum_change))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
-
-                    /* Apply the accumulated size change to the offset of the field */
-                    dt->shared->u.compnd.memb[i].offset += (size_t)accum_change;
-
-                    /* Set the member type pointer (for convenience) */
-                    memb_type = dt->shared->u.compnd.memb[i].type;
-
-                    /* Recurse if it's VL, compound, enum or array */
-                    /* (If the force_conv flag is _not_ set, the type cannot change in size, so don't recurse)
-                     */
-                    if (memb_type->shared->force_conv && H5T_IS_COMPOSITE(memb_type->shared->type)) {
-                        /* Keep the old field size for later */
-                        old_size = memb_type->shared->size;
-
-                        /* Mark the VL, compound, enum or array type */
-                        if ((changed = H5T_set_loc(memb_type, file, loc)) < 0)
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "Unable to set VL location");
-                        if (changed > 0)
-                            ret_value = changed;
-
-                        /* Check if the field changed size */
-                        if (old_size != memb_type->shared->size) {
-
+                        if (f->old_size != memb_type->shared->size) {
                             /* Fail if the old_size is zero */
-                            if (0 == old_size)
+                            if (0 == f->old_size)
                                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
                                             "old_size of zero would cause division by zero");
 
                             /* Adjust the size of the member */
-                            dt->shared->u.compnd.memb[i].size =
-                                (dt->shared->u.compnd.memb[i].size * memb_type->shared->size) / old_size;
+                            sh->u.compnd.memb[f->i].size =
+                                (sh->u.compnd.memb[f->i].size * memb_type->shared->size) / f->old_size;
 
                             /* Add that change to the accumulated size change */
-                            accum_change += (ssize_t)(memb_type->shared->size - old_size);
-                        } /* end if */
-                    }     /* end if */
-                }         /* end for */
+                            f->accum += (ssize_t)(memb_type->shared->size - f->old_size);
+                        }
+                        f->child = NULL;
+                        f->i++;
+                    }
 
-                /* Range check against datatype size */
-                if ((accum_change < 0) && ((ssize_t)dt->shared->size < accum_change))
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
+                    for (; f->i < sh->u.compnd.nmembs; f->i++) {
+                        H5T_t *memb_type; /* Member's datatype pointer */
 
-                /* Apply the accumulated size change to the datatype */
-                dt->shared->size += (size_t)accum_change;
-            } break;
+                        /* Range check against compound member's offset */
+                        if ((f->accum < 0) && ((ssize_t)sh->u.compnd.memb[f->i].offset < f->accum))
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
 
-            case H5T_VLEN: /* Recurse on the VL information if it's VL, compound or array, then free VL
-                              sequence */
-                /* Recurse if it's VL, compound, enum or array (ignore references here so that we can encode
-                 * them as part of the same blob)*/
-                /* (If the force_conv flag is _not_ set, the type cannot change in size, so don't recurse) */
-                if (dt->shared->parent->shared->force_conv &&
-                    H5T_IS_COMPOSITE(dt->shared->parent->shared->type) &&
-                    (dt->shared->parent->shared->type != H5T_REFERENCE)) {
-                    if ((changed = H5T_set_loc(dt->shared->parent, file, loc)) < 0)
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "Unable to set VL location");
-                    if (changed > 0)
-                        ret_value = changed;
-                } /* end if */
+                        /* Apply the accumulated size change to the offset of the field */
+                        sh->u.compnd.memb[f->i].offset += (size_t)f->accum;
 
-                /* Validate file pointer for disk-based VL types */
-                if (loc == H5T_LOC_DISK && NULL == file)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                                "NULL file pointer for disk-based VL datatype");
+                        /* Set the member type pointer (for convenience) */
+                        memb_type = sh->u.compnd.memb[f->i].type;
 
-                /* Mark this VL sequence */
-                if ((changed = H5T__vlen_set_loc(dt, file, loc)) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "Unable to set VL location");
-                if (changed > 0)
-                    ret_value = changed;
-                break;
+                        /* Recurse if it's VL, compound, enum or array */
+                        if (memb_type->shared->force_conv && H5T_IS_COMPOSITE(memb_type->shared->type)) {
+                            /* Keep the old field size for later */
+                            f->old_size = memb_type->shared->size;
+                            f->child    = memb_type;
+                            cur         = memb_type;
+                            break;
+                        }
+                    }
+                    if (cur)
+                        break;
 
-            case H5T_REFERENCE:
-                /* Reference types go through type conversion */
-                if ((ret_value = H5T__ref_set_loc(dt, file, loc)) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTSET, FAIL, "Unable to set reference location");
-                break;
+                    /* Range check against datatype size */
+                    if ((f->accum < 0) && ((ssize_t)sh->size < f->accum))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
 
-            case H5T_NO_CLASS:
-            case H5T_INTEGER:
-            case H5T_FLOAT:
-            case H5T_TIME:
-            case H5T_STRING:
-            case H5T_BITFIELD:
-            case H5T_OPAQUE:
-            case H5T_ENUM:
-            case H5T_COMPLEX:
-            case H5T_NCLASSES:
-            default:
-                break;
-        } /* end switch */
-    }     /* end if */
+                    /* Apply the accumulated size change to the datatype */
+                    sh->size += (size_t)f->accum;
+                    changed = f->ret;
+                    nframes--;
+                } break;
+
+                case H5T_NO_CLASS:
+                case H5T_INTEGER:
+                case H5T_FLOAT:
+                case H5T_TIME:
+                case H5T_STRING:
+                case H5T_BITFIELD:
+                case H5T_OPAQUE:
+                case H5T_ENUM:
+                case H5T_REFERENCE:
+                case H5T_COMPLEX:
+                case H5T_NCLASSES:
+                default:
+                    assert(0 && "invalid frame datatype class");
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "invalid datatype class on stack");
+            } /* end switch */
+        }
+    }
 
 done:
+    if (stack != inline_stack)
+        H5MM_xfree(stack);
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_set_loc() */
 
