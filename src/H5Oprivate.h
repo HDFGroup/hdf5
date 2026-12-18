@@ -31,18 +31,18 @@ typedef struct H5O_fill_t H5O_fill_t;
 /* Public headers needed by this file */
 #include "H5Dpublic.h" /* Dataset functions                   */
 #include "H5Lpublic.h" /* Link functions                      */
-#include "H5Spublic.h" /* Dataspace functions			*/
+#include "H5Spublic.h" /* Dataspace functions                 */
 
 /* Private headers needed by this file */
 #include "H5private.h"   /* Generic Functions                   */
 #include "H5ACprivate.h" /* Metadata cache                      */
-#include "H5Fprivate.h"  /* File access				*/
+#include "H5Fprivate.h"  /* File access                         */
 #include "H5HGprivate.h" /* Global Heaps                        */
-#include "H5SLprivate.h" /* Skip lists				*/
-#include "H5Tprivate.h"  /* Datatype functions			*/
+#include "H5SLprivate.h" /* Skip lists                          */
+#include "H5Tprivate.h"  /* Datatype functions                  */
 #include "H5VLprivate.h" /* Virtual Object Layer                */
-#include "H5Zprivate.h"  /* I/O pipeline filters		*/
-#include "H5RTprivate.h" /* R-tree for virtual dataspaces      */
+#include "H5Zprivate.h"  /* I/O pipeline filters                */
+#include "H5RTprivate.h" /* R-tree for virtual dataspaces       */
 
 /* Forward references of package typedefs */
 typedef struct H5O_msg_class_t H5O_msg_class_t;
@@ -1008,8 +1008,7 @@ H5_DLL herr_t H5O_msg_reset_share(unsigned type_id, void *mesg);
 H5_DLL herr_t H5O_msg_get_crt_index(unsigned type_id, const void *mesg, H5O_msg_crt_idx_t *crt_idx);
 H5_DLL herr_t H5O_msg_encode(H5F_t *f, unsigned type_id, bool disable_shared, unsigned char *buf,
                              const void *obj);
-H5_DLL void  *H5O_msg_decode(H5F_t *f, H5O_t *open_oh, unsigned type_id, size_t buf_size,
-                             const unsigned char *buf);
+H5_DLL void  *H5O_msg_decode(H5F_t *f, H5O_t *open_oh, unsigned type_id, H5_bcursor_t *msg_byte_cursor);
 H5_DLL herr_t H5O_msg_delete(H5F_t *f, H5O_t *open_oh, unsigned type_id, void *mesg);
 H5_DLL herr_t H5O_msg_get_flags(const H5O_loc_t *loc, unsigned type_id, uint8_t *flags);
 

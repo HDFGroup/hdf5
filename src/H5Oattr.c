@@ -14,19 +14,22 @@
 #include "H5Omodule.h" /* This source code file is part of the H5O module */
 #define H5S_FRIEND     /*suppress error about including H5Spkg	  */
 
-#include "H5private.h"   /* Generic Functions			*/
-#include "H5Apkg.h"      /* Attributes				*/
-#include "H5Eprivate.h"  /* Error handling		  	*/
+#include "H5private.h"   /* Generic Functions                        */
+#include "H5Apkg.h"      /* Attributes                               */
+#include "H5Eprivate.h"  /* Error handling                           */
 #include "H5FLprivate.h" /* Free Lists                               */
-#include "H5MMprivate.h" /* Memory management			*/
-#include "H5Opkg.h"      /* Object headers			*/
-#include "H5Spkg.h"      /* Dataspaces				*/
+#include "H5MMprivate.h" /* Memory management                        */
+#include "H5Opkg.h"      /* Object headers                           */
+#include "H5Spkg.h"      /* Dataspaces                               */
+
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                              */
 
 /* PRIVATE PROTOTYPES */
 static herr_t H5O__attr_encode(H5F_t *f, uint8_t *p, const void *mesg);
-static void *H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags, size_t p_size,
-                              const uint8_t *p);
-static void *H5O__attr_copy(const void *_mesg, void *_dest);
+static void  *H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
+                               H5_bcursor_t *msg_byte_cursor);
+static void  *H5O__attr_copy(const void *_mesg, void *_dest);
 static size_t H5O__attr_size(const H5F_t *f, const void *_mesg);
 static herr_t H5O__attr_free(void *mesg);
 static herr_t H5O__attr_pre_copy_file(H5F_t *file_src, const void *mesg_src, bool *deleted,
@@ -118,23 +121,25 @@ H5FL_EXTERN(H5S_extent_t);
 --------------------------------------------------------------------------*/
 static void *
 H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, unsigned *ioflags,
-                 size_t p_size, const uint8_t *p)
+                 H5_bcursor_t *msg_byte_cursor)
 {
-    H5A_t         *attr   = NULL;
-    const uint8_t *p_end  = p + p_size - 1; /* End of input buffer */
-    size_t         delta  = 0;              /* Amount to move p in next field */
-    H5S_extent_t  *extent = NULL;           /* Extent dimensionality information */
-    size_t         name_len;                /* Attribute name length */
-    size_t         dt_size;                 /* Datatype size */
-    hssize_t       sds_size;                /* Signed Dataspace size */
-    hsize_t        ds_size;                 /* Dataspace size */
-    unsigned       flags     = 0;           /* Attribute flags */
-    H5A_t         *ret_value = NULL;        /* Return value */
+    H5_bcursor_t  tmp_bcursor = {0};
+    uint16_t      tmp_u16;
+    uint8_t       byte;
+    H5A_t        *attr   = NULL;
+    size_t        delta  = 0;       /* Amount to move byte cursor pointer */
+    H5S_extent_t *extent = NULL;    /* Extent dimensionality information */
+    size_t        name_len;         /* Attribute name length */
+    size_t        dt_size;          /* Datatype size */
+    hssize_t      sds_size;         /* Signed Dataspace size */
+    hsize_t       ds_size;          /* Dataspace size */
+    unsigned      flags     = 0;    /* Attribute flags */
+    H5A_t        *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
     if (NULL == (attr = H5FL_CALLOC(H5A_t)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
@@ -142,50 +147,53 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         HGOTO_ERROR(H5E_FILE, H5E_NOSPACE, NULL, "can't allocate shared attr structure");
 
     /* Version number */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    attr->shared->version = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &attr->shared->version) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     if (attr->shared->version < H5O_ATTR_VERSION_1 || attr->shared->version > H5O_ATTR_VERSION_LATEST)
         HGOTO_ERROR(H5E_ATTR, H5E_CANTLOAD, NULL, "bad version number for attribute message");
 
     /* Get the flags byte if we have a later version of the attribute */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
     if (attr->shared->version >= H5O_ATTR_VERSION_2) {
-        flags = *p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        flags = byte;
 
         /* Check for unknown flag */
         if (flags & (unsigned)~H5O_ATTR_FLAG_ALL)
             HGOTO_ERROR(H5E_ATTR, H5E_CANTLOAD, NULL, "unknown flag for attribute message");
     }
-    else
-        p++; /* Byte is unused when version < 2 */
+    else {
+        /* Byte is unused when version < 2 */
+        if (H5_bcursor_skip(msg_byte_cursor, 1) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    }
 
     /* Decode the sizes of the parts of the attribute.  The sizes stored in
      * the file are exact but the parts are aligned on 8-byte boundaries.
      */
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, name_len); /* Including null */
+    if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    name_len = tmp_u16; /* Including null */
 
     /* Verify that retrieved name length (including null byte) is valid */
     if (name_len <= 1)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, NULL, "decoded name length is invalid");
 
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, attr->shared->dt_size);
-    if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    UINT16DECODE(p, attr->shared->ds_size);
+    if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    attr->shared->dt_size = tmp_u16;
+
+    if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    attr->shared->ds_size = tmp_u16;
 
     /* Decode the character encoding for the name for versions 3 or later,
      * as well as some reserved bytes.
      */
     if (attr->shared->version >= H5O_ATTR_VERSION_3) {
-        if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        attr->shared->encoding = (H5T_cset_t)*p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        attr->shared->encoding = (H5T_cset_t)byte;
     }
 
     /* Decode and store the name
@@ -193,10 +201,11 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
      * NOTE: If the buffer overflow error message changes, test_corrupted_attnamelen()
      *       in titerate.c will fail since it looks for it explicitly.
      */
-    if (H5_IS_BUFFER_OVERFLOW(p, name_len, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+    if (!H5_bcursor_has_num_bytes(msg_byte_cursor, name_len))
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
-    if (NULL == (attr->shared->name = H5MM_strndup((const char *)p, name_len - 1)))
+    if (NULL == (attr->shared->name =
+                     H5MM_strndup((const char *)H5_bcursor_get_buf_ptr(msg_byte_cursor), name_len - 1)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Make an attempt to detect corrupted name or name length - HDFFV-10588 */
@@ -208,16 +217,19 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         delta = H5O_ALIGN_OLD(name_len);
     else
         delta = name_len;
-    if (H5_IS_BUFFER_OVERFLOW(p, delta, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    p += delta;
+
+    if (H5_bcursor_skip(msg_byte_cursor, delta) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode the attribute's datatype */
-    if (H5_IS_BUFFER_OVERFLOW(p, attr->shared->dt_size, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+
+    /* Use temporary byte cursor bounded to attribute's datatype size */
+    if (H5_bcursor_split(msg_byte_cursor, attr->shared->dt_size, &tmp_bcursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
     if (NULL == (attr->shared->dt = (H5T_t *)(H5O_MSG_DTYPE->decode)(
                      f, open_oh, ((flags & H5O_ATTR_FLAG_TYPE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,
-                     attr->shared->dt_size, p)))
+                     &tmp_bcursor)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDECODE, NULL, "can't decode attribute datatype");
 
     /* Determine pointer movement and check if it's valid */
@@ -225,9 +237,9 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         delta = H5O_ALIGN_OLD(attr->shared->dt_size);
     else
         delta = attr->shared->dt_size;
-    if (H5_IS_BUFFER_OVERFLOW(p, delta, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    p += delta;
+
+    if (H5_bcursor_skip(msg_byte_cursor, delta) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Decode the attribute dataspace.  It can be shared in versions >= 3
      * What's actually shared, though, is only the extent.
@@ -236,11 +248,14 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Decode attribute's dataspace extent */
-    if (H5_IS_BUFFER_OVERFLOW(p, attr->shared->ds_size, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+
+    /* Use temporary byte cursor bounded to attribute's dataspace size */
+    if (H5_bcursor_split(msg_byte_cursor, attr->shared->ds_size, &tmp_bcursor) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+
     if ((extent = (H5S_extent_t *)(H5O_MSG_SDSPACE->decode)(
              f, open_oh, ((flags & H5O_ATTR_FLAG_SPACE_SHARED) ? H5O_MSG_FLAG_SHARED : 0), ioflags,
-             attr->shared->ds_size, p)) == NULL)
+             &tmp_bcursor)) == NULL)
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDECODE, NULL, "can't decode attribute dataspace");
 
     /* Copy the extent information to the dataspace */
@@ -258,9 +273,9 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         delta = H5O_ALIGN_OLD(attr->shared->ds_size);
     else
         delta = attr->shared->ds_size;
-    if (H5_IS_BUFFER_OVERFLOW(p, delta, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    p += delta;
+
+    if (H5_bcursor_skip(msg_byte_cursor, delta) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
     /* Get the datatype & dataspace sizes */
     if (0 == (dt_size = H5T_get_size(attr->shared->dt)))
@@ -280,12 +295,14 @@ H5O__attr_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, u
         /* Ensure that data size doesn't exceed buffer size, in case of
          * it's being corrupted in the file
          */
-        if (H5_IS_BUFFER_OVERFLOW(p, attr->shared->data_size, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
+        if (!H5_bcursor_has_num_bytes(msg_byte_cursor, attr->shared->data_size))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
         if (NULL == (attr->shared->data = H5FL_BLK_MALLOC(attr_buf, attr->shared->data_size)))
             HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-        H5MM_memcpy(attr->shared->data, p, attr->shared->data_size);
+
+        if (H5_bcursor_read(msg_byte_cursor, attr->shared->data_size, attr->shared->data) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     }
 
     /* Increment the reference count for this object header message in cache(compact
