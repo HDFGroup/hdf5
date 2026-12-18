@@ -209,6 +209,10 @@ For more information on the HDF5 versioning and backward and forward compatibili
     - Enter the 'HDF5 target bucket directory' as 'vX_Y/vX_Y_Z'
     - Press "Run Workflow"
 9. Release hdf5_plugins following the same steps.
+10. Update the Linux packages in the [`isv:HDFGroup`](https://build.opensuse.org/project/show/isv:HDFGroup) project on the openSUSE Build Service.
+    - Update the openSUSE, Fedora/RHEL and Debian/Ubuntu `hdf5` packages to the `hdf5-X.Y.Z.tar.gz` release file, and check it against the checksum published with the release.
+    - Confirm that every build and its test suite pass on every repository before the packages are published.
+    - Update [`docs/INSTALL_Linux_Packages.md`](../docs/INSTALL_Linux_Packages.md) only if a distribution release was added or dropped.
 
 ### 11. Add the contents of the CHANGELOG.md file in the release code to the HISTORY-X_Y file in the **support** branch, just below the introductory lines at the top of the HISTORY file.
 

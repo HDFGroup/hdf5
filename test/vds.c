@@ -26,9 +26,9 @@ typedef enum {
     TEST_API_NTESTS
 } test_api_config_t;
 
-static const char *FILENAME[] = {"vds_virt_0", "vds_virt_1", "vds_src_0",  "vds_src_1", "vds%%_src",
-                                 "vds_dapl",   "vds_virt_2", "vds_virt_3", "vds_src_2", "vds_src_3",
-                                 "vds%%_src2", "vds_dapl2",  NULL};
+static const char *FILENAME[] = {"vds_virt_0", "vds_virt_1", "vds_src_0",   "vds_src_1", "vds%%_src",
+                                 "vds_dapl",   "vds_virt_2", "vds_virt_3",  "vds_src_2", "vds_src_3",
+                                 "vds%%_src2", "vds_dapl2",  "vds_src_oob", NULL};
 
 /* Define to enable verbose test output */
 /* #define VDS_TEST_VERBOSE 1 */
@@ -12251,6 +12251,553 @@ error:
     return 1;
 } /* end test_all() */
 
+/* Source dataset layouts and selections for test_src_select_outside_extent() */
+typedef enum {
+    SRC_OOB_CHUNK_6X6,     /* Out-of-bounds elements fall inside existing edge chunks */
+    SRC_OOB_CHUNK_STRIDED, /* Strided source selection whose last blocks cross the extent */
+    SRC_OOB_CONTIG,        /* Contiguous source dataset */
+    SRC_OOB_COMPACT,       /* Compact source dataset */
+    SRC_OOB_NTESTS
+} src_oob_config_t;
+
+#define SRC_OOB_DIM 10
+
+/* Map a virtual dataset coordinate to its source coordinate for test_src_select_outside_extent() */
+static hsize_t
+src_oob_virt_to_src(src_oob_config_t config, hsize_t v)
+{
+    /* The strided mapping maps 2x2 blocks with stride 2 in the virtual dataset
+     * to 2x2 blocks with stride 3 in the source dataset */
+    if (config == SRC_OOB_CHUNK_STRIDED)
+        return (v / 2) * 3 + (v % 2);
+    return v;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_src_select_outside_extent
+ *
+ * Purpose:     Ensure that I/O on a virtual dataset fails cleanly when a
+ *              mapping selects elements outside the extent of its source
+ *              dataset, while I/O on the part of the mapping inside the
+ *              extent still works.  Covers several source layouts, a
+ *              source dataset that shrinks after the mapping is created,
+ *              and a printf-named source dataset smaller than its block
+ *              of the mapping.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *-------------------------------------------------------------------------
+ */
+static int
+test_src_select_outside_extent(hid_t fapl_id)
+{
+    hid_t   fid         = H5I_INVALID_HID; /* File                                  */
+    hid_t   src_dcpl    = H5I_INVALID_HID; /* Source dataset creation properties    */
+    hid_t   vds_dcpl    = H5I_INVALID_HID; /* VDS creation properties               */
+    hid_t   vds_dapl    = H5I_INVALID_HID; /* VDS access properties                 */
+    hid_t   src_sid     = H5I_INVALID_HID; /* Source dataspace                      */
+    hid_t   vds_sid     = H5I_INVALID_HID; /* VDS dataspace                         */
+    hid_t   mem_sid     = H5I_INVALID_HID; /* Memory dataspace                      */
+    hid_t   src_did     = H5I_INVALID_HID; /* Source dataset                        */
+    hid_t   vds_did     = H5I_INVALID_HID; /* Virtual dataset                       */
+    hsize_t src_dims[2] = {SRC_OOB_DIM, SRC_OOB_DIM};
+    hsize_t vds_dims[2];
+    hsize_t start[2]  = {0, 0};
+    hsize_t stride[2] = {3, 3};
+    hsize_t count[2];
+    hsize_t block[2] = {2, 2};
+    int     src_buf[SRC_OOB_DIM][SRC_OOB_DIM];
+    int     check_buf[SRC_OOB_DIM][SRC_OOB_DIM];
+    int     vds_buf[SRC_OOB_DIM][SRC_OOB_DIM + 1];
+    herr_t  ret;
+    char    filename[FILENAME_BUF_SIZE];
+    int     config;
+    int     view;
+    hsize_t i, j;
+
+    TESTING_2("I/O with source selections outside the source dataset's extent");
+
+    h5_fixname(FILENAME[12], fapl_id, filename, sizeof(filename));
+
+    for (i = 0; i < SRC_OOB_DIM; i++)
+        for (j = 0; j < SRC_OOB_DIM; j++)
+            src_buf[i][j] = (int)(i * SRC_OOB_DIM + j);
+
+    for (config = 0; config < (int)SRC_OOB_NTESTS; config++) {
+        hsize_t inb_count[2]; /* Size of the VDS region that maps inside the source extent */
+
+        if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id)) < 0)
+            TEST_ERROR;
+
+        /* Create and fill the source dataset */
+        if ((src_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        switch ((src_oob_config_t)config) {
+            case SRC_OOB_CHUNK_6X6:
+            case SRC_OOB_CHUNK_STRIDED: {
+                hsize_t chunk_dims[2];
+
+                chunk_dims[0] = chunk_dims[1] = (config == SRC_OOB_CHUNK_6X6) ? 6 : 3;
+                if (H5Pset_chunk(src_dcpl, 2, chunk_dims) < 0)
+                    TEST_ERROR;
+                break;
+            }
+            case SRC_OOB_CONTIG:
+                if (H5Pset_layout(src_dcpl, H5D_CONTIGUOUS) < 0)
+                    TEST_ERROR;
+                break;
+            case SRC_OOB_COMPACT:
+                if (H5Pset_layout(src_dcpl, H5D_COMPACT) < 0)
+                    TEST_ERROR;
+                break;
+            case SRC_OOB_NTESTS:
+            default:
+                TEST_ERROR;
+        }
+        if ((src_sid = H5Screate_simple(2, src_dims, NULL)) < 0)
+            TEST_ERROR;
+        if ((src_did = H5Dcreate2(fid, "src", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, src_dcpl, H5P_DEFAULT)) <
+            0)
+            TEST_ERROR;
+        if (H5Dwrite(src_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, src_buf) < 0)
+            TEST_ERROR;
+
+        /* Select a source region that crosses the source extent, and the
+         * matching VDS region */
+        if (config == SRC_OOB_CHUNK_STRIDED) {
+            /* Source blocks start at 0, 3, 6 and 9, so the last blocks in
+             * each dimension extend one element past the extent */
+            count[0] = count[1] = 4;
+            if (H5Sselect_hyperslab(src_sid, H5S_SELECT_SET, start, stride, count, block) < 0)
+                TEST_ERROR;
+
+            /* VDS blocks are packed together, so the mapping fills an 8x8
+             * VDS.  The whole VDS must be mapped so that a full write reaches
+             * the source dataset instead of failing on an unmapped region. */
+            vds_dims[0] = vds_dims[1] = 8;
+            if ((vds_sid = H5Screate_simple(2, vds_dims, NULL)) < 0)
+                TEST_ERROR;
+            if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, start, block, count, block) < 0)
+                TEST_ERROR;
+
+            /* The first three blocks in each dimension are inside the source extent */
+            inb_count[0] = inb_count[1] = 6;
+        }
+        else {
+            /* Select one column past the source extent */
+            count[0] = SRC_OOB_DIM;
+            count[1] = SRC_OOB_DIM + 1;
+            if (H5Sselect_hyperslab(src_sid, H5S_SELECT_SET, start, NULL, count, NULL) < 0)
+                TEST_ERROR;
+
+            vds_dims[0] = SRC_OOB_DIM;
+            vds_dims[1] = SRC_OOB_DIM + 1;
+            if ((vds_sid = H5Screate_simple(2, vds_dims, NULL)) < 0)
+                TEST_ERROR;
+            if (H5Sselect_all(vds_sid) < 0)
+                TEST_ERROR;
+
+            inb_count[0] = inb_count[1] = SRC_OOB_DIM;
+        }
+
+        /* Create the virtual dataset.  This succeeds because the source
+         * extent is not checked until I/O. */
+        if ((vds_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(vds_dcpl, vds_sid, ".", "src", src_sid) < 0)
+            TEST_ERROR;
+        if ((vds_did = H5Dcreate2(fid, "vds", H5T_NATIVE_INT, vds_sid, H5P_DEFAULT, vds_dcpl, H5P_DEFAULT)) <
+            0)
+            TEST_ERROR;
+
+        /* Reading the whole VDS must fail */
+        H5E_BEGIN_TRY
+        {
+            ret = H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            FAIL_PUTS_ERROR("read of out-of-bounds source selection succeeded");
+
+        /* Writing the whole VDS must fail and leave the source unchanged */
+        memset(vds_buf, 0, sizeof(vds_buf));
+        H5E_BEGIN_TRY
+        {
+            ret = H5Dwrite(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            FAIL_PUTS_ERROR("write of out-of-bounds source selection succeeded");
+        if (H5Dread(src_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, check_buf) < 0)
+            TEST_ERROR;
+        if (memcmp(check_buf, src_buf, sizeof(src_buf)) != 0)
+            FAIL_PUTS_ERROR("failed write changed the source dataset");
+
+        /* Reading the part of the VDS that maps inside the source extent works */
+        if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, start, NULL, inb_count, NULL) < 0)
+            TEST_ERROR;
+        if ((mem_sid = H5Screate_simple(2, inb_count, NULL)) < 0)
+            TEST_ERROR;
+        memset(vds_buf, 0, sizeof(vds_buf));
+        if (H5Dread(vds_did, H5T_NATIVE_INT, mem_sid, vds_sid, H5P_DEFAULT, vds_buf) < 0)
+            TEST_ERROR;
+        for (i = 0; i < inb_count[0]; i++)
+            for (j = 0; j < inb_count[1]; j++)
+                if (((int *)vds_buf)[i * inb_count[1] + j] !=
+                    src_buf[src_oob_virt_to_src((src_oob_config_t)config, i)]
+                           [src_oob_virt_to_src((src_oob_config_t)config, j)])
+                    FAIL_PUTS_ERROR("incorrect data read from in-bounds part of mapping");
+
+        if (H5Sclose(mem_sid) < 0)
+            TEST_ERROR;
+        mem_sid = H5I_INVALID_HID;
+        if (H5Dclose(vds_did) < 0)
+            TEST_ERROR;
+        vds_did = H5I_INVALID_HID;
+        if (H5Dclose(src_did) < 0)
+            TEST_ERROR;
+        src_did = H5I_INVALID_HID;
+        if (H5Pclose(vds_dcpl) < 0)
+            TEST_ERROR;
+        vds_dcpl = H5I_INVALID_HID;
+        if (H5Pclose(src_dcpl) < 0)
+            TEST_ERROR;
+        src_dcpl = H5I_INVALID_HID;
+        if (H5Sclose(vds_sid) < 0)
+            TEST_ERROR;
+        vds_sid = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+        if (H5Fclose(fid) < 0)
+            TEST_ERROR;
+        fid = H5I_INVALID_HID;
+    }
+
+    /* Map a whole chunked source dataset, then shrink the source while the
+     * VDS is open.  The mapping now crosses the source extent. */
+    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id)) < 0)
+        TEST_ERROR;
+    if ((src_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    count[0] = count[1] = 5;
+    if (H5Pset_chunk(src_dcpl, 2, count) < 0)
+        TEST_ERROR;
+    if ((src_sid = H5Screate_simple(2, src_dims, NULL)) < 0)
+        TEST_ERROR;
+    if ((src_did = H5Dcreate2(fid, "src", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, src_dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if (H5Dwrite(src_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, src_buf) < 0)
+        TEST_ERROR;
+    if ((vds_sid = H5Screate_simple(2, src_dims, NULL)) < 0)
+        TEST_ERROR;
+    if ((vds_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_virtual(vds_dcpl, vds_sid, ".", "src", src_sid) < 0)
+        TEST_ERROR;
+    if ((vds_did = H5Dcreate2(fid, "vds", H5T_NATIVE_INT, vds_sid, H5P_DEFAULT, vds_dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+
+    /* The whole VDS can be read before the source shrinks */
+    if (H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, check_buf) < 0)
+        TEST_ERROR;
+    if (memcmp(check_buf, src_buf, sizeof(src_buf)) != 0)
+        FAIL_PUTS_ERROR("incorrect data read from VDS");
+
+    /* Shrink the source to 10x8 */
+    count[0] = SRC_OOB_DIM;
+    count[1] = SRC_OOB_DIM - 2;
+    if (H5Dset_extent(src_did, count) < 0)
+        TEST_ERROR;
+
+    /* Reading the whole VDS now fails */
+    H5E_BEGIN_TRY
+    {
+        ret = H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, check_buf);
+    }
+    H5E_END_TRY
+    if (ret >= 0)
+        FAIL_PUTS_ERROR("read past shrunken source extent succeeded");
+
+    /* Reading the part of the VDS still inside the source extent works */
+    if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, start, NULL, count, NULL) < 0)
+        TEST_ERROR;
+    if ((mem_sid = H5Screate_simple(2, count, NULL)) < 0)
+        TEST_ERROR;
+    memset(check_buf, 0, sizeof(check_buf));
+    if (H5Dread(vds_did, H5T_NATIVE_INT, mem_sid, vds_sid, H5P_DEFAULT, check_buf) < 0)
+        TEST_ERROR;
+    for (i = 0; i < count[0]; i++)
+        for (j = 0; j < count[1]; j++)
+            if (((int *)check_buf)[i * count[1] + j] != src_buf[i][j])
+                FAIL_PUTS_ERROR("incorrect data read from VDS after source shrank");
+
+    if (H5Sclose(mem_sid) < 0)
+        TEST_ERROR;
+    mem_sid = H5I_INVALID_HID;
+    if (H5Dclose(vds_did) < 0)
+        TEST_ERROR;
+    vds_did = H5I_INVALID_HID;
+    if (H5Dclose(src_did) < 0)
+        TEST_ERROR;
+    src_did = H5I_INVALID_HID;
+    if (H5Pclose(vds_dcpl) < 0)
+        TEST_ERROR;
+    vds_dcpl = H5I_INVALID_HID;
+    if (H5Pclose(src_dcpl) < 0)
+        TEST_ERROR;
+    src_dcpl = H5I_INVALID_HID;
+    if (H5Sclose(vds_sid) < 0)
+        TEST_ERROR;
+    vds_sid = H5I_INVALID_HID;
+    if (H5Sclose(src_sid) < 0)
+        TEST_ERROR;
+    src_sid = H5I_INVALID_HID;
+    if (H5Fclose(fid) < 0)
+        TEST_ERROR;
+    fid = H5I_INVALID_HID;
+
+    /* Map printf-named source datasets "src-0" and "src-1" in blocks of
+     * SRC_OOB_DIM elements, where "src-1" is shorter than a block.  The
+     * second block of the mapping crosses the extent of "src-1". */
+    for (view = (int)H5D_VDS_FIRST_MISSING; view <= (int)H5D_VDS_LAST_AVAILABLE; view++) {
+        const int *flat_src = (const int *)src_buf; /* Values 0, 1, 2, ... */
+        hsize_t    dims1;
+        hsize_t    vstart  = 0;
+        hsize_t    vstride = SRC_OOB_DIM;
+        hsize_t    vcount  = H5S_UNLIMITED;
+        hsize_t    vblock  = SRC_OOB_DIM;
+        hsize_t    inb_len = SRC_OOB_DIM + SRC_OOB_DIM / 2; /* Elements inside the sources' extents */
+        int        out_buf[2 * SRC_OOB_DIM];
+
+        if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id)) < 0)
+            TEST_ERROR;
+
+        /* "src-0" holds a full block, "src-1" half a block */
+        dims1 = SRC_OOB_DIM;
+        if ((src_sid = H5Screate_simple(1, &dims1, NULL)) < 0)
+            TEST_ERROR;
+        if ((src_did = H5Dcreate2(fid, "src-0", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, H5P_DEFAULT,
+                                  H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if (H5Dwrite(src_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, flat_src) < 0)
+            TEST_ERROR;
+        if (H5Dclose(src_did) < 0)
+            TEST_ERROR;
+        src_did = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+
+        dims1 = SRC_OOB_DIM / 2;
+        if ((src_sid = H5Screate_simple(1, &dims1, NULL)) < 0)
+            TEST_ERROR;
+        if ((src_did = H5Dcreate2(fid, "src-1", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, H5P_DEFAULT,
+                                  H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if (H5Dwrite(src_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, flat_src + SRC_OOB_DIM) < 0)
+            TEST_ERROR;
+        if (H5Dclose(src_did) < 0)
+            TEST_ERROR;
+        src_did = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+
+        /* Each source maps a full block, so "src-1" is selected past its extent */
+        dims1 = SRC_OOB_DIM;
+        if ((src_sid = H5Screate_simple(1, &dims1, NULL)) < 0)
+            TEST_ERROR;
+        dims1       = 2 * SRC_OOB_DIM;
+        vds_dims[0] = H5S_UNLIMITED;
+        if ((vds_sid = H5Screate_simple(1, &dims1, vds_dims)) < 0)
+            TEST_ERROR;
+        if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, &vstart, &vstride, &vcount, &vblock) < 0)
+            TEST_ERROR;
+        if ((vds_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(vds_dcpl, vds_sid, ".", "src-%b", src_sid) < 0)
+            TEST_ERROR;
+        if ((vds_dapl = H5Pcreate(H5P_DATASET_ACCESS)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual_view(vds_dapl, (H5D_vds_view_t)view) < 0)
+            TEST_ERROR;
+        if ((vds_did = H5Dcreate2(fid, "vds", H5T_NATIVE_INT, vds_sid, H5P_DEFAULT, vds_dcpl, vds_dapl)) < 0)
+            TEST_ERROR;
+        if (H5Dclose(vds_did) < 0)
+            TEST_ERROR;
+        vds_did = H5I_INVALID_HID;
+        if (H5Sclose(vds_sid) < 0)
+            TEST_ERROR;
+        vds_sid = H5I_INVALID_HID;
+
+        /* Reopen the file so the source datasets are found when the VDS is opened */
+        if (H5Fclose(fid) < 0)
+            TEST_ERROR;
+        fid = H5I_INVALID_HID;
+        if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl_id)) < 0)
+            TEST_ERROR;
+        if ((vds_did = H5Dopen2(fid, "vds", vds_dapl)) < 0)
+            TEST_ERROR;
+
+        /* Reading the whole VDS fails */
+        H5E_BEGIN_TRY
+        {
+            ret = H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, out_buf);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            FAIL_PUTS_ERROR("read past extent of printf source dataset succeeded");
+
+        /* Reading the elements inside both sources' extents works */
+        if ((vds_sid = H5Dget_space(vds_did)) < 0)
+            TEST_ERROR;
+        if (H5Sselect_hyperslab(vds_sid, H5S_SELECT_SET, &vstart, NULL, &inb_len, NULL) < 0)
+            TEST_ERROR;
+        if ((mem_sid = H5Screate_simple(1, &inb_len, NULL)) < 0)
+            TEST_ERROR;
+        memset(out_buf, 0, sizeof(out_buf));
+        if (H5Dread(vds_did, H5T_NATIVE_INT, mem_sid, vds_sid, H5P_DEFAULT, out_buf) < 0)
+            TEST_ERROR;
+        for (i = 0; i < inb_len; i++)
+            if (out_buf[i] != flat_src[i])
+                FAIL_PUTS_ERROR("incorrect data read from printf source datasets");
+
+        if (H5Sclose(mem_sid) < 0)
+            TEST_ERROR;
+        mem_sid = H5I_INVALID_HID;
+        if (H5Sclose(vds_sid) < 0)
+            TEST_ERROR;
+        vds_sid = H5I_INVALID_HID;
+        if (H5Dclose(vds_did) < 0)
+            TEST_ERROR;
+        vds_did = H5I_INVALID_HID;
+        if (H5Pclose(vds_dapl) < 0)
+            TEST_ERROR;
+        vds_dapl = H5I_INVALID_HID;
+        if (H5Pclose(vds_dcpl) < 0)
+            TEST_ERROR;
+        vds_dcpl = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+        if (H5Fclose(fid) < 0)
+            TEST_ERROR;
+        fid = H5I_INVALID_HID;
+    }
+
+    /* Map a 2-D source selection onto source datasets of other ranks: a
+     * scalar, a null and a 3-D dataset.  I/O must fail both before and after
+     * the file is reopened, which decodes the mapping from the file. */
+    for (config = 0; config < 3; config++) {
+        hsize_t dims3[3] = {SRC_OOB_DIM, SRC_OOB_DIM, SRC_OOB_DIM};
+        int     reopen;
+
+        if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl_id)) < 0)
+            TEST_ERROR;
+        if (config == 0)
+            src_sid = H5Screate(H5S_SCALAR);
+        else if (config == 1)
+            src_sid = H5Screate(H5S_NULL);
+        else
+            src_sid = H5Screate_simple(3, dims3, NULL);
+        if (src_sid < 0)
+            TEST_ERROR;
+        if ((src_did =
+                 H5Dcreate2(fid, "src", H5T_NATIVE_INT, src_sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if (H5Dclose(src_did) < 0)
+            TEST_ERROR;
+        src_did = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+
+        /* The source selection fits the 2-D dataspace given to H5Pset_virtual */
+        vds_dims[0] = vds_dims[1] = 2;
+        if ((src_sid = H5Screate_simple(2, src_dims, NULL)) < 0)
+            TEST_ERROR;
+        if (H5Sselect_hyperslab(src_sid, H5S_SELECT_SET, start, NULL, vds_dims, NULL) < 0)
+            TEST_ERROR;
+        if ((vds_sid = H5Screate_simple(2, vds_dims, NULL)) < 0)
+            TEST_ERROR;
+        if ((vds_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(vds_dcpl, vds_sid, ".", "src", src_sid) < 0)
+            TEST_ERROR;
+        if ((vds_did = H5Dcreate2(fid, "vds", H5T_NATIVE_INT, vds_sid, H5P_DEFAULT, vds_dcpl, H5P_DEFAULT)) <
+            0)
+            TEST_ERROR;
+
+        for (reopen = 0; reopen < 2; reopen++) {
+            if (reopen) {
+                if (H5Dclose(vds_did) < 0)
+                    TEST_ERROR;
+                vds_did = H5I_INVALID_HID;
+                if (H5Fclose(fid) < 0)
+                    TEST_ERROR;
+                fid = H5I_INVALID_HID;
+                if ((fid = H5Fopen(filename, H5F_ACC_RDWR, fapl_id)) < 0)
+                    TEST_ERROR;
+                if ((vds_did = H5Dopen2(fid, "vds", H5P_DEFAULT)) < 0)
+                    TEST_ERROR;
+            }
+
+            H5E_BEGIN_TRY
+            {
+                ret = H5Dread(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                FAIL_PUTS_ERROR("read from source dataset of a different rank succeeded");
+
+            memset(vds_buf, 0, sizeof(vds_buf));
+            H5E_BEGIN_TRY
+            {
+                ret = H5Dwrite(vds_did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, vds_buf);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                FAIL_PUTS_ERROR("write to source dataset of a different rank succeeded");
+        }
+
+        if (H5Dclose(vds_did) < 0)
+            TEST_ERROR;
+        vds_did = H5I_INVALID_HID;
+        if (H5Pclose(vds_dcpl) < 0)
+            TEST_ERROR;
+        vds_dcpl = H5I_INVALID_HID;
+        if (H5Sclose(vds_sid) < 0)
+            TEST_ERROR;
+        vds_sid = H5I_INVALID_HID;
+        if (H5Sclose(src_sid) < 0)
+            TEST_ERROR;
+        src_sid = H5I_INVALID_HID;
+        if (H5Fclose(fid) < 0)
+            TEST_ERROR;
+        fid = H5I_INVALID_HID;
+    }
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Sclose(mem_sid);
+        H5Dclose(vds_did);
+        H5Dclose(src_did);
+        H5Pclose(vds_dapl);
+        H5Pclose(vds_dcpl);
+        H5Pclose(src_dcpl);
+        H5Sclose(vds_sid);
+        H5Sclose(src_sid);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_src_select_outside_extent() */
+
 /*-------------------------------------------------------------------------
  * Function:    test_dapl_values
  *
@@ -12402,6 +12949,400 @@ error:
     return 1;
 } /* end test_dapl_values() */
 
+/* Search state for error_stack_has_msg() */
+typedef struct {
+    const char *msg;   /* Text to look for in an error description */
+    bool        found; /* Whether any entry on the stack contains it */
+} error_msg_search_t;
+
+static herr_t
+error_stack_has_msg_cb(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err_desc, void *client_data)
+{
+    error_msg_search_t *search = (error_msg_search_t *)client_data;
+
+    if (err_desc->desc && strstr(err_desc->desc, search->msg))
+        search->found = true;
+
+    return 0;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    error_stack_has_msg
+ *
+ * Purpose:     Check whether the default error stack holds an entry whose
+ *              description contains MSG, so a test can verify that a call
+ *              failed for the expected reason and not merely that it failed.
+ *              Call it right after the failing call: the next API call that
+ *              clears the error stack discards the entries.
+ *
+ * Return:      true if found, false otherwise
+ *
+ *-------------------------------------------------------------------------
+ */
+static bool
+error_stack_has_msg(const char *msg)
+{
+    error_msg_search_t search = {msg, false};
+
+    if (H5Ewalk2(H5E_DEFAULT, H5E_WALK_DOWNWARD, error_stack_has_msg_cb, &search) < 0)
+        return false;
+
+    return search.found;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_corrupt_entry_count
+ *
+ * Purpose:     Verify that malformed or overflowing entry counts in a VDS
+ *              global-heap layout block and property list are rejected with
+ *              an error instead of wrapping allocation sizes or leading to
+ *              out-of-bounds traversal.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_corrupt_entry_count(hid_t fapl)
+{
+    char     filename[FILENAME_BUF_SIZE];
+    hid_t    file      = H5I_INVALID_HID;
+    hid_t    src_space = H5I_INVALID_HID;
+    hid_t    vds_space = H5I_INVALID_HID;
+    hid_t    dcpl      = H5I_INVALID_HID;
+    hid_t    dset      = H5I_INVALID_HID;
+    hsize_t  dims[1]   = {10};
+    FILE    *fp        = NULL;
+    uint8_t *buf       = NULL;
+    long     fsize;
+    size_t   gcol_offset;
+    bool     found_gcol = false;
+    uint64_t overflow_count;
+    uint64_t large_count;
+
+    TESTING("VDS: reject corrupt and overflowing mapping entry counts");
+
+    /* Corrupting the file in place requires the default file driver */
+    if (!h5_using_default_driver(NULL)) {
+        SKIPPED();
+        puts("    Test requires the default file driver");
+        return 0;
+    }
+
+    h5_fixname(FILENAME[0], fapl, filename, sizeof(filename));
+
+    /* 1. Create a valid file containing a virtual dataset */
+    if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if ((src_space = H5Screate_simple(1, dims, NULL)) < 0)
+        TEST_ERROR;
+    if ((vds_space = H5Screate_simple(1, dims, NULL)) < 0)
+        TEST_ERROR;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_virtual(dcpl, vds_space, "source.h5", "src_dset", src_space) < 0)
+        TEST_ERROR;
+    if ((dset = H5Dcreate2(file, "vds", H5T_NATIVE_INT, vds_space, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+
+    if (H5Dclose(dset) < 0)
+        TEST_ERROR;
+    dset = H5I_INVALID_HID;
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR;
+    dcpl = H5I_INVALID_HID;
+    if (H5Sclose(vds_space) < 0)
+        TEST_ERROR;
+    vds_space = H5I_INVALID_HID;
+    if (H5Sclose(src_space) < 0)
+        TEST_ERROR;
+    src_space = H5I_INVALID_HID;
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* 2. Read file to find the global heap block */
+    if (NULL == (fp = fopen(filename, "r+b")))
+        TEST_ERROR;
+    if (fseek(fp, 0, SEEK_END) != 0)
+        TEST_ERROR;
+    if ((fsize = ftell(fp)) <= 0)
+        TEST_ERROR;
+    if (NULL == (buf = (uint8_t *)malloc((size_t)fsize)))
+        TEST_ERROR;
+    if (fseek(fp, 0, SEEK_SET) != 0)
+        TEST_ERROR;
+    if (fread(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+        TEST_ERROR;
+
+    for (gcol_offset = 0; gcol_offset + 41 <= (size_t)fsize; gcol_offset++) {
+        if (memcmp(buf + gcol_offset, "GCOL", 4) == 0) {
+            found_gcol = true;
+            break;
+        }
+    }
+    if (!found_gcol)
+        TEST_ERROR;
+
+    /* The VDS layout heap object data starts at GCOL + 32:
+     * Byte 32: encoding version (0 or 1)
+     * Bytes 33..40: 8-byte entry count (hsize_t, little-endian)
+     */
+
+    /* 3. Test overflowing entry count (exceeds SIZE_MAX / sizeof(entry)) */
+    overflow_count = ((uint64_t)1 << 62) + 1;
+    for (unsigned u = 0; u < 8; u++)
+        buf[gcol_offset + 33 + u] = (uint8_t)((overflow_count >> (8 * u)) & 0xFF);
+
+    if (fseek(fp, 0, SEEK_SET) != 0)
+        TEST_ERROR;
+    if (fwrite(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+        TEST_ERROR;
+    if (fclose(fp) != 0) {
+        fp = NULL;
+        TEST_ERROR;
+    }
+    fp = NULL;
+
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        dset = H5Dopen2(file, "vds", H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    if (dset >= 0) {
+        H5Dclose(dset);
+        TEST_ERROR;
+    }
+    if (!error_stack_has_msg("virtual dataset mapping count overflows allocation size"))
+        FAIL_PUTS_ERROR("    H5Dopen2 did not reject the overflowing mapping count");
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* 4. Test entry count exceeding heap block size (e.g. 50000).  Without the
+     * block size check this count would still fail later, when decoding runs
+     * off the end of the heap block, so check that it is rejected up front. */
+    large_count = 50000;
+    for (unsigned u = 0; u < 8; u++)
+        buf[gcol_offset + 33 + u] = (uint8_t)((large_count >> (8 * u)) & 0xFF);
+
+    if (NULL == (fp = fopen(filename, "r+b")))
+        TEST_ERROR;
+    if (fwrite(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+        TEST_ERROR;
+    if (fclose(fp) != 0) {
+        fp = NULL;
+        TEST_ERROR;
+    }
+    fp = NULL;
+
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        dset = H5Dopen2(file, "vds", H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    if (dset >= 0) {
+        H5Dclose(dset);
+        TEST_ERROR;
+    }
+    if (!error_stack_has_msg("virtual dataset mapping count exceeds global heap block size"))
+        FAIL_PUTS_ERROR("    H5Dopen2 did not reject the mapping count against the heap block size");
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* 5. Test property list decode rejection of overflowing entry count */
+    {
+        hid_t    test_dcpl = H5I_INVALID_HID;
+        hid_t    dec_dcpl  = H5I_INVALID_HID;
+        size_t   pbuf_size = 0;
+        uint8_t *pbuf      = NULL;
+
+        if ((test_dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if ((src_space = H5Screate_simple(1, dims, NULL)) < 0)
+            TEST_ERROR;
+        if ((vds_space = H5Screate_simple(1, dims, NULL)) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(test_dcpl, vds_space, "source.h5", "src_dset", src_space) < 0)
+            TEST_ERROR;
+        if (H5Pencode2(test_dcpl, NULL, &pbuf_size, fapl) < 0)
+            TEST_ERROR;
+        if (NULL == (pbuf = (uint8_t *)malloc(pbuf_size)))
+            TEST_ERROR;
+        if (H5Pencode2(test_dcpl, pbuf, &pbuf_size, fapl) < 0)
+            TEST_ERROR;
+
+        /* Find H5D_VIRTUAL layout type byte followed by 8-byte entry count (1) */
+        for (size_t off = 0; off + 9 <= pbuf_size; off++) {
+            if (pbuf[off] == (uint8_t)H5D_VIRTUAL) {
+                uint64_t       cnt;
+                const uint8_t *p = pbuf + off + 1;
+
+                UINT64DECODE(p, cnt);
+                if (cnt == 1) {
+                    /* Patch to overflowing count */
+                    uint8_t *wp = pbuf + off + 1;
+
+                    UINT64ENCODE(wp, overflow_count);
+                    break;
+                }
+            }
+        }
+
+        H5E_BEGIN_TRY
+        {
+            dec_dcpl = H5Pdecode(pbuf);
+        }
+        H5E_END_TRY
+        if (dec_dcpl >= 0) {
+            H5Pclose(dec_dcpl);
+            TEST_ERROR;
+        }
+        if (!error_stack_has_msg("virtual dataset mapping count overflows allocation size"))
+            FAIL_PUTS_ERROR("    H5Pdecode did not reject the overflowing mapping count");
+
+        free(pbuf);
+        if (H5Pclose(test_dcpl) < 0)
+            TEST_ERROR;
+        if (H5Sclose(src_space) < 0)
+            TEST_ERROR;
+        if (H5Sclose(vds_space) < 0)
+            TEST_ERROR;
+    }
+
+    free(buf);
+    HDremove(filename);
+
+    PASSED();
+    return 0;
+
+error:
+    if (fp)
+        fclose(fp);
+    if (buf)
+        free(buf);
+    HDremove(filename);
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Pclose(dcpl);
+        H5Sclose(vds_space);
+        H5Sclose(src_space);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_corrupt_entry_count() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_decode_partial_virtual_layout
+ *
+ * Purpose:     Verify that H5Pdecode() fails cleanly when an encoded DCPL's
+ *              VDS mapping list is corrupted part-way through, after earlier
+ *              mappings have been fully decoded.  The mappings decoded before
+ *              the failure (names, selections, hash table entries) must be
+ *              released: a leak or double free here is reported when the
+ *              test runs under AddressSanitizer / LeakSanitizer.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_decode_partial_virtual_layout(void)
+{
+    const char *dset_names[3] = {"dsetA", "dsetB", "dsetC"};
+    hid_t       dcpl          = H5I_INVALID_HID;
+    hid_t       dec_dcpl      = H5I_INVALID_HID;
+    hid_t       vspace        = H5I_INVALID_HID;
+    hid_t       srcspace      = H5I_INVALID_HID;
+    hsize_t     vdims[1]      = {3};
+    hsize_t     one           = 1;
+    hsize_t     start;
+    uint8_t    *pbuf      = NULL;
+    size_t      pbuf_size = 0;
+    size_t      off;
+    bool        patched = false;
+
+    TESTING("VDS: H5Pdecode failing part-way through the mapping list");
+
+    /* Build a DCPL with three one-element mappings */
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if ((vspace = H5Screate_simple(1, vdims, NULL)) < 0)
+        TEST_ERROR;
+    if ((srcspace = H5Screate_simple(1, &one, NULL)) < 0)
+        TEST_ERROR;
+    for (start = 0; start < 3; start++) {
+        if (H5Sselect_hyperslab(vspace, H5S_SELECT_SET, &start, NULL, &one, NULL) < 0)
+            TEST_ERROR;
+        if (H5Pset_virtual(dcpl, vspace, "source.h5", dset_names[start], srcspace) < 0)
+            TEST_ERROR;
+    }
+
+    /* Encode it */
+    if (H5Pencode2(dcpl, NULL, &pbuf_size, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+    if (NULL == (pbuf = (uint8_t *)malloc(pbuf_size)))
+        TEST_ERROR;
+    if (H5Pencode2(dcpl, pbuf, &pbuf_size, H5P_DEFAULT) < 0)
+        TEST_ERROR;
+
+    /* Change the second mapping's source dataset name from "dsetB" to "dse%q".
+     * "%q" is not a valid format specifier, so decoding fails while parsing
+     * that name, after the first mapping and part of the second are built. */
+    for (off = 0; off + sizeof("dsetB") <= pbuf_size; off++)
+        if (0 == memcmp(pbuf + off, "dsetB", sizeof("dsetB"))) {
+            pbuf[off + 3] = '%';
+            pbuf[off + 4] = 'q';
+            patched       = true;
+            break;
+        }
+    if (!patched)
+        FAIL_PUTS_ERROR("    couldn't locate the encoded source dataset name");
+
+    H5E_BEGIN_TRY
+    {
+        dec_dcpl = H5Pdecode(pbuf);
+    }
+    H5E_END_TRY
+    if (dec_dcpl >= 0)
+        FAIL_PUTS_ERROR("    H5Pdecode accepted a corrupted mapping list");
+    if (!error_stack_has_msg("can't parse source dataset name"))
+        FAIL_PUTS_ERROR("    H5Pdecode did not fail while decoding the second mapping");
+
+    free(pbuf);
+    pbuf = NULL;
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR;
+    if (H5Sclose(vspace) < 0)
+        TEST_ERROR;
+    if (H5Sclose(srcspace) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    free(pbuf);
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dec_dcpl);
+        H5Pclose(dcpl);
+        H5Sclose(vspace);
+        H5Sclose(srcspace);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_decode_partial_virtual_layout() */
+
 /*-------------------------------------------------------------------------
  * Function:    main
  *
@@ -12427,9 +13368,11 @@ main(void)
     H5F_libver_t low, high;   /* Low and high bounds */
     const char  *driver_name; /* File Driver value from environment */
     bool         driver_is_parallel;
+    int          express_test;
     int          nerrors = 0;
 
-    driver_name = h5_get_test_driver_name();
+    driver_name  = h5_get_test_driver_name();
+    express_test = h5_get_testexpress();
 
     /* Testing setup */
     h5_test_init();
@@ -12456,6 +13399,12 @@ main(void)
     if ((src_fapl = H5Pcopy(fapl)) < 0)
         TEST_ERROR;
 
+    /* Test rejecting corrupt and overflowing VDS entry counts */
+    nerrors += test_corrupt_entry_count(vds_fapl);
+
+    /* Test releasing partially decoded VDS mappings when H5Pdecode fails */
+    nerrors += test_decode_partial_virtual_layout();
+
     /* Loop through all the combinations of low/high version bounds */
     for (low = H5F_LIBVER_EARLIEST; low < H5F_LIBVER_NBOUNDS; low++) {
         for (high = H5F_LIBVER_EARLIEST; high < H5F_LIBVER_NBOUNDS; high++) {
@@ -12472,6 +13421,13 @@ main(void)
 
             /* Test virtual dataset only for V110 and above */
             if (high < H5F_LIBVER_V110)
+                continue;
+
+            /* At the smoke-test level, test each low bound only against the
+             * latest high bound.  The full set of bound combinations runs the
+             * I/O tests 18 times, which takes too long on slow hosts.
+             */
+            if (express_test >= H5_TEST_EXPRESS_SMOKE_TEST && high != H5F_LIBVER_LATEST)
                 continue;
 
             /* Set the low/high version bounds */
@@ -12567,6 +13523,7 @@ main(void)
 #endif /* VDS_TEST_VERBOSE */
 
             nerrors += test_dapl_values(vds_fapl);
+            nerrors += test_src_select_outside_extent(vds_fapl);
 
             /* Verify symbol table messages are cached */
             nerrors += (h5_verify_cached_stabs(FILENAME, vds_fapl) < 0 ? 1 : 0);
