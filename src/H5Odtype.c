@@ -1836,7 +1836,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
             }
         }
         else {
-            bool frame_done;
+            bool frame_done = false;
 
             if (H5O__dtype_encode_resume(pp, &stack[depth - 1], &child, &frame_done) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode datatype");
