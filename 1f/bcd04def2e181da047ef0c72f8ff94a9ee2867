@@ -1,0 +1,96 @@
+.github/PULL_REQUEST_TEMPLATE/pull_request_template.md
+  h_ec7c85911bb3c3 5-8,13
+.github/actions/setup-doxygen/action.yml
+  h_ec7c85911bb3c3 11-16
+.github/scripts/build-linux-glibc228.sh
+  h_ec7c85911bb3c3 5-6
+.github/workflows/analysis.yml
+  h_ec7c85911bb3c3 46,148,251,354
+.github/workflows/arm-main.yml
+  h_ec7c85911bb3c3 182
+.github/workflows/bintest.yml
+  h_ec7c85911bb3c3 119,241
+.github/workflows/cross-compile.yml
+  h_ec7c85911bb3c3 26
+.github/workflows/ctest.yml
+  h_ec7c85911bb3c3 427,1061-1065,1067-1079,1081,1145,1175,1182-1183,1458
+.github/workflows/dev.yml
+  h_ec7c85911bb3c3 43,288
+.github/workflows/intel.yml
+  h_ec7c85911bb3c3 30
+.github/workflows/julia.yml
+  h_ec7c85911bb3c3 26
+.github/workflows/main-par-spc.yml
+  h_ec7c85911bb3c3 34
+.github/workflows/main-spc.yml
+  h_ec7c85911bb3c3 40,104,163,222,279,336,438,499,555,611,662
+.github/workflows/main.yml
+  h_ec7c85911bb3c3 153
+.github/workflows/maven-staging.yml
+  h_ec7c85911bb3c3 249,848-849,990-992,995-996,1322
+.github/workflows/nvhpc.yml
+  h_ec7c85911bb3c3 23-24,54
+.github/workflows/par-script.yml
+  h_ec7c85911bb3c3 175
+.github/workflows/release-files.yml
+  h_ec7c85911bb3c3 122-127,181,226,273
+.github/workflows/release-milestones.yml
+  h_ec7c85911bb3c3 1-27
+.github/workflows/release_milestones.py
+  h_ec7c85911bb3c3 1-93
+.github/workflows/remove-files.yml
+  h_ec7c85911bb3c3 57
+.github/workflows/script.yml
+  h_ec7c85911bb3c3 161,614,723
+.github/workflows/test_update_progress.py
+  h_ec7c85911bb3c3 1-189
+.github/workflows/update-progress.yml
+  h_ec7c85911bb3c3 5-15,18,21,25-27,29-36,38-39,43-47
+.github/workflows/update_progress.py
+  h_ec7c85911bb3c3 3-15,18,20,22-23,25,27-36,38-39,41,43-44,48-50,53-57,60-61,64-76,79-81,83-85,87-171,173-198,202-254,256-331,333-356,358-364,366,370
+CMakePresets.json
+  h_ec7c85911bb3c3 498
+CONTRIBUTING.md
+  h_ec7c85911bb3c3 254,266-268,285-348,492-495
+README.md
+  h_ec7c85911bb3c3 102,104-110,112-116,123
+config/ConfigureChecks.cmake
+  h_ec7c85911bb3c3 234-240,254,258,266-283
+config/cmake/runExecute.cmake
+  h_ec7c85911bb3c3 79-82
+docs/INSTALL_Linux_Packages.md
+  h_ec7c85911bb3c3 164-187
+release_docs/CHANGELOG.md
+  h_ec7c85911bb3c3 45-51,86-112,147-161,198-212,225-236
+src/CMakeLists.txt
+  h_ec7c85911bb3c3 1260,1262,1297,1299
+src/H5Dvirtual.c
+  h_ec7c85911bb3c3 130-131,711-718,1399-1402,1456-1472,3285-3339,3375-3378,3626-3629
+src/H5MF.c
+  h_ec7c85911bb3c3 2433-2438,2441
+src/H5Pdcpl.c
+  h_ec7c85911bb3c3 596,680-684,689,836-840,2182-2190
+src/H5Spoint.c
+  h_ec7c85911bb3c3 693-694,696-698,736-737,758,774-778
+src/H5Tconv_float.c
+  h_ec7c85911bb3c3 1193,1211-1220
+src/H5api_adpt.h
+  h_ec7c85911bb3c3 48-57
+test/CMakeTests.cmake
+  h_ec7c85911bb3c3 439
+test/dt_arith.c
+  h_ec7c85911bb3c3 815,982-1070,9580,9619-9625,10921
+test/vds.c
+  h_ec7c85911bb3c3 29-31,12254-12800,12952-13345,13371,13374-13375,13402-13407,13426-13432,13526
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "1fbcd04def2e181da047ef0c72f8ff94a9ee2867",
+  "prompts": {},
+  "humans": {
+    "h_ec7c85911bb3c3": {
+      "author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
