@@ -1,0 +1,240 @@
+.gitattributes
+  h_ec7c85911bb3c3 4
+.github/PULL_REQUEST_TEMPLATE/pull_request_template.md
+  h_ec7c85911bb3c3 5-8,13
+.github/actions/setup-doxygen/action.yml
+  h_ec7c85911bb3c3 11-16,18
+.github/actions/setup-oneapi-windows/action.yml
+  h_ec7c85911bb3c3 1-53
+.github/actions/setup-oneapi-windows/install.bat
+  h_ec7c85911bb3c3 1-31
+.github/actions/setup-oneapi-windows/vars.bat
+  h_ec7c85911bb3c3 1-36
+.github/scripts/build-linux-glibc228.sh
+  h_ec7c85911bb3c3 5-6
+.github/scripts/review-checklist.js
+  h_ec7c85911bb3c3 50-56,58,60,63,68,70-74,83-96,108,350-354,361-371,383-384,426-427,430-435,446-451,597-602,661,775,808-810,812,840-855,857-860,933,1015,1242-1245,1357,1440-1441,1511
+.github/scripts/review-checklist.test.js
+  h_ec7c85911bb3c3 22,1712,1727-1728,2040-2194
+.github/scripts/test-linux-binary.sh
+  h_ec7c85911bb3c3 2-6,8-12,14-16,20-21,23-25,27-30,33-51,53,55-61,63,65-80,82,85-91,93-94,96,98-116,118-132,134-140,142-144,147-153,155-156,159
+.github/workflows/abi-report.yml
+  h_ec7c85911bb3c3 68,231
+.github/workflows/analysis.yml
+  h_ec7c85911bb3c3 46,65,88,125,148,165,188,228,251,268,291,331,354,371,394,435
+.github/workflows/aocc.yml
+  h_ec7c85911bb3c3 61
+.github/workflows/arm-main.yml
+  h_ec7c85911bb3c3 39,48,60,161,182,270,289,397
+.github/workflows/bintest.yml
+  h_ec7c85911bb3c3 39,54,119,122,133,176,187,216,241,244,255
+.github/workflows/build-aws-c-s3.yml
+  h_ec7c85911bb3c3 31,81,250
+.github/workflows/build_mpich_source.yml
+  h_ec7c85911bb3c3 52,91
+.github/workflows/build_openmpi_source.yml
+  h_ec7c85911bb3c3 52,84
+.github/workflows/codeql.yml
+  h_ec7c85911bb3c3 95,182,210,259
+.github/workflows/codespell.yml
+  h_ec7c85911bb3c3 14
+.github/workflows/cross-compile.yml
+  h_ec7c85911bb3c3 26,101
+.github/workflows/ctest.yml
+  h_ec7c85911bb3c3 105,117,138,168,232,239,267,279,307,337,404,411,427,438,450,470,522,545,576,596,630,650,665,678-683,798,805,825,913,940,970,1036,1043,1061-1065,1067-1079,1081,1108,1145-1163,1175,1180,1182-1183,1198,1204,1237,1275,1292-1293,1295-1298,1301,1307,1328,1358,1365-1374,1380-1384,1429,1436,1449-1454,1458,1461,1468,1488,1507-1524,1546
+.github/workflows/cygwin.yml
+  h_ec7c85911bb3c3 42,62,87,112,126
+.github/workflows/daily-build.yml
+  h_ec7c85911bb3c3 74
+.github/workflows/daily-schedule.yml
+  h_ec7c85911bb3c3 60,66
+.github/workflows/dev.yml
+  h_ec7c85911bb3c3 43,53,147,225,288,317
+.github/workflows/freebsd.yml
+  h_ec7c85911bb3c3 57
+.github/workflows/intel.yml
+  h_ec7c85911bb3c3 30,34,82-83,86,92,94-95,98,100,105,107
+.github/workflows/java-examples-maven-test.yml
+  h_ec7c85911bb3c3 33,40,46,174,196,203,209,294,315,322,328,420,470
+.github/workflows/java-implementation-test.yml
+  h_ec7c85911bb3c3 132,160,196,207,227
+.github/workflows/julia.yml
+  h_ec7c85911bb3c3 26,61,78,81
+.github/workflows/macos-26-matrix.yml
+  h_ec7c85911bb3c3 274
+.github/workflows/main-par-spc.yml
+  h_ec7c85911bb3c3 34
+.github/workflows/main-spc.yml
+  h_ec7c85911bb3c3 40,104,163,222,279,336,394-395,398,404,406-407,410,412,417,419,438,499,555,611,662
+.github/workflows/main-static.yml
+  h_ec7c85911bb3c3 133
+.github/workflows/main.yml
+  h_ec7c85911bb3c3 153,160,173,332,340,348
+.github/workflows/markdown-link-check.yml
+  h_ec7c85911bb3c3 18,22
+.github/workflows/maven-build-test.yml
+  h_ec7c85911bb3c3 75,86,158,164,193,217,223,252
+.github/workflows/maven-deploy.yml
+  h_ec7c85911bb3c3 88,237,322,336,626
+.github/workflows/maven-staging.yml
+  h_ec7c85911bb3c3 249,261,671,678,693,699,824,830,837,848-849,990-992,995-996,1322-1323
+.github/workflows/msys2.yml
+  h_ec7c85911bb3c3 39
+.github/workflows/nvhpc.yml
+  h_ec7c85911bb3c3 23-24,54
+.github/workflows/par-script.yml
+  h_ec7c85911bb3c3 50,60,85,116,155,175,181,188,213,236,275,291,315,338,377
+.github/workflows/par-source.yml
+  h_ec7c85911bb3c3 66,83,103,126,153,164,184,201,221,244,281
+.github/workflows/publish-branch.yml
+  h_ec7c85911bb3c3 37
+.github/workflows/publish-release.yml
+  h_ec7c85911bb3c3 65,75,101
+.github/workflows/release-files.yml
+  h_ec7c85911bb3c3 53,62,68,75,81,87,93,99,105,111,117,122-127,129,135,141,147,153,160,167,181,203,211,226,255,273
+.github/workflows/release-milestones.yml
+  h_ec7c85911bb3c3 1-27
+.github/workflows/release_milestones.py
+  h_ec7c85911bb3c3 1-93
+.github/workflows/remove-files.yml
+  h_ec7c85911bb3c3 43,57
+.github/workflows/remove-reviewer.yml
+  h_ec7c85911bb3c3 17-18,40-41,104-109,116-123
+.github/workflows/review-checklist-test.yml
+  h_ec7c85911bb3c3 30
+.github/workflows/scorecard.yml
+  h_ec7c85911bb3c3 40,62,70
+.github/workflows/script.yml
+  h_ec7c85911bb3c3 51,78,109,141,161,164,184,207,239,263,275,295,315,326,359,382,388,421,444,476,497-498,501,507,528,559,586,588-589,594,614,617,624,644,667,702,723,732,758,781,817
+.github/workflows/tarball.yml
+  h_ec7c85911bb3c3 171,178,186,194,210
+.github/workflows/test-binary-installation.yml
+  h_ec7c85911bb3c3 81,286
+.github/workflows/test-maven-deployment.yml
+  h_ec7c85911bb3c3 128
+.github/workflows/test-maven-packages.yml
+  h_ec7c85911bb3c3 66,290,319,338,562,591
+.github/workflows/test_update_progress.py
+  h_ec7c85911bb3c3 1-189
+.github/workflows/update-progress.yml
+  h_ec7c85911bb3c3 5-15,18,21,25-27,29-36,38-39,43-47
+.github/workflows/update_progress.py
+  h_ec7c85911bb3c3 3-15,18,20,22-23,25,27-36,38-39,41,43-44,48-50,53-57,60-61,64-76,79-81,83-85,87-171,173-198,202-254,256-331,333-356,358-364,366,370
+.github/workflows/vfd-ros3.yml
+  h_ec7c85911bb3c3 79,106,235,268,379,387,395
+.github/workflows/vol_adios2.yml
+  h_ec7c85911bb3c3 78
+.github/workflows/vol_rest.yml
+  h_ec7c85911bb3c3 83
+.github/workflows/zizmor.yml
+  h_ec7c85911bb3c3 50
+CMakeInstallation.cmake
+  h_ec7c85911bb3c3 459-462
+CMakeLists.txt
+  h_ec7c85911bb3c3 918,939-968
+CMakePresets.json
+  h_ec7c85911bb3c3 497,502-505
+CONTRIBUTING.md
+  h_ec7c85911bb3c3 254,266-268,285-348,492-495
+README.md
+  h_ec7c85911bb3c3 34-35,102,104-110,112-116,123,137
+SECURITY.md
+  h_ec7c85911bb3c3 96,103
+c++/src/CMakeLists.txt
+  h_ec7c85911bb3c3 226
+config/ConfigureChecks.cmake
+  h_ec7c85911bb3c3 50-53,234-240,254,258,266-283
+config/HDF5Macros.cmake
+  h_ec7c85911bb3c3 61-62,64
+config/README.md.cmake.in
+  h_ec7c85911bb3c3 77-93
+config/cmake/runExecute.cmake
+  h_ec7c85911bb3c3 79-82
+config/install/HDF5PluginPathDlg.wxs.in
+  h_ec7c85911bb3c3 1-90
+config/install/patch.xml.in
+  h_ec7c85911bb3c3 3-8,11-33
+config/libh5cc.in
+  h_ec7c85911bb3c3 63-66,109-110,124-128,284,288,292-295
+docs/INSTALL_CMake_options.md
+  h_ec7c85911bb3c3 388-391
+docs/INSTALL_Linux_Packages.md
+  h_ec7c85911bb3c3 1-203
+docs/doxygen/Doxyfile.in
+  h_ec7c85911bb3c3 195
+docs/doxygen/dox/hdf5_2x.dox
+  h_ec7c85911bb3c3 101,109,112,120-122
+fortran/src/CMakeLists.txt
+  h_ec7c85911bb3c3 621,634
+java/src-jni/jni/h5util.c
+  h_ec7c85911bb3c3 194,359,363,863,1113,1123,2439,2451-2452,2455-2456,2458
+java/src-jni/test/TestH5.java
+  h_ec7c85911bb3c3 15,32-38,69-71,671-863
+java/src-jni/test/testfiles/JUnit-TestH5.txt
+  h_ec7c85911bb3c3 3,9,12-13,19
+release_docs/CHANGELOG.md
+  h_ec7c85911bb3c3 1,25,43,45,47-50,85-91,97,99-106,108-111,113-116,118-120,122,124,126-130,132-133,135,137,139-143,145-150,152,154,156,158,160,162,164-169,171,175,177-181,183,185-188,192,194-196,198-200,202-205,207,209-213,215,217,219,221-227,229,233,235-240
+release_docs/HISTORY-2.X.md
+  h_ec7c85911bb3c3 6,14-759
+release_docs/RELEASE_PROCESS.md
+  h_ec7c85911bb3c3 212-215
+src/CMakeLists.txt
+  h_ec7c85911bb3c3 1260,1262,1297,1299,1445,1459
+src/H5B2cache.c
+  h_ec7c85911bb3c3 568-574,646-652,983-989,1058-1064
+src/H5Centry.c
+  h_ec7c85911bb3c3 777,2032
+src/H5Dvirtual.c
+  h_ec7c85911bb3c3 130-131,711-718,1399-1402,1456-1472,3285-3339,3375-3378,3626-3629
+src/H5FDros3.c
+  h_ec7c85911bb3c3 646-647,651-662,664-666,1024-1025
+src/H5FDros3.h
+  h_ec7c85911bb3c3 324-328,366-369
+src/H5MF.c
+  h_ec7c85911bb3c3 2433-2438,2441
+src/H5PB.c
+  h_ec7c85911bb3c3 1036
+src/H5Pdcpl.c
+  h_ec7c85911bb3c3 596,680-684,689,836-840,2182-2190
+src/H5Spoint.c
+  h_ec7c85911bb3c3 693-694,696-698,736-737,758,774-778
+src/H5TSprivate.h
+  h_ec7c85911bb3c3 70,73-76,78,81-82
+src/H5Tconv_float.c
+  h_ec7c85911bb3c3 1193,1211-1220
+src/H5Znbit.c
+  h_ec7c85911bb3c3 1392,1405
+src/H5api_adpt.h
+  h_ec7c85911bb3c3 48-57
+src/H5private.h
+  h_ec7c85911bb3c3 1152-1153,1244,1250,1263-1264
+src/H5pubconf.h.in
+  h_ec7c85911bb3c3 258-260
+src/H5public.h
+  h_ec7c85911bb3c3 68
+test/CMakeTests.cmake
+  h_ec7c85911bb3c3 439
+test/dt_arith.c
+  h_ec7c85911bb3c3 815,982-1070,9580,9619-9625,10921
+test/ros3.c
+  h_ec7c85911bb3c3 1294-1377,1750
+test/ttsafe.c
+  h_ec7c85911bb3c3 152-153,155
+test/ttsafe_cancel.c
+  h_ec7c85911bb3c3 33,212
+test/vds.c
+  h_ec7c85911bb3c3 29-31,12254-12800,12952-13345,13371,13374-13375,13402-13407,13426-13432,13526
+tools/lib/h5diff_array.c
+  h_ec7c85911bb3c3 653,660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "07010a1500829b2e7f066a24d71973ba7ba909dc",
+  "prompts": {},
+  "humans": {
+    "h_ec7c85911bb3c3": {
+      "author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
