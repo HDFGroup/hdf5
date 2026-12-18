@@ -1,0 +1,21 @@
+release_docs/CHANGELOG.md
+  s_b8cfc266d992e8::t_a8de7389584975 192
+fortran/src/CMakeLists.txt
+  s_b8cfc266d992e8::t_7146556af46578 213,238,246-251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c1a24d8a4a8cacca142f89edc701c038d60a4a6f",
+  "prompts": {},
+  "sessions": {
+    "s_b8cfc266d992e8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "129c8dab-fe1e-4dca-8acd-bf7c893a8339",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
