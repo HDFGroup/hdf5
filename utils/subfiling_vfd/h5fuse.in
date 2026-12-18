@@ -100,7 +100,7 @@ if [ "$parallel" == "true" ]; then
 
     rm -f "${c_src}" "${c_exec}"
 
-    if ! [[ "$mpi_rank" =~ ^[0-9]+$ && "$mpi_size" =~ ^[1-9][0-9]*$ ]]; then
+    if ! [[ "$mpi_rank" =~ ^[0-9]+$ && "$mpi_size" =~ ^[1-9][0-9]*$ ]] || (( mpi_rank >= mpi_size )); then
         echo -e "$RED ERR: -p could not determine the MPI rank and size from its helper program $NC" >&2
         echo -e "$RED      (it printed '${rank_size}'). $NC" >&2
         exit 1

@@ -155,12 +155,15 @@ set_tests_properties (MPI_TEST_t_prestart PROPERTIES DEPENDS MPI_TEST_t_pshutdow
 # which is configured after this file; HDF5_BUILD_UTILS defaults to ON.
 #
 # The clean step removes the files even when an earlier step fails. To keep
-# them for debugging, run ctest with -FC h5fuse_parallel_mode.
+# them for debugging, run
+#   ctest -R h5fuse_parallel_mode-verify -FC h5fuse_parallel_mode
 if (HDF5_ENABLE_SUBFILING_VFD AND (NOT DEFINED HDF5_BUILD_UTILS OR HDF5_BUILD_UTILS))
   if (MPIEXEC_MAX_NUMPROCS GREATER_EQUAL 2)
     set (h5fuse_nprocs 2)
   else ()
     set (h5fuse_nprocs 1)
+    message (STATUS "MPIEXEC_MAX_NUMPROCS is 1: the h5fuse -p test runs on one rank, "
+                    "so it can't detect a helper that doesn't join the MPI job")
   endif ()
   add_test (
       NAME MPI_TEST_h5fuse_parallel_mode-clear
