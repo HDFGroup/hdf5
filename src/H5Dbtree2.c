@@ -746,8 +746,9 @@ done:
 static herr_t
 H5D__bt2_idx_open(const H5D_chk_idx_info_t *idx_info)
 {
-    H5D_bt2_ctx_ud_t u_ctx;               /* user data for creating context */
-    herr_t           ret_value = SUCCEED; /* Return value */
+    const H5B2_class_t *bt2_type;
+    H5D_bt2_ctx_ud_t    u_ctx;               /* user data for creating context */
+    herr_t              ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -770,8 +771,9 @@ H5D__bt2_idx_open(const H5D_chk_idx_info_t *idx_info)
     H5D_BT2_COMPUTE_CHUNK_SIZE_LEN(u_ctx.chunk_size_len, idx_info);
 
     /* Open v2 B-tree for the chunk index */
+    bt2_type = (idx_info->pline->nused > 0) ? H5D_BT2_FILT : H5D_BT2;
     if (NULL == (idx_info->layout->storage.u.chunk.u.btree2.bt2 =
-                     H5B2_open(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &u_ctx)))
+                     H5B2_open(idx_info->f, bt2_type, idx_info->layout->storage.u.chunk.idx_addr, &u_ctx)))
         HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "can't open v2 B-tree for tracking chunked dataset");
 
     /* Check for SWMR writes to the file */
@@ -1330,6 +1332,8 @@ H5D__bt2_idx_delete(const H5D_chk_idx_info_t *idx_info)
 
     /* Check if the index data structure has been allocated */
     if (H5_addr_defined(idx_info->layout->storage.u.chunk.idx_addr)) {
+        const H5B2_class_t *bt2_type;
+
         /* Set up user data for creating context */
         u_ctx.f          = idx_info->f;
         u_ctx.ndims      = idx_info->layout->u.chunk.ndims - 1;
@@ -1347,7 +1351,8 @@ H5D__bt2_idx_delete(const H5D_chk_idx_info_t *idx_info)
 
         /* Delete the v2 B-tree */
         /*(space in the file for each object is freed in the 'remove' callback) */
-        if (H5B2_delete(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &u_ctx, remove_op,
+        bt2_type = (idx_info->pline->nused > 0) ? H5D_BT2_FILT : H5D_BT2;
+        if (H5B2_delete(idx_info->f, bt2_type, idx_info->layout->storage.u.chunk.idx_addr, &u_ctx, remove_op,
                         idx_info->f) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTDELETE, FAIL, "can't delete v2 B-tree");
 

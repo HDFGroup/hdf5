@@ -606,7 +606,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5EA_hdr_t *
-H5EA__hdr_protect(H5F_t *f, haddr_t ea_addr, void *ctx_udata, unsigned flags)
+H5EA__hdr_protect(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, void *ctx_udata, unsigned flags)
 {
     H5EA_hdr_t         *hdr;   /* Extensible array header */
     H5EA_hdr_cache_ud_t udata; /* User data for cache callbacks */
@@ -623,6 +623,7 @@ H5EA__hdr_protect(H5F_t *f, haddr_t ea_addr, void *ctx_udata, unsigned flags)
 
     /* Set up user data for cache callbacks */
     udata.f         = f;
+    udata.type      = type;
     udata.addr      = ea_addr;
     udata.ctx_udata = ctx_udata;
 

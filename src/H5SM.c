@@ -571,7 +571,7 @@ H5SM__delete_index(H5F_t *f, H5SM_index_header_t *header, bool delete_heap)
         assert(header->index_type == H5SM_BTREE);
 
         /* Delete the B-tree. */
-        if (H5B2_delete(f, header->index_addr, f, NULL, NULL) < 0)
+        if (H5B2_delete(f, H5SM_INDEX, header->index_addr, f, NULL, NULL) < 0)
             HGOTO_ERROR(H5E_SOHM, H5E_CANTDELETE, FAIL, "unable to delete B-tree");
 
         /* Revert to list unless B-trees can have zero records */
@@ -854,7 +854,7 @@ H5SM__convert_btree_to_list(H5F_t *f, H5SM_index_header_t *header)
     /* Delete the B-tree and have messages copy themselves to the
      * list as they're deleted
      */
-    if (H5B2_delete(f, btree_addr, f, H5SM__bt2_convert_to_list_op, list) < 0)
+    if (H5B2_delete(f, H5SM_INDEX, btree_addr, f, H5SM__bt2_convert_to_list_op, list) < 0)
         HGOTO_ERROR(H5E_SOHM, H5E_CANTDELETE, FAIL, "unable to delete B-tree");
 
 done:
@@ -1322,7 +1322,7 @@ H5SM__write_mesg(H5F_t *f, H5O_t *open_oh, H5SM_index_header_t *header, bool def
         assert(header->index_type == H5SM_BTREE);
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(f, header->index_addr, f)))
+        if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, header->index_addr, f)))
             HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for SOHM index");
 
         if (defer) {
@@ -1463,7 +1463,7 @@ H5SM__write_mesg(H5F_t *f, H5O_t *open_oh, H5SM_index_header_t *header, bool def
 
                 /* Open the index v2 B-tree, if it isn't already */
                 if (NULL == bt2) {
-                    if (NULL == (bt2 = H5B2_open(f, header->index_addr, f)))
+                    if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, header->index_addr, f)))
                         HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL,
                                     "unable to open v2 B-tree for SOHM index");
                 } /* end if */
@@ -1810,7 +1810,7 @@ H5SM__delete_from_index(H5F_t *f, H5O_t *open_oh, H5SM_index_header_t *header, c
         assert(header->index_type == H5SM_BTREE);
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(f, header->index_addr, f)))
+        if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, header->index_addr, f)))
             HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for SOHM index");
 
         /* If this returns failure, it means that the message wasn't found.
@@ -1840,7 +1840,7 @@ H5SM__delete_from_index(H5F_t *f, H5O_t *open_oh, H5SM_index_header_t *header, c
         else {
             /* Open the index v2 B-tree, if it isn't already */
             if (NULL == bt2) {
-                if (NULL == (bt2 = H5B2_open(f, header->index_addr, f)))
+                if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, header->index_addr, f)))
                     HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for SOHM index");
             } /* end if */
 
@@ -2181,7 +2181,7 @@ H5SM_get_refcount(H5F_t *f, unsigned type_id, const H5O_shared_t *sh_mesg, hsize
         assert(header->index_type == H5SM_BTREE);
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(f, header->index_addr, f)))
+        if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, header->index_addr, f)))
             HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for SOHM index");
 
         /* Look up the message in the v2 B-tree */
@@ -2684,7 +2684,7 @@ H5SM_ih_size(H5F_t *f, hsize_t *hdr_size, H5_ih_info_t *ih_info)
         if (table->indexes[u].index_type == H5SM_BTREE) {
             if (H5_addr_defined(table->indexes[u].index_addr)) {
                 /* Open the index v2 B-tree */
-                if (NULL == (bt2 = H5B2_open(f, table->indexes[u].index_addr, f)))
+                if (NULL == (bt2 = H5B2_open(f, H5SM_INDEX, table->indexes[u].index_addr, f)))
                     HGOTO_ERROR(H5E_SOHM, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for SOHM index");
 
                 if (H5B2_size(bt2, &(ih_info->index_size)) < 0)

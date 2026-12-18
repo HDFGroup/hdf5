@@ -171,6 +171,77 @@ const H5B2_class_t H5HF_HUGE_BT2_FILT_DIR[1] = {{
 H5FL_DEFINE_STATIC(H5HF_huge_bt2_ctx_t);
 
 /*-------------------------------------------------------------------------
+ * Function:    H5HF__huge_bt2_params_from_hdr
+ *
+ * Purpose:     Given a fractal heap header object, returns the class and
+ *              record size used for an associated v2 B-tree
+ *
+ * Return:      Nothing
+ *
+ *-------------------------------------------------------------------------
+ */
+void
+H5HF__huge_bt2_params_from_hdr(H5HF_hdr_t *hdr, const H5B2_class_t **bt2_cls, uint32_t *rrec_size)
+{
+    FUNC_ENTER_PACKAGE_NOERR
+
+    assert(hdr);
+
+    /* (Note: the size for huge IDs could be set to 'huge_id_size', instead
+     *  of 'sizeof_size', but that would make the v2 B-tree callback routines
+     *  depend on the heap header, which makes the v2 B-tree flush routines
+     *  difficult to write.  "Waste" an extra byte or for small heaps (where
+     *  the 'huge_id_size' is < 'sizeof_size' in order to make this easier -QAK)
+     */
+    if (hdr->huge_ids_direct) {
+        if (hdr->filter_len > 0) {
+            if (rrec_size)
+                *rrec_size =
+                    (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
+                               + (unsigned)hdr->sizeof_size   /* Length of object */
+                               + (unsigned)4                  /* Filter mask for filtered object */
+                               + (unsigned)hdr->sizeof_size); /* Size of de-filtered object in memory */
+
+            if (bt2_cls)
+                *bt2_cls = H5HF_HUGE_BT2_FILT_DIR;
+        }
+        else {
+            if (rrec_size)
+                *rrec_size = (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
+                                        + (unsigned)hdr->sizeof_size); /* Length of object */
+
+            if (bt2_cls)
+                *bt2_cls = H5HF_HUGE_BT2_DIR;
+        }
+    }
+    else {
+        if (hdr->filter_len > 0) {
+            if (rrec_size)
+                *rrec_size =
+                    (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of filtered object */
+                               + (unsigned)hdr->sizeof_size   /* Length of filtered object */
+                               + (unsigned)4                  /* Filter mask for filtered object */
+                               + (unsigned)hdr->sizeof_size   /* Size of de-filtered object in memory */
+                               + (unsigned)hdr->sizeof_size); /* Unique ID for object */
+
+            if (bt2_cls)
+                *bt2_cls = H5HF_HUGE_BT2_FILT_INDIR;
+        }
+        else {
+            if (rrec_size)
+                *rrec_size = (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
+                                        + (unsigned)hdr->sizeof_size   /* Length of object */
+                                        + (unsigned)hdr->sizeof_size); /* Unique ID for object */
+
+            if (bt2_cls)
+                *bt2_cls = H5HF_HUGE_BT2_INDIR;
+        }
+    }
+
+    FUNC_LEAVE_NOAPI_VOID
+}
+
+/*-------------------------------------------------------------------------
  * Function:	H5HF__huge_bt2_crt_context
  *
  * Purpose:	Create client callback context

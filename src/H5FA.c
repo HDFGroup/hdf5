@@ -55,7 +55,8 @@
 /********************/
 /* Local Prototypes */
 /********************/
-static H5FA_t *H5FA__new(H5F_t *f, haddr_t fa_addr, bool from_open, void *ctx_udata);
+static H5FA_t *H5FA__new(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, bool from_open,
+                         void *ctx_udata);
 
 /*********************/
 /* Package Variables */
@@ -100,7 +101,7 @@ H5FL_BLK_DEFINE(fa_native_elmt);
  *-------------------------------------------------------------------------
  */
 static H5FA_t *
-H5FA__new(H5F_t *f, haddr_t fa_addr, bool from_open, void *ctx_udata)
+H5FA__new(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, bool from_open, void *ctx_udata)
 {
     H5FA_t     *fa        = NULL; /* Pointer to new fixed array */
     H5FA_hdr_t *hdr       = NULL; /* The fixed array header information */
@@ -117,7 +118,7 @@ H5FA__new(H5F_t *f, haddr_t fa_addr, bool from_open, void *ctx_udata)
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTALLOC, NULL, "memory allocation failed for fixed array info");
 
     /* Lock the array header into memory */
-    if (NULL == (hdr = H5FA__hdr_protect(f, fa_addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
+    if (NULL == (hdr = H5FA__hdr_protect(f, type, fa_addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTPROTECT, NULL, "unable to load fixed array header");
 
     /* Check for pending array deletion */
@@ -181,7 +182,7 @@ H5FA_create(H5F_t *f, const H5FA_create_t *cparam, void *ctx_udata)
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL, "can't create fixed array header");
 
     /* Allocate and initialize new fixed array wrapper */
-    if (NULL == (fa = H5FA__new(f, fa_addr, false, ctx_udata)))
+    if (NULL == (fa = H5FA__new(f, cparam->cls, fa_addr, false, ctx_udata)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL,
                     "allocation and/or initialization failed for fixed array wrapper");
 
@@ -207,7 +208,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5FA_t *
-H5FA_open(H5F_t *f, haddr_t fa_addr, void *ctx_udata)
+H5FA_open(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, void *ctx_udata)
 {
     H5FA_t *fa        = NULL; /* Pointer to new fixed array wrapper */
     H5FA_t *ret_value = NULL;
@@ -219,7 +220,7 @@ H5FA_open(H5F_t *f, haddr_t fa_addr, void *ctx_udata)
     assert(H5_addr_defined(fa_addr));
 
     /* Allocate and initialize new fixed array wrapper */
-    if (NULL == (fa = H5FA__new(f, fa_addr, true, ctx_udata)))
+    if (NULL == (fa = H5FA__new(f, type, fa_addr, true, ctx_udata)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTINIT, NULL,
                     "allocation and/or initialization failed for fixed array wrapper");
 
@@ -508,9 +509,10 @@ done:
 herr_t
 H5FA_close(H5FA_t *fa)
 {
-    bool    pending_delete = false;       /* Whether the array is pending deletion */
-    haddr_t fa_addr        = HADDR_UNDEF; /* Address of array (for deletion) */
-    herr_t  ret_value      = SUCCEED;
+    const H5FA_class_t *fa_cls         = NULL;        /* Type of fixed array */
+    bool                pending_delete = false;       /* Whether the array is pending deletion */
+    haddr_t             fa_addr        = HADDR_UNDEF; /* Address of array (for deletion) */
+    herr_t              ret_value      = SUCCEED;
 
     FUNC_ENTER_NOAPI(FAIL)
 
@@ -533,6 +535,7 @@ H5FA_close(H5FA_t *fa)
                  *  header's ref count
                  */
                 pending_delete = true;
+                fa_cls         = fa->hdr->cparam.cls;
                 fa_addr        = fa->hdr->addr;
             } /* end if */
         }     /* end if */
@@ -559,7 +562,7 @@ H5FA_close(H5FA_t *fa)
 
             /* Lock the array header into memory */
             /* (OK to pass in NULL for callback context, since we know the header must be in the cache) */
-            if (NULL == (hdr = H5FA__hdr_protect(fa->f, fa_addr, NULL, H5AC__NO_FLAGS_SET)))
+            if (NULL == (hdr = H5FA__hdr_protect(fa->f, fa_cls, fa_addr, NULL, H5AC__NO_FLAGS_SET)))
                 HGOTO_ERROR(H5E_FARRAY, H5E_CANTLOAD, FAIL, "unable to load fixed array header");
 
             /* Set the shared array header's file context for this operation */
@@ -605,7 +608,7 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5FA_delete(H5F_t *f, haddr_t fa_addr, void *ctx_udata)
+H5FA_delete(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, void *ctx_udata)
 {
     H5FA_hdr_t *hdr       = NULL; /* The fixed array header information */
     herr_t      ret_value = SUCCEED;
@@ -617,7 +620,7 @@ H5FA_delete(H5F_t *f, haddr_t fa_addr, void *ctx_udata)
     assert(H5_addr_defined(fa_addr));
 
     /* Lock the array header into memory */
-    if (NULL == (hdr = H5FA__hdr_protect(f, fa_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
+    if (NULL == (hdr = H5FA__hdr_protect(f, type, fa_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTPROTECT, FAIL, "unable to protect fixed array header, address = %llu",
                     (unsigned long long)fa_addr);
 

@@ -940,6 +940,7 @@ static herr_t
 H5D__earray_idx_open(const H5D_chk_idx_info_t *idx_info)
 {
     H5D_earray_ctx_ud_t udata;               /* User data for extensible array open call */
+    const H5EA_class_t *ea_cls;              /* Type of extensible array */
     herr_t              ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -961,8 +962,9 @@ H5D__earray_idx_open(const H5D_chk_idx_info_t *idx_info)
     H5D_EARRAY_COMPUTE_CHUNK_SIZE_LEN(udata.chunk_size_len, idx_info);
 
     /* Open the extensible array for the chunk index */
+    ea_cls = (idx_info->pline->nused > 0) ? H5EA_CLS_FILT_CHUNK : H5EA_CLS_CHUNK;
     if (NULL == (idx_info->layout->storage.u.chunk.u.earray.ea =
-                     H5EA_open(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &udata)))
+                     H5EA_open(idx_info->f, ea_cls, idx_info->layout->storage.u.chunk.idx_addr, &udata)))
         HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "can't open extensible array");
 
     /* Check for SWMR writes to the file */
@@ -1593,6 +1595,7 @@ H5D__earray_idx_delete(const H5D_chk_idx_info_t *idx_info)
     /* Check if the index data structure has been allocated */
     if (H5_addr_defined(idx_info->layout->storage.u.chunk.idx_addr)) {
         H5D_earray_ctx_ud_t ctx_udata; /* User data for extensible array open call */
+        const H5EA_class_t *ea_cls;
 
         /* Iterate over the chunk addresses in the extensible array, deleting each chunk */
         if (H5D__earray_idx_iterate(idx_info, H5D__earray_idx_delete_cb, idx_info->f) < 0)
@@ -1609,7 +1612,8 @@ H5D__earray_idx_delete(const H5D_chk_idx_info_t *idx_info)
         H5D_EARRAY_COMPUTE_CHUNK_SIZE_LEN(ctx_udata.chunk_size_len, idx_info);
 
         /* Delete extensible array */
-        if (H5EA_delete(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &ctx_udata) < 0)
+        ea_cls = (idx_info->pline->nused > 0) ? H5EA_CLS_FILT_CHUNK : H5EA_CLS_CHUNK;
+        if (H5EA_delete(idx_info->f, ea_cls, idx_info->layout->storage.u.chunk.idx_addr, &ctx_udata) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTDELETE, FAIL, "unable to delete chunk extensible array");
         idx_info->layout->storage.u.chunk.idx_addr = HADDR_UNDEF;
     } /* end if */
