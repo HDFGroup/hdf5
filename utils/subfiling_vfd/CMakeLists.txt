@@ -1,6 +1,14 @@
 cmake_minimum_required (VERSION 3.26)
 project (HDF5_UTILS_SUBFILINGVFD C)
 
+# h5fuse -p compiles a small MPI program at run time to find its rank and size,
+# with the same compiler as h5pcc
+if (HDF5_H5CC_C_COMPILER)
+  set (H5FUSE_MPI_CC "${HDF5_H5CC_C_COMPILER}")
+else ()
+  set (H5FUSE_MPI_CC "${CMAKE_C_COMPILER}")
+endif ()
+
 configure_file (${HDF5_UTILS_SUBFILINGVFD_SOURCE_DIR}/h5fuse.in ${HDF5_UTILS_SUBFILINGVFD_BINARY_DIR}/h5fuse @ONLY)
 
 # Copy h5fuse to testpar directory for subfiling tests

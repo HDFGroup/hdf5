@@ -219,6 +219,27 @@ Fixes GitHub issue #6757.
 
 ## Tools
 
+### Fixed `h5fuse -p` (parallel mode) in CMake builds
+
+   `h5fuse -p` compiles a small MPI program at run time to find each rank's
+   share of the subfiles. Since the Autotools build was removed, the installed
+   script had no compiler set, so `h5fuse -p` failed and combined nothing.
+   Serial `h5fuse` wasn't affected. This resolves the 2.3.0 known problem
+   "The h5fuse tool will not work in parallel mode".
+
+   `h5fuse` now uses the same compiler as `h5pcc`: `HDF5_H5CC_C_COMPILER` at
+   configure time, or the `HDF5_PCC` environment variable at run time.
+   If the program can't be compiled, or `h5fuse -p` can't determine its rank
+   and size, it now reports an error and exits instead of failing with a
+   division by zero. With `-v`, each rank also prints its rank, the number
+   of ranks and the subfiles it combines. A new test runs `h5fuse -p` on two
+   ranks and checks that each rank found its rank and size.
+
+   On macOS, `h5fuse` run without `-f` couldn't find the configuration
+   file, because it used a GNU-only `find` option. It now finds it.
+
+   Fixes GitHub issue #6846
+
 ### Fixed a heap buffer over-read in h5diff when comparing fixed-length strings
 
    h5diff computed the length of fixed-length, null-terminated strings with `strlen()` and only
