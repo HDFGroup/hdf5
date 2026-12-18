@@ -87,7 +87,7 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 Fixed a bug that caused the printf gap (H5Pset_virtual_printf_gap()) and virtual
 view (H5Pset_virtual_view()) settings to be reset when calling H5Drefresh() on
-a virtual dataset in a file openend with read-only access.
+a virtual dataset in a file opened with read-only access.
 
 Fixes Github issues #6993 and #6994
 
