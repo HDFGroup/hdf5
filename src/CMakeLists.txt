@@ -1257,8 +1257,9 @@ if (BUILD_STATIC_LIBS)
   target_compile_options(${HDF5_LIB_TARGET} PRIVATE "${HDF5_CMAKE_C_FLAGS}")
   target_compile_definitions(${HDF5_LIB_TARGET}
       PUBLIC
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1293,8 +1294,9 @@ if (BUILD_SHARED_LIBS)
   target_compile_definitions(${HDF5_LIBSH_TARGET}
       PUBLIC
           "H5_BUILT_AS_DYNAMIC_LIB"
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
