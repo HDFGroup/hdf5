@@ -153,6 +153,9 @@ H5T__visit(H5T_t *dt, unsigned visit_flags, H5T_operator_t op, void *op_value)
                 if (nframes == nalloc) {
                     H5T_visit_frame_t *new_stack;
 
+                    if (nalloc > SIZE_MAX / (2 * sizeof(H5T_visit_frame_t)))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype visit stack too large");
+
                     if (stack == inline_stack) {
                         if (NULL == (new_stack = (H5T_visit_frame_t *)H5MM_malloc(2 * nalloc *
                                                                                   sizeof(H5T_visit_frame_t))))

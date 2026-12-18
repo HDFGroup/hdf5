@@ -14551,6 +14551,144 @@ put_le32(uint8_t *out, uint32_t v)
         out[i] = (uint8_t)(v >> (8 * i));
 }
 
+/* Decode a message that the library must accept; return the datatype ID or a negative value */
+static hid_t
+dtype_decode_accepted(const uint8_t *buf, size_t len)
+{
+    uint8_t *enc;
+    hid_t    tid;
+
+    if (NULL == (enc = (uint8_t *)malloc(len + 2))) {
+        fprintf(stderr, "dtype_decode_accepted: out of memory\n");
+        abort();
+    }
+    enc[0] = H5O_DTYPE_ID;
+    enc[1] = 0; /* H5T_ENCODE_VERSION */
+    memcpy(enc + 2, buf, len);
+
+    H5E_BEGIN_TRY
+    {
+        tid = H5Tdecode2(enc, len + 2);
+    }
+    H5E_END_TRY
+    free(enc);
+    return tid;
+}
+
+/* Decode a message that is valid as stored but has no usable layout: the decode must succeed and
+ * every conversion with the datatype, as source and as destination, must fail. */
+static bool
+dtype_decode_ok_convert_rejected(const uint8_t *buf, size_t len)
+{
+    hid_t   tid;
+    hid_t   others[4] = {H5T_IEEE_F32LE, H5T_IEEE_F32BE, H5T_NATIVE_INT32, H5T_COMPLEX_IEEE_F32LE};
+    uint8_t cbuf[64];
+    bool    ok = true;
+
+    if ((tid = dtype_decode_accepted(buf, len)) < 0)
+        return false;
+
+    for (int i = 0; i < 4 && ok; i++) {
+        herr_t status;
+
+        memset(cbuf, 0, sizeof(cbuf));
+        H5E_BEGIN_TRY
+        {
+            status = H5Tconvert(tid, others[i], 1, cbuf, NULL, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+        if (status >= 0)
+            ok = false;
+        memset(cbuf, 0, sizeof(cbuf));
+        H5E_BEGIN_TRY
+        {
+            status = H5Tconvert(others[i], tid, 1, cbuf, NULL, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+        if (status >= 0)
+            ok = false;
+    }
+
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(tid);
+    }
+    H5E_END_TRY
+    return ok;
+}
+
+/* Create a dataset with a datatype the library lets users build, and check that it can be reopened
+ * from the file, that same-type I/O works and that reading as native float fails cleanly */
+static bool
+dtype_dataset_roundtrip(const char *filename, hid_t type)
+{
+    hid_t   file    = H5I_INVALID_HID;
+    hid_t   dset    = H5I_INVALID_HID;
+    hid_t   space   = H5I_INVALID_HID;
+    hid_t   rtype   = H5I_INVALID_HID;
+    hsize_t dims[1] = {1};
+    uint8_t wbuf[16], rbuf[16];
+    herr_t  status;
+    bool    ok = false;
+
+    for (size_t i = 0; i < sizeof(wbuf); i++)
+        wbuf[i] = (uint8_t)(i + 1);
+
+    if ((space = H5Screate_simple(1, dims, NULL)) < 0)
+        goto done;
+    if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        goto done;
+    if ((dset = H5Dcreate2(file, "dset", type, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        goto done;
+    if (H5Dclose(dset) < 0)
+        goto done;
+    dset = H5I_INVALID_HID;
+    if (H5Fclose(file) < 0)
+        goto done;
+    file = H5I_INVALID_HID;
+
+    if ((file = H5Fopen(filename, H5F_ACC_RDWR, H5P_DEFAULT)) < 0)
+        goto done;
+    if ((dset = H5Dopen2(file, "dset", H5P_DEFAULT)) < 0)
+        goto done;
+    if ((rtype = H5Dget_type(dset)) < 0)
+        goto done;
+
+    if (H5Dwrite(dset, rtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
+        goto done;
+    memset(rbuf, 0, sizeof(rbuf));
+    if (H5Dread(dset, rtype, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+        goto done;
+    if (0 != memcmp(wbuf, rbuf, H5Tget_size(rtype)))
+        goto done;
+
+    H5E_BEGIN_TRY
+    {
+        status = H5Dread(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf);
+    }
+    H5E_END_TRY
+    if (status >= 0)
+        goto done;
+
+    ok = true;
+
+done:
+    H5E_BEGIN_TRY
+    {
+        if (rtype >= 0)
+            H5Tclose(rtype);
+        if (dset >= 0)
+            H5Dclose(dset);
+        if (file >= 0)
+            H5Fclose(file);
+        if (space >= 0)
+            H5Sclose(space);
+    }
+    H5E_END_TRY
+    HDremove(filename);
+    return ok;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_decode_structural_bounds
  *
@@ -14655,8 +14793,8 @@ test_decode_structural_bounds(void)
 
     /* Odd sized VAX float (byte order bits 0x41, version 3) */
     pos = dtype_put_float(buf, 0, 3, 0x61, 5, 39, 0, 40, 31, 8, 0, 31);
-    if (!dtype_decode_rejected(buf, pos))
-        FAIL_PUTS_ERROR("odd sized VAX float was accepted");
+    if (!dtype_decode_ok_convert_rejected(buf, pos))
+        FAIL_PUTS_ERROR("odd sized VAX float was rejected by decode or converted");
     /* Same layout with an even size is fine */
     pos = dtype_put_float(buf, 0, 3, 0x61, 4, 31, 0, 32, 23, 8, 0, 23);
     if (dtype_decode_rejected(buf, pos))
@@ -14929,19 +15067,44 @@ test_decode_structural_bounds(void)
     if (dtype_decode_rejected(buf, pos))
         FAIL_PUTS_ERROR("valid enum message was rejected");
 
-    /* Floating-point fields must lie within [offset, offset + prec), here [8, 24) */
+    /* Floating-point fields outside [offset, offset + prec), here [8, 24), can be written with the
+     * H5Tset_* API, so they decode; only conversions reject them */
     pos = dtype_put_float(buf, 0, 1, 0x20, 4, 23, 8, 16, 16, 7, 8, 8);
     if (dtype_decode_rejected(buf, pos))
         FAIL_PUTS_ERROR("float with all fields inside the significant bits was rejected");
+    {
+        uint8_t fbuf[64];
+        herr_t  cstatus;
+
+        if ((tid = dtype_decode_accepted(buf, pos)) < 0)
+            FAIL_PUTS_ERROR("valid float with offset 8 and precision 16 did not decode");
+        memset(fbuf, 0, sizeof(fbuf));
+        H5E_BEGIN_TRY
+        {
+            cstatus = H5Tconvert(tid, H5T_NATIVE_FLOAT, 1, fbuf, NULL, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+        if (cstatus < 0)
+            FAIL_PUTS_ERROR("valid float with offset 8 and precision 16 failed to convert");
+        if (H5Tclose(tid) < 0)
+            TEST_ERROR;
+        tid = H5I_INVALID_HID;
+    }
     pos = dtype_put_float(buf, 0, 1, 0x20, 4, 31, 8, 16, 16, 7, 8, 8);
-    if (!dtype_decode_rejected(buf, pos))
-        FAIL_PUTS_ERROR("float with sign bit outside the significant bits was accepted");
+    if (!dtype_decode_ok_convert_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with sign bit outside the significant bits");
     pos = dtype_put_float(buf, 0, 1, 0x20, 4, 8, 8, 16, 17, 8, 9, 8);
-    if (!dtype_decode_rejected(buf, pos))
-        FAIL_PUTS_ERROR("float with exponent outside the significant bits was accepted");
+    if (!dtype_decode_ok_convert_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with exponent outside the significant bits");
     pos = dtype_put_float(buf, 0, 1, 0x20, 4, 23, 8, 16, 16, 7, 0, 8);
-    if (!dtype_decode_rejected(buf, pos))
-        FAIL_PUTS_ERROR("float with mantissa outside the significant bits was accepted");
+    if (!dtype_decode_ok_convert_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with mantissa outside the significant bits");
+
+    /* Same fields as IEEE single, but offset 0 and precision 16: the byte swap conversions must not
+     * bypass the layout check */
+    pos = dtype_put_float(buf, 0, 1, 0x20, 4, 31, 0, 16, 23, 8, 0, 23);
+    if (!dtype_decode_ok_convert_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with fields outside [0, 16) converted or was rejected by decode");
 
     /* Even sized VAX conversions reverse the 16-bit words of the whole value */
     {
@@ -14949,6 +15112,7 @@ test_decode_structural_bounds(void)
         const uint32_t ieee[3] = {0x3FC00000 /* 1.5 */, 0xC0100000 /* -2.25 */, 0x3FC00001};
         const uint32_t vax[3]  = {0x40C00000, 0xC1100000, 0x40C00001};
         hid_t          vax6    = H5I_INVALID_HID;
+        hid_t          vax8    = H5I_INVALID_HID;
         uint8_t        in[16], expect[16];
 
         if ((vax6 = H5Tcopy(H5T_VAX_F32)) < 0)
@@ -14957,17 +15121,27 @@ test_decode_structural_bounds(void)
             H5Tclose(vax6);
             TEST_ERROR;
         }
+        if ((vax8 = H5Tcopy(H5T_VAX_F32)) < 0) {
+            H5Tclose(vax6);
+            TEST_ERROR;
+        }
+        if (H5Tset_size(vax8, 8) < 0) {
+            H5Tclose(vax6);
+            H5Tclose(vax8);
+            TEST_ERROR;
+        }
 
         for (int i = 0; i < 3; i++) {
-            hid_t  vtypes[2] = {H5T_VAX_F32, vax6};
-            size_t vsizes[2] = {4, 6};
+            hid_t  vtypes[3] = {H5T_VAX_F32, vax6, vax8};
+            size_t vsizes[3] = {4, 6, 8};
 
-            for (int v = 0; v < 2; v++) {
+            for (int v = 0; v < 3; v++) {
                 /* IEEE to VAX */
                 put_le32(in, ieee[i]);
                 vax_expected_bytes(vax[i], vsizes[v], expect);
                 if (!convert_matches(H5T_IEEE_F32LE, vtypes[v], in, 4, expect, vsizes[v])) {
                     H5Tclose(vax6);
+                    H5Tclose(vax8);
                     snprintf(msg, sizeof(msg), "IEEE to %zu byte VAX float, value %d", vsizes[v], i);
                     FAIL_PUTS_ERROR(msg);
                 }
@@ -14976,6 +15150,7 @@ test_decode_structural_bounds(void)
                 put_le32(expect, ieee[i]);
                 if (!convert_matches(vtypes[v], H5T_IEEE_F32LE, in, vsizes[v], expect, 4)) {
                     H5Tclose(vax6);
+                    H5Tclose(vax8);
                     snprintf(msg, sizeof(msg), "%zu byte VAX to IEEE float, value %d", vsizes[v], i);
                     FAIL_PUTS_ERROR(msg);
                 }
@@ -14987,6 +15162,7 @@ test_decode_structural_bounds(void)
             vax_expected_bytes(vax[i], 4, expect);
             if (!convert_matches(H5T_COMPLEX_IEEE_F32LE, H5T_VAX_F32, in, 8, expect, 4)) {
                 H5Tclose(vax6);
+                H5Tclose(vax8);
                 snprintf(msg, sizeof(msg), "complex to VAX float, value %d", i);
                 FAIL_PUTS_ERROR(msg);
             }
@@ -14995,6 +15171,7 @@ test_decode_structural_bounds(void)
             put_le32(expect + 4, 0);
             if (!convert_matches(H5T_VAX_F32, H5T_COMPLEX_IEEE_F32LE, in, 4, expect, 8)) {
                 H5Tclose(vax6);
+                H5Tclose(vax8);
                 snprintf(msg, sizeof(msg), "VAX float to complex, value %d", i);
                 FAIL_PUTS_ERROR(msg);
             }
@@ -15005,16 +15182,22 @@ test_decode_structural_bounds(void)
         vax_expected_bytes(0x48800080, 6, expect);
         if (!convert_matches(H5T_STD_I32LE, vax6, in, 4, expect, 6)) {
             H5Tclose(vax6);
+            H5Tclose(vax8);
             FAIL_PUTS_ERROR("integer to 6 byte VAX float");
         }
         memcpy(in, expect, 6);
         put_le32(expect, 65537);
         if (!convert_matches(vax6, H5T_STD_I32LE, in, 6, expect, 4)) {
             H5Tclose(vax6);
+            H5Tclose(vax8);
             FAIL_PUTS_ERROR("6 byte VAX float to integer");
         }
 
-        if (H5Tclose(vax6) < 0)
+        if (H5Tclose(vax6) < 0) {
+            H5Tclose(vax8);
+            TEST_ERROR;
+        }
+        if (H5Tclose(vax8) < 0)
             TEST_ERROR;
     }
 
@@ -15046,6 +15229,32 @@ test_decode_structural_bounds(void)
             if (status >= 0)
                 FAIL_PUTS_ERROR("conversion to odd sized VAX float succeeded");
         }
+        if (H5Tclose(tid) < 0)
+            TEST_ERROR;
+        tid = H5I_INVALID_HID;
+    }
+
+    /* Types the H5Tset_* API accepts must survive a trip through a file */
+    {
+        char filename[1024];
+
+        h5_fixname(FILENAME[19], H5P_DEFAULT, filename, sizeof filename);
+
+        if ((tid = H5Tcopy(H5T_VAX_F32)) < 0)
+            TEST_ERROR;
+        if (H5Tset_size(tid, 5) < 0)
+            TEST_ERROR;
+        if (!dtype_dataset_roundtrip(filename, tid))
+            FAIL_PUTS_ERROR("odd sized VAX float dataset can't be reopened and used");
+        if (H5Tclose(tid) < 0)
+            TEST_ERROR;
+
+        if ((tid = H5Tcopy(H5T_IEEE_F32LE)) < 0)
+            TEST_ERROR;
+        if (H5Tset_offset(tid, 8) < 0)
+            TEST_ERROR;
+        if (!dtype_dataset_roundtrip(filename, tid))
+            FAIL_PUTS_ERROR("float with offset 8 dataset can't be reopened and used");
         if (H5Tclose(tid) < 0)
             TEST_ERROR;
         tid = H5I_INVALID_HID;

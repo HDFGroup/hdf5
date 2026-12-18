@@ -141,6 +141,7 @@ typedef struct H5O_dtype_decode_frame_t {
  */
 #ifdef H5_STRICT_FORMAT_CHECKS
 #define H5O_DTYPE_CHECK_VERSION_PARENT(FRAME, DT, MIN_VERS, IOF, CHILD_UPG, CLASS)                           \
+    (void)(CHILD_UPG);                                                                                       \
     if (((FRAME)->version < (MIN_VERS)) && !(*(IOF) & H5O_DECODEIO_NOCHANGE))                                \
         HGOTO_ERROR(H5E_DATATYPE, H5E_VERSION, FAIL, "incorrect " CLASS " datatype version");
 #else /* H5_STRICT_FORMAT_CHECKS */
@@ -425,12 +426,8 @@ H5O__dtype_decode_start(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, boo
                     HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "bad byte order for datatype message");
 
                 /* VAX order if both 1st and 6th bits are turned on*/
-                if (flags & 0x40) {
-                    if ((dt->shared->size % 2) != 0)
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                                    "VAX byte order requires an even datatype size");
+                if (flags & 0x40)
                     dt->shared->u.atomic.order = H5T_ORDER_VAX;
-                }
             }
             dt->shared->u.atomic.lsb_pad = (flags & 0x2) ? H5T_PAD_ONE : H5T_PAD_ZERO;
             dt->shared->u.atomic.msb_pad = (flags & 0x4) ? H5T_PAD_ONE : H5T_PAD_ZERO;
@@ -493,20 +490,6 @@ H5O__dtype_decode_start(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, boo
             if (((dt->shared->u.atomic.u.f.mpos + dt->shared->u.atomic.u.f.msize) - 1) >=
                 ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa range out of bounds");
-
-            /* All fields must lie within the significant bits [offset, offset + prec) */
-            if (dt->shared->u.atomic.u.f.sign < dt->shared->u.atomic.offset ||
-                (uint64_t)dt->shared->u.atomic.u.f.sign >=
-                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit outside the significant bits");
-            if (dt->shared->u.atomic.u.f.epos < dt->shared->u.atomic.offset ||
-                (uint64_t)dt->shared->u.atomic.u.f.epos + dt->shared->u.atomic.u.f.esize >
-                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent field outside the significant bits");
-            if (dt->shared->u.atomic.u.f.mpos < dt->shared->u.atomic.offset ||
-                (uint64_t)dt->shared->u.atomic.u.f.mpos + dt->shared->u.atomic.u.f.msize >
-                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa field outside the significant bits");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
@@ -796,7 +779,7 @@ done:
 static herr_t
 H5O__dtype_decode_resume(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5O_dtype_decode_frame_t *frame,
                          bool skip, const uint8_t *p_end, htri_t child_can_upgrade,
-                         unsigned H5_ATTR_UNUSED child_upgraded_to, H5T_t **child /*out*/)
+                         unsigned child_upgraded_to, H5T_t **child /*out*/)
 {
     H5T_t *dt        = frame->dt;
     herr_t ret_value = SUCCEED;
@@ -2050,13 +2033,15 @@ done:
     success.  (Not counting the message type or size fields, only the data
     portion of the message).  It doesn't take into account alignment.
 --------------------------------------------------------------------------*/
+#define H5O_DTYPE_SIZE_INLINE_FRAMES 16
+
 static size_t
 H5O__dtype_size(const H5F_t H5_ATTR_NDEBUG_UNUSED *f, const void *_mesg)
 {
-    const H5T_t  *inline_stack[16];
+    const H5T_t  *inline_stack[H5O_DTYPE_SIZE_INLINE_FRAMES];
     const H5T_t **stack     = inline_stack;
     size_t        depth     = 0;
-    size_t        alloc     = 16;
+    size_t        alloc     = H5O_DTYPE_SIZE_INLINE_FRAMES;
     const H5T_t  *cur_dt    = (const H5T_t *)_mesg;
     size_t        ret_value = 0; /* Return value */
 

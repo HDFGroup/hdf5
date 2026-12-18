@@ -7099,6 +7099,9 @@ H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
                 if (nframes == nalloc) {
                     H5T_setloc_frame_t *new_stack;
 
+                    if (nalloc > SIZE_MAX / (2 * sizeof(H5T_setloc_frame_t)))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype location stack too large");
+
                     if (stack == inline_stack) {
                         if (NULL == (new_stack = (H5T_setloc_frame_t *)H5MM_malloc(
                                          2 * nalloc * sizeof(H5T_setloc_frame_t))))
@@ -7138,10 +7141,15 @@ H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
             switch (f->dt->shared->type) {
                 case H5T_ARRAY:
                     /* Check if the base type changed size */
-                    if (f->old_size != f->dt->shared->parent->shared->size)
+                    if (f->old_size != f->dt->shared->parent->shared->size) {
+                        if (f->dt->shared->parent->shared->size > 0 &&
+                            f->dt->shared->u.array.nelem > SIZE_MAX / f->dt->shared->parent->shared->size)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "array datatype size overflow");
+
                         /* Adjust the size of the array */
                         f->dt->shared->size =
                             f->dt->shared->u.array.nelem * f->dt->shared->parent->shared->size;
+                    }
                     changed = f->ret;
                     nframes--;
                     break;
@@ -7169,17 +7177,42 @@ H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
                         H5T_t *memb_type = f->child;
 
                         if (f->old_size != memb_type->shared->size) {
+                            size_t old_memb_size;
+                            size_t memb_nelem;
+
                             /* Fail if the old_size is zero */
                             if (0 == f->old_size)
                                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
                                             "old_size of zero would cause division by zero");
 
-                            /* Adjust the size of the member */
-                            sh->u.compnd.memb[f->i].size =
-                                (sh->u.compnd.memb[f->i].size * memb_type->shared->size) / f->old_size;
+                            /* Adjust the size of the member (divide first to avoid overflow) */
+                            old_memb_size = sh->u.compnd.memb[f->i].size;
+                            memb_nelem    = old_memb_size / f->old_size;
+
+                            if (memb_type->shared->size > 0 &&
+                                memb_nelem > SIZE_MAX / memb_type->shared->size)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL,
+                                            "compound member datatype size overflow");
+                            sh->u.compnd.memb[f->i].size = memb_nelem * memb_type->shared->size;
 
                             /* Add that change to the accumulated size change */
-                            f->accum += (ssize_t)(memb_type->shared->size - f->old_size);
+                            if (memb_type->shared->size > f->old_size) {
+                                size_t grow = memb_type->shared->size - f->old_size;
+
+                                if (grow > (size_t)SSIZE_MAX ||
+                                    (f->accum > 0 && (size_t)f->accum > (size_t)SSIZE_MAX - grow))
+                                    HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL,
+                                                "compound size change overflow");
+                                f->accum += (ssize_t)grow;
+                            }
+                            else {
+                                size_t shrink = f->old_size - memb_type->shared->size;
+
+                                if (shrink > (size_t)SSIZE_MAX || f->accum < (ssize_t)shrink - SSIZE_MAX)
+                                    HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL,
+                                                "compound size change overflow");
+                                f->accum -= (ssize_t)shrink;
+                            }
                         }
                         f->child = NULL;
                         f->i++;
@@ -7189,11 +7222,20 @@ H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
                         H5T_t *memb_type; /* Member's datatype pointer */
 
                         /* Range check against compound member's offset */
-                        if ((f->accum < 0) && ((ssize_t)sh->u.compnd.memb[f->i].offset < f->accum))
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
+                        if (f->accum < 0) {
+                            size_t dec = (size_t)(-(f->accum + 1)) + 1;
 
-                        /* Apply the accumulated size change to the offset of the field */
-                        sh->u.compnd.memb[f->i].offset += (size_t)f->accum;
+                            if (sh->u.compnd.memb[f->i].offset < dec)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                                            "invalid field size in datatype");
+                            sh->u.compnd.memb[f->i].offset -= dec;
+                        }
+                        else if (f->accum > 0) {
+                            if (sh->u.compnd.memb[f->i].offset > SIZE_MAX - (size_t)f->accum)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL,
+                                            "compound member offset overflow");
+                            sh->u.compnd.memb[f->i].offset += (size_t)f->accum;
+                        }
 
                         /* Set the member type pointer (for convenience) */
                         memb_type = sh->u.compnd.memb[f->i].type;
@@ -7211,11 +7253,18 @@ H5T_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
                         break;
 
                     /* Range check against datatype size */
-                    if ((f->accum < 0) && ((ssize_t)sh->size < f->accum))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
+                    if (f->accum < 0) {
+                        size_t dec = (size_t)(-(f->accum + 1)) + 1;
 
-                    /* Apply the accumulated size change to the datatype */
-                    sh->size += (size_t)f->accum;
+                        if (sh->size < dec)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
+                        sh->size -= dec;
+                    }
+                    else if (f->accum > 0) {
+                        if (sh->size > SIZE_MAX - (size_t)f->accum)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "compound size overflow");
+                        sh->size += (size_t)f->accum;
+                    }
                     changed = f->ret;
                     nframes--;
                 } break;

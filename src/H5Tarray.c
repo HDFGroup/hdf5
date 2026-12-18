@@ -153,8 +153,10 @@ H5T__array_build(H5T_t *base, unsigned ndims, const hsize_t dim[/* ndims */], bo
 
     /* Copy the array dimensions & compute the # of elements in the array */
     for (u = 0, dt->shared->u.array.nelem = 1; u < ndims; u++) {
+#if H5_SIZEOF_HSIZE_T > H5_SIZEOF_SIZE_T
         if (dim[u] > (hsize_t)SIZE_MAX)
             HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "array dimension overflows size_t");
+#endif
         dt->shared->u.array.dim[u] = (size_t)dim[u];
         if (dt->shared->u.array.dim[u] != 0 &&
             dt->shared->u.array.nelem > SIZE_MAX / dt->shared->u.array.dim[u])
