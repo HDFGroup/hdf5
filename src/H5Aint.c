@@ -72,7 +72,7 @@ typedef struct {
 /* Local Prototypes */
 /********************/
 
-static herr_t H5A__close_cb(void *attr_vol_obj, void **request);
+static herr_t H5A__close_cb(void *attr_vol_obj, void **request, bool *released);
 static herr_t H5A__compact_build_table_cb(H5O_t *oh, H5O_mesg_t *mesg /*in,out*/, unsigned sequence,
                                           void *_udata /*in,out*/);
 static herr_t H5A__dense_build_table_cb(const H5A_t *attr, void *_udata);
@@ -1277,7 +1277,7 @@ H5A__shared_free(H5A_t *attr)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5A__close_cb(void *attr_vol_obj, void **request)
+H5A__close_cb(void *attr_vol_obj, void **request, bool H5_ATTR_UNUSED *released)
 {
     H5VL_object_t *attr_vol_obj_p = (H5VL_object_t *)attr_vol_obj;
     herr_t         ret_value      = SUCCEED; /* Return value */

@@ -91,8 +91,8 @@ typedef herr_t (*H5P_do_pclass_op_t)(H5P_genplist_t *plist, const char *name, H5
 /********************/
 
 /* Infrastructure routines */
-static herr_t H5P__close_class_cb(void *space, void **request);
-static herr_t H5P__close_list_cb(void *space, void **request);
+static herr_t H5P__close_class_cb(void *space, void **request, bool *released);
+static herr_t H5P__close_list_cb(void *space, void **request, bool *released);
 
 /* General helper routines */
 static H5P_genplist_t *H5P__create(H5P_genclass_t *pclass);
@@ -716,7 +716,7 @@ H5P_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5P__close_class_cb(void *_pclass, void H5_ATTR_UNUSED **request)
+H5P__close_class_cb(void *_pclass, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5P_genclass_t *pclass    = (H5P_genclass_t *)_pclass; /* Property list class to close */
     herr_t          ret_value = SUCCEED;                   /* Return value */
@@ -744,7 +744,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5P__close_list_cb(void *_plist, void H5_ATTR_UNUSED **request)
+H5P__close_list_cb(void *_plist, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5P_genplist_t *plist     = (H5P_genplist_t *)_plist; /* Property list to close */
     herr_t          ret_value = SUCCEED;                  /* Return value */

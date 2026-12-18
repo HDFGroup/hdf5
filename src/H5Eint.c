@@ -73,11 +73,11 @@ static herr_t H5E__copy_stack_entry(H5E_entry_t *dst_entry, const H5E_entry_t *s
 static herr_t H5E__set_stack_entry(H5E_error2_t *err_entry, const char *file, const char *func, unsigned line,
                                    hid_t cls_id, hid_t maj_id, hid_t min_id, const char *desc, va_list *ap);
 static herr_t H5E__clear_entries(H5E_stack_t *estack, size_t nentries);
-static herr_t H5E__unregister_class(void *cls, void **request);
+static herr_t H5E__unregister_class(void *cls, void **request, bool *released);
 static int    H5E__close_msg_cb(void *obj_ptr, hid_t obj_id, void *udata);
 static void   H5E__free_msg(H5E_msg_t *msg);
-static herr_t H5E__close_msg(void *err, void **request);
-static herr_t H5E__close_stack(void *err_stack, void **request);
+static herr_t H5E__close_msg(void *err, void **request, bool *released);
+static herr_t H5E__close_stack(void *err_stack, void **request, bool *released);
 
 /*********************/
 /* Package Variables */
@@ -522,7 +522,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5E__unregister_class(void *cls, void H5_ATTR_UNUSED **request)
+H5E__unregister_class(void *cls, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5E_cls_t *cls_p     = (H5E_cls_t *)cls;
     herr_t     ret_value = SUCCEED; /* Return value */
@@ -594,6 +594,7 @@ H5E__close_msg_cb(void *obj_ptr, hid_t obj_id, void *udata)
 {
     H5E_msg_t *err_msg   = (H5E_msg_t *)obj_ptr;
     H5E_cls_t *cls       = (H5E_cls_t *)udata;
+    bool       released  = false;        /* Unused: closing a message always releases it */
     int        ret_value = H5_ITER_CONT; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -603,7 +604,7 @@ H5E__close_msg_cb(void *obj_ptr, hid_t obj_id, void *udata)
 
     /* Close the message if it is in the class being closed */
     if (err_msg->cls == cls) {
-        if (H5E__close_msg(err_msg, NULL) < 0)
+        if (H5E__close_msg(err_msg, NULL, &released) < 0)
             HGOTO_ERROR(H5E_ERROR, H5E_CANTCLOSEOBJ, H5_ITER_ERROR, "unable to close error message");
         if (NULL == H5I_remove(obj_id))
             HGOTO_ERROR(H5E_ERROR, H5E_CANTREMOVE, H5_ITER_ERROR, "unable to remove error message");
@@ -648,7 +649,7 @@ H5E__free_msg(H5E_msg_t *msg)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5E__close_msg(void *err, void H5_ATTR_UNUSED **request)
+H5E__close_msg(void *err, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5E_msg_t *err_p = (H5E_msg_t *)err;
 
@@ -810,7 +811,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5E__close_stack(void *estack, void H5_ATTR_UNUSED **request)
+H5E__close_stack(void *estack, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5E_stack_t *estack_p = (H5E_stack_t *)estack;
 
