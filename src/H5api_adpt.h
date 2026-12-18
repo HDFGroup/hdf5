@@ -45,6 +45,16 @@
     #define H5_API_IMPORT        __declspec(dllimport)
     #define H5_VAR_IMPORT extern __declspec(dllimport)
 
+/* Cygwin also produces PE DLLs. Without dllimport, the address of a library
+ * function taken outside the DLL is that of a local import thunk and does
+ * not compare equal to the address the library itself sees.
+ */
+#elif defined(__CYGWIN__)
+    #define H5_API_EXPORT        __declspec(dllexport)
+    #define H5_VAR_EXPORT extern __declspec(dllexport)
+    #define H5_API_IMPORT        __declspec(dllimport)
+    #define H5_VAR_IMPORT extern __declspec(dllimport)
+
 /* Compilers that support GNU extensions (gcc, clang, etc.) support API
  * visibility attributes.
  */
