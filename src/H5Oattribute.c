@@ -500,6 +500,8 @@ H5O__attr_open_by_name(const H5O_loc_t *loc, const char *name)
         /* Mark datatype as being on disk now */
         if (H5T_set_loc(opened_attr->shared->dt, H5F_VOL_OBJ(loc->file), H5T_LOC_DISK) < 0)
             HGOTO_ERROR(H5E_ATTR, H5E_CANTINIT, NULL, "invalid datatype location");
+        if (H5A__verify_data_size(opened_attr) < 0)
+            HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, NULL, "attribute data size does not match datatype");
     } /* end else */
 
     /* Set return value */
@@ -598,6 +600,8 @@ H5O__attr_open_by_idx(const H5O_loc_t *loc, H5_index_t idx_type, H5_iter_order_t
             /* Mark datatype as being on disk now */
             if (H5T_set_loc(opened_attr->shared->dt, H5F_VOL_OBJ(loc->file), H5T_LOC_DISK) < 0)
                 HGOTO_ERROR(H5E_ATTR, H5E_CANTINIT, NULL, "invalid datatype location");
+            if (H5A__verify_data_size(opened_attr) < 0)
+                HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, NULL, "attribute data size does not match datatype");
         } /* end if */
     }     /* end if */
 
