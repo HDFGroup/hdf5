@@ -69,6 +69,10 @@ H5T__conv_f_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
             if (8 * sizeof(int64_t) - 1 < src_atomic.u.f.esize ||
                 8 * sizeof(int64_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_float(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point source datatype");
+            if (H5T__conv_check_float(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
@@ -262,7 +266,7 @@ H5T__conv_f_f_loop(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t 
                 size_t  tsize = src_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = s[i];
                     tmp2 = s[i + 1];
 
@@ -615,10 +619,10 @@ padding:
         else if (H5T_ORDER_VAX == dst_atomic.order && reverse) {
             if (H5T_FLOAT == dst_p->shared->type) {
                 uint8_t tmp1, tmp2;
-                size_t  tsize = dst_p->shared->size / 2;
+                size_t  tsize = dst_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = d[i];
                     tmp2 = d[i + 1];
 
@@ -760,6 +764,8 @@ H5T__conv_f_i(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "destination size is too large");
             if (8 * sizeof(hssize_t) - 1 < src_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_float(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point source datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
@@ -944,7 +950,7 @@ H5T__conv_f_i_loop(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t 
                 size_t  tsize = src_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = s[i];
                     tmp2 = s[i + 1];
 
@@ -1406,6 +1412,10 @@ H5T__conv_f_complex(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata,
             if (8 * sizeof(int64_t) - 1 < src_atomic.u.f.esize ||
                 8 * sizeof(int64_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_float(src_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point source datatype");
+            if (H5T__conv_check_complex(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;

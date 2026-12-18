@@ -42,14 +42,13 @@ public class TestH5R {
     private static final String H5_FILE = "testH5R.h5";
     private static final int DIM_X      = 4;
     private static final int DIM_Y      = 6;
+    private static final int FILLVAL    = 99;
     long H5fid                          = HDF5Constants.H5I_INVALID_HID;
     long H5dsid                         = HDF5Constants.H5I_INVALID_HID;
     long H5did                          = HDF5Constants.H5I_INVALID_HID;
     long H5gid                          = HDF5Constants.H5I_INVALID_HID;
     long H5did2                         = HDF5Constants.H5I_INVALID_HID;
     long[] H5dims                       = {DIM_X, DIM_Y};
-    int[][] dset_data                   = new int[DIM_X][DIM_Y];
-    int FILLVAL                         = 99;
 
     private final void _deleteFile(String filename)
     {
@@ -117,19 +116,11 @@ public class TestH5R {
             H5did2 = _createDataset(H5gid, H5dsid, "dset2", HDF5Constants.H5P_DEFAULT);
             H5did  = _createDataset(H5fid, H5dsid, "dset", HDF5Constants.H5P_DEFAULT);
 
-            // Initialize the dataset.
-            for (int indx = 0; indx < DIM_X; indx++)
-                for (int jndx = 0; jndx < DIM_Y; jndx++)
-                    dset_data[indx][jndx] = FILLVAL;
-
-            try {
-                if (H5did >= 0)
-                    H5.H5Dwrite(H5did, HDF5Constants.H5T_NATIVE_INT, HDF5Constants.H5S_ALL,
-                                HDF5Constants.H5S_ALL, HDF5Constants.H5P_DEFAULT, dset_data[0]);
-            }
-            catch (Exception e) {
-                e.printStackTrace();
-            }
+            // H5S_ALL writes the entire dataset, so supply all elements in one buffer.
+            int[] dset_data = new int[DIM_X * DIM_Y];
+            Arrays.fill(dset_data, FILLVAL);
+            H5.H5Dwrite(H5did, HDF5Constants.H5T_NATIVE_INT, HDF5Constants.H5S_ALL, HDF5Constants.H5S_ALL,
+                        HDF5Constants.H5P_DEFAULT, dset_data);
         }
         catch (Throwable err) {
             err.printStackTrace();

@@ -105,43 +105,270 @@ const H5O_msg_class_t H5O_MSG_DTYPE[1] = {{
     H5O__dtype_shared_debug                    /* debug the message		*/
 }};
 
+/* Maximum number of dimensions of a version 1 compound array member */
+#define H5O_DTYPE_COMPND_V1_MAX_NDIMS 4
+
+/* Number of decode frames kept on the C stack before spilling to the heap */
+#define H5O_DTYPE_DECODE_INLINE_FRAMES 16
+
+/* Decode state of one datatype that is still waiting for a child datatype.
+ * The datatype message is untrusted input, so nesting is tracked on an
+ * explicit stack instead of the C stack.
+ */
+typedef struct H5O_dtype_decode_frame_t {
+    H5T_t   *dt;                                 /* Datatype being decoded */
+    H5T_t   *temp_type;                          /* Compound member type not yet owned by dt */
+    char    *memb_name;                          /* Member name not yet owned by dt */
+    hsize_t  dim[H5O_DTYPE_COMPND_V1_MAX_NDIMS]; /* Dimensions of a v1 array member */
+    size_t   memb_offset;                        /* Offset of the current compound member */
+    size_t   max_memb_pos;                       /* Maximum member covered, so far */
+    unsigned version;                            /* Version of dt */
+    unsigned nmembs;                             /* Number of members (compound, enum) */
+    unsigned offset_nbytes;                      /* Size needed to encode member offsets */
+    unsigned max_version;                        /* Maximum member version */
+    unsigned upgrade_to;                         /* Version number we can "soft" upgrade to */
+    unsigned upgraded_to;                        /* Version dt's whole subtree is known to be at */
+    unsigned ndims;                              /* Number of dimensions of a v1 array member */
+    bool     can_upgrade;                        /* Whether the parent's version can be upgraded */
+    uint8_t  phase;                              /* 0 = decode header, 1 = resume after child */
+} H5O_dtype_decode_frame_t;
+
+/* Check that a datatype's version is not lower than the version of its single
+ * parent (or a fixed minimum).  Unlike H5O_DTYPE_CHECK_VERSION, avoid walking
+ * the entire subtree again when the child already upgraded it to a high enough
+ * version, so that deep chains of single-parent types cost O(depth), not
+ * O(depth^2).
+ */
+#ifdef H5_STRICT_FORMAT_CHECKS
+#define H5O_DTYPE_CHECK_VERSION_PARENT(FRAME, DT, MIN_VERS, IOF, CHILD_UPG, CLASS)                           \
+    (void)(CHILD_UPG);                                                                                       \
+    if (((FRAME)->version < (MIN_VERS)) && !(*(IOF) & H5O_DECODEIO_NOCHANGE))                                \
+        HGOTO_ERROR(H5E_DATATYPE, H5E_VERSION, FAIL, "incorrect " CLASS " datatype version");
+#else /* H5_STRICT_FORMAT_CHECKS */
+#define H5O_DTYPE_CHECK_VERSION_PARENT(FRAME, DT, MIN_VERS, IOF, CHILD_UPG, CLASS)                           \
+    if (((FRAME)->version < (MIN_VERS)) && !(*(IOF) & H5O_DECODEIO_NOCHANGE)) {                              \
+        (FRAME)->version = (MIN_VERS);                                                                       \
+        *(IOF) |= H5O_DECODEIO_DIRTY;                                                                        \
+        if ((CHILD_UPG) >= (FRAME)->version) {                                                               \
+            /* The subtree below DT is already at this version: only DT is left to upgrade */                \
+            if ((DT)->shared->type == H5T_ARRAY || (DT)->shared->type == H5T_ENUM) {                         \
+                if ((FRAME)->version > (DT)->shared->version)                                                \
+                    (DT)->shared->version = (FRAME)->version;                                                \
+            }                                                                                                \
+            else if ((DT)->shared->parent->shared->version > (DT)->shared->version)                          \
+                (DT)->shared->version = (DT)->shared->parent->shared->version;                               \
+            (FRAME)->upgraded_to = (CHILD_UPG);                                                              \
+        }                                                                                                    \
+        else {                                                                                               \
+            if (H5T__upgrade_version((DT), (FRAME)->version) < 0)                                            \
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTSET, FAIL, "can't upgrade " CLASS " encoding version");    \
+            (FRAME)->upgraded_to = (FRAME)->version;                                                         \
+        }                                                                                                    \
+    }
+#endif /* H5_STRICT_FORMAT_CHECKS */
+
 /*-------------------------------------------------------------------------
- * Function:    H5O__dtype_decode_helper
+ * Function:    H5O__dtype_decode_push
  *
- * Purpose:     Decodes a datatype
+ * Purpose:     Pushes a new frame for datatype CHILD on the decode stack,
+ *              moving the stack from the C stack to the heap when needed.
+ *              The caller must not hold pointers into the stack across this
+ *              call.
  *
- * Return:      true if we can upgrade the parent type's version even
- *                  with strict format checks
- *              false if we cannot
- *              NEGATIVE on failure
+ * Return:      Non-negative on success/Negative on failure
  *-------------------------------------------------------------------------
  */
-static htri_t
-H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
-                         const uint8_t *p_end)
+static herr_t
+H5O__dtype_decode_push(H5O_dtype_decode_frame_t **stack, H5O_dtype_decode_frame_t *inline_stack,
+                       size_t *depth, size_t *alloc, H5T_t *child)
 {
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    if (*depth == *alloc) {
+        H5O_dtype_decode_frame_t *new_stack;
+
+        if (*alloc > SIZE_MAX / 2 / sizeof(H5O_dtype_decode_frame_t))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype decode stack too large");
+
+        if (*stack == inline_stack) {
+            if (NULL == (new_stack = (H5O_dtype_decode_frame_t *)H5MM_malloc(
+                             2 * *alloc * sizeof(H5O_dtype_decode_frame_t))))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
+            H5MM_memcpy(new_stack, inline_stack, *depth * sizeof(H5O_dtype_decode_frame_t));
+        }
+        else if (NULL == (new_stack = (H5O_dtype_decode_frame_t *)H5MM_realloc(
+                              *stack, 2 * *alloc * sizeof(H5O_dtype_decode_frame_t))))
+            HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
+
+        *stack = new_stack;
+        *alloc *= 2;
+    }
+
+    memset(&(*stack)[*depth], 0, sizeof(H5O_dtype_decode_frame_t));
+    (*stack)[*depth].dt = child;
+    (*depth)++;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_decode_push() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5O__dtype_decode_compnd_member
+ *
+ * Purpose:     Decodes the name, offset and (version 1) array information
+ *              of the next compound member of FRAME's datatype, and
+ *              allocates the member's datatype in frame->temp_type, ready
+ *              to be decoded.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5O__dtype_decode_compnd_member(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, bool skip,
+                                const uint8_t *p_end)
+{
+    H5T_t   *dt                 = frame->dt;
+    size_t   actual_name_length = 0; /* Actual length of name */
+    unsigned memb_idx;               /* Local index counter */
+    herr_t   ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    frame->ndims = 0;
+
+    /* Get the length of the field name */
+    if (!skip) {
+        /* There is a realistic buffer end, so check bounds */
+
+        size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
+
+        actual_name_length = strnlen((const char *)*pp, max);
+        if (actual_name_length == max)
+            HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "field name not null terminated");
+    }
+    else {
+        /* The buffer end can't be determined when it's an unbounded buffer
+         * passed via H5Tdecode(), so don't bounds check and hope for
+         * the best.
+         */
+        actual_name_length = strlen((const char *)*pp);
+    }
+
+    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+
+    /* Check for duplicated field name */
+    for (memb_idx = 0; memb_idx < dt->shared->u.compnd.nmembs; memb_idx++)
+        if (0 == strcmp((const char *)*pp, dt->shared->u.compnd.memb[memb_idx].name))
+            HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
+                        "duplicated compound field name '%s', for fields %u and %u", (const char *)*pp,
+                        memb_idx, dt->shared->u.compnd.nmembs);
+
+    /* Decode the field name */
+    if (NULL == (frame->memb_name = H5MM_xstrdup((const char *)*pp)))
+        HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate compound member name string");
+
+    /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
+    if (frame->version >= H5O_DTYPE_VERSION_3) {
+        /* Advance past name, including null terminator */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        *pp += actual_name_length + 1;
+    }
+    else {
+        /* Advance multiple of 8 w/ null terminator */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        *pp += ((actual_name_length + 8) / 8) * 8;
+    }
+
+    /* Decode the field offset */
+    /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
+    if (frame->version >= H5O_DTYPE_VERSION_3) {
+        H5_WARN_USELESS_COMPARISON_OFF
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, frame->offset_nbytes, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        H5_WARN_USELESS_COMPARISON_ON
+        UINT32DECODE_VAR(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset,
+                         frame->offset_nbytes);
+    }
+    else {
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        UINT32DECODE(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset);
+    }
+
+    /* Older versions of the library allowed a field to have
+     * intrinsic 'arrayness'.  Newer versions of the library
+     * use the separate array datatypes. */
+    if (frame->version == H5O_DTYPE_VERSION_1) {
+        /* Decode the number of dimensions */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        frame->ndims = *(*pp)++;
+
+        /* Check that ndims is valid */
+        if (frame->ndims > H5O_DTYPE_COMPND_V1_MAX_NDIMS)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "invalid number of dimensions for array");
+
+        /* Skip reserved bytes */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 3, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        *pp += 3;
+
+        /* Skip dimension permutation */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        *pp += 4;
+
+        /* Skip reserved bytes */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        *pp += 4;
+
+        /* Decode array dimension sizes */
+        if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (H5O_DTYPE_COMPND_V1_MAX_NDIMS * 4), p_end))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+        for (int i = 0; i < H5O_DTYPE_COMPND_V1_MAX_NDIMS; i++)
+            UINT32DECODE(*pp, frame->dim[i]);
+    }
+
+    /* Allocate space for the field's datatype */
+    if (NULL == (frame->temp_type = H5T__alloc()))
+        HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_decode_compnd_member() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5O__dtype_decode_start
+ *
+ * Purpose:     Decodes the header of the datatype of FRAME.  If the
+ *              datatype has a child datatype that must be decoded first,
+ *              returns it in *child (and sets frame->phase to 1);
+ *              otherwise *child is NULL and the datatype is complete.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5O__dtype_decode_start(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, bool skip, const uint8_t *p_end,
+                        H5T_t **child /*out*/)
+{
+    H5T_t   *dt = frame->dt;
     unsigned flags;
     unsigned version;
-    htri_t   ret_value = false;
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
     assert(pp && *pp);
     assert(dt && dt->shared);
 
-    /* XXX NOTE!
-     *
-     * H5Tencode() does not take a buffer size, so normal bounds checking in
-     * that case is impossible.
-     *
-     * Instead of using our normal H5_IS_BUFFER_OVERFLOW macro, use
-     * H5_IS_KNOWN_BUFFER_OVERFLOW, which will skip the check when
-     * we're decoding a buffer from H5Tconvert().
-     *
-     * Even if this is fixed at some point in the future, as long as we
-     * support the old, size-less API call, we will need to use the modified
-     * macros.
-     */
+    *child = NULL;
 
     /* Version, class & flags */
     if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
@@ -151,6 +378,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
     if (version < H5O_DTYPE_VERSION_1 || version > H5O_DTYPE_VERSION_LATEST)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTLOAD, FAIL, "bad version number for datatype message");
     dt->shared->version = version;
+    frame->version      = version;
     dt->shared->type    = (H5T_class_t)(flags & 0x0f);
     flags >>= 8;
 
@@ -178,11 +406,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
             /* Sanity checks */
-            if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "integer offset out of bounds");
             if (0 == dt->shared->u.atomic.prec)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "precision is zero");
-            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >= (dt->shared->size * 8))
+            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >=
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "integer offset+precision out of bounds");
             break;
 
@@ -220,7 +449,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
                     HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "unknown floating-point normalization");
             }
             dt->shared->u.atomic.u.f.sign = (flags >> 8) & 0xff;
-            if (dt->shared->u.atomic.u.f.sign >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.sign >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit position out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 2 + 2, p_end))
@@ -228,16 +457,26 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.offset);
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
+            /* Sanity checks */
+            if ((uint64_t)dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "floating-point offset out of bounds");
+            if (0 == dt->shared->u.atomic.prec)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "floating-point precision is zero");
+            if (((uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) >
+                ((uint64_t)dt->shared->size * 8))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL,
+                            "floating-point offset+precision out of bounds");
+
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
             dt->shared->u.atomic.u.f.epos  = *(*pp)++;
             dt->shared->u.atomic.u.f.esize = *(*pp)++;
             if (dt->shared->u.atomic.u.f.esize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "exponent size can't be zero");
-            if (dt->shared->u.atomic.u.f.epos >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.epos >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent starting position out of bounds");
             if (((dt->shared->u.atomic.u.f.epos + dt->shared->u.atomic.u.f.esize) - 1) >=
-                (dt->shared->size * 8))
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent range out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1 + 1, p_end))
@@ -246,10 +485,10 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             dt->shared->u.atomic.u.f.msize = *(*pp)++;
             if (dt->shared->u.atomic.u.f.msize == 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "mantissa size can't be zero");
-            if (dt->shared->u.atomic.u.f.mpos >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.u.f.mpos >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa starting position out of bounds");
             if (((dt->shared->u.atomic.u.f.mpos + dt->shared->u.atomic.u.f.msize) - 1) >=
-                (dt->shared->size * 8))
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa range out of bounds");
 
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
@@ -309,11 +548,12 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             UINT16DECODE(*pp, dt->shared->u.atomic.prec);
 
             /* Sanity checks */
-            if (dt->shared->u.atomic.offset >= (dt->shared->size * 8))
+            if (dt->shared->u.atomic.offset >= ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "bitfield offset out of bounds");
             if (0 == dt->shared->u.atomic.prec)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "bitfield precision is zero");
-            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >= (dt->shared->size * 8))
+            if (((dt->shared->u.atomic.offset + dt->shared->u.atomic.prec) - 1) >=
+                ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "bitfield offset+precision out of bounds");
 
             break;
@@ -343,295 +583,27 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
         }
 
         case H5T_COMPOUND: {
-            unsigned nmembs;           /* Number of compound members */
-            unsigned offset_nbytes;    /* Size needed to encode member offsets */
-            size_t   max_memb_pos = 0; /* Maximum member covered, so far */
-            unsigned max_version  = 0; /* Maximum member version */
-            unsigned upgrade_to   = 0; /* Version number we can "soft" upgrade to */
-
             /* Compute the # of bytes required to store a member offset */
-            offset_nbytes = H5VM_limit_enc_size((uint64_t)dt->shared->size);
+            frame->offset_nbytes = H5VM_limit_enc_size((uint64_t)dt->shared->size);
 
             /*
              * Compound datatypes...
              */
-            nmembs = flags & 0xffff;
-            if (nmembs == 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid number of members: %u", nmembs);
-            if (NULL ==
-                (dt->shared->u.compnd.memb = (H5T_cmemb_t *)H5MM_calloc(nmembs * sizeof(H5T_cmemb_t))))
+            frame->nmembs = flags & 0xffff;
+            if (frame->nmembs == 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid number of members: %u", frame->nmembs);
+            if (NULL == (dt->shared->u.compnd.memb =
+                             (H5T_cmemb_t *)H5MM_calloc((size_t)frame->nmembs * sizeof(H5T_cmemb_t))))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed");
-            dt->shared->u.compnd.nalloc = nmembs;
+            dt->shared->u.compnd.nalloc = frame->nmembs;
 
             if (dt->shared->u.compnd.memb_size != 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "member size not initialized to zero");
 
-            for (dt->shared->u.compnd.nmembs = 0; dt->shared->u.compnd.nmembs < nmembs;
-                 dt->shared->u.compnd.nmembs++) {
-
-                size_t   actual_name_length = 0; /* Actual length of name */
-                unsigned ndims              = 0; /* Number of dimensions of the array field */
-                htri_t   can_upgrade;            /* Whether we can upgrade this type's version */
-                hsize_t  dim[H5O_LAYOUT_NDIMS];  /* Dimensions of the array */
-                H5T_t   *array_dt;               /* Temporary pointer to the array datatype */
-                H5T_t   *temp_type;              /* Temporary pointer to the field's datatype */
-                unsigned memb_idx;               /* Local index counter */
-
-                /* Get the length of the field name */
-                if (!skip) {
-                    /* There is a realistic buffer end, so check bounds */
-
-                    size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
-
-                    actual_name_length = strnlen((const char *)*pp, max);
-                    if (actual_name_length == max)
-                        HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "field name not null terminated");
-                }
-                else {
-                    /* The buffer end can't be determined when it's an unbounded buffer
-                     * passed via H5Tdecode(), so don't bounds check and hope for
-                     * the best.
-                     */
-                    actual_name_length = strlen((const char *)*pp);
-                }
-
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-
-                /* Check for duplicated field name */
-                for (memb_idx = 0; memb_idx < dt->shared->u.compnd.nmembs; memb_idx++)
-                    if (0 == strcmp((const char *)*pp, dt->shared->u.compnd.memb[memb_idx].name))
-                        HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
-                                    "duplicated compound field name '%s', for fields %u and %u",
-                                    (const char *)*pp, memb_idx, dt->shared->u.compnd.nmembs);
-
-                /* Decode the field name */
-                if (NULL == (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                 H5MM_xstrdup((const char *)*pp)))
-                    HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL,
-                                "can't duplicate compound member name string");
-
-                /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
-                if (version >= H5O_DTYPE_VERSION_3) {
-                    /* Advance past name, including null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += actual_name_length + 1;
-                }
-                else {
-                    /* Advance multiple of 8 w/ null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += ((actual_name_length + 8) / 8) * 8;
-                }
-
-                /* Decode the field offset */
-                /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
-                if (version >= H5O_DTYPE_VERSION_3) {
-                    H5_WARN_USELESS_COMPARISON_OFF
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, offset_nbytes, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    H5_WARN_USELESS_COMPARISON_ON
-                    UINT32DECODE_VAR(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset,
-                                     offset_nbytes);
-                }
-                else {
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    UINT32DECODE(*pp, dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset);
-                }
-
-                /* Older versions of the library allowed a field to have
-                 * intrinsic 'arrayness'.  Newer versions of the library
-                 * use the separate array datatypes. */
-                if (version == H5O_DTYPE_VERSION_1) {
-                    /* Decode the number of dimensions */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    ndims = *(*pp)++;
-
-                    /* Check that ndims is valid */
-                    if (ndims > 4) {
-                        dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                            H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL,
-                                    "invalid number of dimensions for array");
-                    }
-
-                    /* Skip reserved bytes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 3, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 3;
-
-                    /* Skip dimension permutation */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 4;
-
-                    /* Skip reserved bytes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += 4;
-
-                    /* Decode array dimension sizes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (4 * 4), p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    for (int i = 0; i < 4; i++)
-                        UINT32DECODE(*pp, dim[i]);
-                }
-
-                /* Allocate space for the field's datatype */
-                if (NULL == (temp_type = H5T__alloc())) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                    HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
-                }
-
-                /* Decode the field's datatype information */
-                if ((can_upgrade = H5O__dtype_decode_helper(ioflags, pp, temp_type, skip, p_end)) < 0) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                    if (H5T_close_real(temp_type) < 0)
-                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode member type");
-                }
-                if (temp_type->shared->size == 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "type size can't be zero");
-                if ((dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset +
-                     temp_type->shared->size) > dt->shared->size) {
-                    if (H5T_close_real(temp_type) < 0)
-                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
-                                "member type extends outside its parent compound type");
-                }
-
-                /* Upgrade the version if we can and it is necessary */
-                if (can_upgrade && temp_type->shared->version > version) {
-                    upgrade_to = temp_type->shared->version;
-
-                    /* Pass "can_upgrade" flag down to parent type */
-                    ret_value = true;
-                }
-
-                /* Go create the array datatype now, for older versions of the datatype message */
-                if (version == H5O_DTYPE_VERSION_1) {
-                    /* Check if this member is an array field */
-                    if (ndims > 0) {
-                        /* Validate decoded dims */
-                        for (unsigned u = 0; u < ndims; u++)
-                            if (!(dim[u] > 0)) {
-                                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                    H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                                if (H5T_close_real(temp_type) < 0)
-                                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
-                                                "can't release datatype info");
-                                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                                            "zero-sized dimension specified");
-                            }
-
-                        /* Create the array datatype for the field */
-                        if ((array_dt = H5T__array_create(temp_type, ndims, dim)) == NULL) {
-                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                            if (H5T_close_real(temp_type) < 0)
-                                HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
-                                            "can't release datatype info");
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTREGISTER, FAIL,
-                                        "unable to create array datatype");
-                        }
-
-                        /* Close the base type for the array */
-                        if (H5T_close_real(temp_type) < 0) {
-                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
-                        }
-
-                        /* Make the array type the type that is set for the field */
-                        temp_type = array_dt;
-
-                        /* Reset array version if NOCHANGE is specified (i.e. h5debug) */
-                        if (*ioflags & H5O_DECODEIO_NOCHANGE)
-                            temp_type->shared->version = H5O_DTYPE_VERSION_1;
-                        else {
-                            /* Otherwise upgrade the compound version */
-                            if (upgrade_to < temp_type->shared->version)
-                                upgrade_to = temp_type->shared->version;
-
-                            /* Set the return value to indicate that we should freely
-                             * upgrade parent types */
-                            ret_value = true;
-                        }
-                    }
-                }
-
-                /* Keep track of the maximum member version found */
-                if (temp_type->shared->version > max_version)
-                    max_version = temp_type->shared->version;
-
-                /* Set the "force conversion" flag if VL datatype fields exist in this
-                 * type or any component types
-                 */
-                if (temp_type->shared->force_conv == true)
-                    dt->shared->force_conv = true;
-
-                /* Member size */
-                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size = temp_type->shared->size;
-                dt->shared->u.compnd.memb_size += temp_type->shared->size;
-
-                /* Set the field datatype (finally :-) */
-                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].type = temp_type;
-
-                /* Check if this field overlaps with a prior field
-                 * (probably indicates that the file is corrupt)
-                 */
-                if (dt->shared->u.compnd.nmembs > 0 &&
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset < max_memb_pos) {
-                    for (unsigned u = 0; u < dt->shared->u.compnd.nmembs; u++)
-                        if ((dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset >=
-                                 dt->shared->u.compnd.memb[u].offset &&
-                             dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset <
-                                 (dt->shared->u.compnd.memb[u].offset + dt->shared->u.compnd.memb[u].size)) ||
-                            (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset <
-                                 dt->shared->u.compnd.memb[u].offset &&
-                             (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset +
-                              dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size) >
-                                 dt->shared->u.compnd.memb[u].offset))
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
-                                        "member overlaps with previous member");
-                }
-
-                /* Update the maximum member position covered */
-                max_memb_pos =
-                    MAX(max_memb_pos, (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset +
-                                       dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size));
-            }
-
-            /* Check if the compound type is packed */
-            H5T__update_packed(dt);
-
-            /* Upgrade the compound if requested */
-            if (version < upgrade_to) {
-                version = upgrade_to;
-                if (H5T__upgrade_version(dt, upgrade_to) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTSET, FAIL, "can't upgrade compound encoding version");
-                /* We won't mark the message dirty since there were no
-                 * errors in the file, simply type versions that we will no
-                 * longer encode. */
-            }
-
-            /* Check that no member of this compound has a version greater
-             * than the compound itself. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, max_version, ioflags, "compound", FAIL)
+            dt->shared->u.compnd.nmembs = 0;
+            if (H5O__dtype_decode_compnd_member(pp, frame, skip, p_end) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode compound member");
+            *child = frame->temp_type;
         } break;
 
         case H5T_REFERENCE:
@@ -667,92 +639,19 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
 
             /* Mark location of this type as undefined for now.  The caller
              * function should decide the location. */
-            if (H5T_set_loc(dt, NULL, H5T_LOC_BADLOC) < 0)
+            if (H5T__ref_set_loc(dt, NULL, H5T_LOC_BADLOC) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "invalid datatype location");
             break;
 
-        case H5T_ENUM: {
-            unsigned nmembs;
-
+        case H5T_ENUM:
             /*
              * Enumeration datatypes...
              */
-            nmembs = flags & 0xffff;
+            frame->nmembs = flags & 0xffff;
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, FAIL, "can't allocate parent datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode parent datatype");
-            if (dt->shared->parent->shared->size != dt->shared->size)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "ENUM datatype size does not match parent");
-
-            /* Check if the parent of this enum has a version greater than the
-             * enum itself. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, dt->shared->parent->shared->version, ioflags, "enum", FAIL)
-
-            /* Allocate name and value arrays */
-            if (NULL == (dt->shared->u.enumer.name = (char **)H5MM_calloc(nmembs * sizeof(char *))) ||
-                NULL == (dt->shared->u.enumer.value =
-                             (uint8_t *)H5MM_calloc(nmembs * dt->shared->parent->shared->size)))
-                HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, FAIL, "memory allocation failed");
-            dt->shared->u.enumer.nalloc = nmembs;
-
-            /* Names */
-            for (dt->shared->u.enumer.nmembs = 0; dt->shared->u.enumer.nmembs < nmembs;
-                 dt->shared->u.enumer.nmembs++) {
-
-                size_t actual_name_length = 0; /* Actual length of name */
-
-                /* Get the length of the enum name */
-                if (!skip) {
-                    /* There is a realistic buffer end, so check bounds */
-
-                    size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
-
-                    actual_name_length = strnlen((const char *)*pp, max);
-                    if (actual_name_length == max)
-                        HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "enum name not null terminated");
-                }
-                else {
-                    /* The buffer end can't be determined when it's an unbounded buffer
-                     * passed via H5Tdecode(), so don't bounds check and hope for
-                     * the best.
-                     */
-                    actual_name_length = strlen((const char *)*pp);
-                }
-                if (0 == actual_name_length)
-                    HGOTO_ERROR(H5E_OHDR, H5E_BADSIZE, FAIL, "0 length enum name");
-
-                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                if (NULL == (dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] =
-                                 H5MM_xstrdup((const char *)*pp)))
-                    HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate enum name string");
-
-                /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
-                if (version >= H5O_DTYPE_VERSION_3) {
-                    /* Advance past name, including null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += actual_name_length + 1;
-                }
-                else {
-                    /* Advance multiple of 8 w/ null terminator */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-                    *pp += ((actual_name_length + 8) / 8) * 8;
-                }
-            }
-            if (dt->shared->u.enumer.nmembs != nmembs)
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "incorrect number of enum members decoded");
-
-            /* Values */
-            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, nmembs * dt->shared->parent->shared->size, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-            H5MM_memcpy(dt->shared->u.enumer.value, *pp, nmembs * dt->shared->parent->shared->size);
-            *pp += nmembs * dt->shared->parent->shared->size;
-        } break;
+            *child = dt->shared->parent;
+            break;
 
         case H5T_VLEN:
             /*
@@ -770,23 +669,10 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             /* Decode base type of VL information */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode VL parent type");
-
-            /* Check if the parent of this vlen has a version greater than the
-             * vlen itself. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, dt->shared->parent->shared->version, ioflags, "vlen", FAIL)
-
-            dt->shared->force_conv = true;
-
-            /* Mark location this type as undefined for now.  The caller function should
-             * decide the location. */
-            if (H5T_set_loc(dt, NULL, H5T_LOC_BADLOC) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "invalid datatype location");
+            *child = dt->shared->parent;
             break;
 
-        case H5T_ARRAY: {
-            size_t expected_size; /* for validating array datatype size consistency */
+        case H5T_ARRAY:
             /*
              * Array datatypes...
              */
@@ -828,39 +714,8 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             /* Decode base type of array */
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL, "memory allocation failed");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode array parent type");
-
-            /* Check for multiplication overflow */
-            if (dt->shared->parent->shared->size > 0 &&
-                dt->shared->u.array.nelem > SIZE_MAX / dt->shared->parent->shared->size)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                            "array datatype size calculation would overflow");
-
-            expected_size = dt->shared->parent->shared->size * dt->shared->u.array.nelem;
-
-            /* Verify the stored size matches the calculated size */
-            if (dt->shared->size != expected_size)
-                HGOTO_ERROR(
-                    H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                    "array datatype size mismatch: expected %zu (element_size=%zu * nelem=%zu), got %zu",
-                    expected_size, dt->shared->parent->shared->size, dt->shared->u.array.nelem,
-                    dt->shared->size);
-
-            /* Check if the parent of this array has a version greater than the
-             * array itself. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, dt->shared->parent->shared->version, ioflags, "array", FAIL)
-
-            /* There should be no array datatypes with version < 2. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, H5O_DTYPE_VERSION_2, ioflags, "array", FAIL)
-
-            /* Set the "force conversion" flag if a VL base datatype is used or
-             * or if any components of the base datatype are VL types.
-             */
-            if (dt->shared->parent->shared->force_conv == true)
-                dt->shared->force_conv = true;
+            *child = dt->shared->parent;
             break;
-        }
 
         case H5T_COMPLEX: {
             bool homogeneous;
@@ -892,19 +747,7 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             if (NULL == (dt->shared->parent = H5T__alloc()))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_NOSPACE, FAIL,
                             "unable to allocate complex number base datatype");
-            if (H5O__dtype_decode_helper(ioflags, pp, dt->shared->parent, skip, p_end) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
-                            "unable to decode complex number base datatype");
-
-            /* Check if the parent of this complex number type has a version greater
-             * than the type itself.
-             */
-            H5O_DTYPE_CHECK_VERSION(dt, version, dt->shared->parent->shared->version, ioflags, "complex",
-                                    FAIL)
-
-            /* There should be no complex number datatypes with version < 5. */
-            H5O_DTYPE_CHECK_VERSION(dt, version, H5O_DTYPE_VERSION_5, ioflags, "complex", FAIL)
-
+            *child = dt->shared->parent;
             break;
         }
 
@@ -914,34 +757,466 @@ H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t
             HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "unknown datatype class found");
     }
 
-    /* Check for numeric type w/unusual # of unused bits */
-    if (H5T_is_numeric_with_unusual_unused_bits(dt))
-        /* Throw an error if the object header is not checksummed, unless the
-         * H5F_RFIC_UNUSUAL_NUM_UNUSED_NUMERIC_BITS flag is set with
-         * H5Pset_relax_file_integrity_checks() to suppress it.
-         */
-        if (!(*ioflags & H5O_DECODEIO_RFIC_UNUBNT))
-            HGOTO_ERROR(
-                H5E_DATATYPE, H5E_BADVALUE, FAIL,
-                "datatype has unusually large # of unused bits (prec = %zu bits, size = %zu bytes), possibly "
-                "corrupted file. See documentation for H5Pset_relax_file_integrity_checks for details.",
-                dt->shared->u.atomic.prec, dt->shared->size);
+    /* A datatype with a child must be resumed once the child is decoded */
+    if (*child)
+        frame->phase = 1;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_decode_start() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5O__dtype_decode_resume
+ *
+ * Purpose:     Continues decoding the datatype of FRAME after one of its
+ *              child datatypes was decoded.  For a compound datatype this
+ *              may start the next member, returned in *child; otherwise
+ *              *child is NULL and the datatype is complete.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5O__dtype_decode_resume(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5O_dtype_decode_frame_t *frame,
+                         bool skip, const uint8_t *p_end, htri_t child_can_upgrade,
+                         unsigned child_upgraded_to, H5T_t **child /*out*/)
+{
+    H5T_t *dt        = frame->dt;
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    *child = NULL;
+
+    switch (dt->shared->type) {
+        case H5T_COMPOUND: {
+            unsigned memb_nr = dt->shared->u.compnd.nmembs; /* Member that was just decoded */
+            H5T_t   *array_dt;                              /* Temporary pointer to the array datatype */
+
+            if (frame->temp_type->shared->size == 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "type size can't be zero");
+            /* Written to avoid overflow of offset + size on 32-bit size_t */
+            frame->memb_offset = dt->shared->u.compnd.memb[memb_nr].offset;
+            if (frame->memb_offset > dt->shared->size ||
+                frame->temp_type->shared->size > (dt->shared->size - frame->memb_offset))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
+                            "member type extends outside its parent compound type");
+
+            /* Upgrade the version if we can and it is necessary */
+            if (child_can_upgrade && frame->temp_type->shared->version > frame->version) {
+                frame->upgrade_to = frame->temp_type->shared->version;
+
+                /* Pass "can_upgrade" flag down to parent type */
+                frame->can_upgrade = true;
+            }
+
+            /* Go create the array datatype now, for older versions of the datatype message */
+            if (frame->version == H5O_DTYPE_VERSION_1) {
+                /* Check if this member is an array field */
+                if (frame->ndims > 0) {
+                    /* Validate decoded dims */
+                    for (unsigned u = 0; u < frame->ndims; u++)
+                        if (!(frame->dim[u] > 0))
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "zero-sized dimension specified");
+
+                    /* Create the array datatype for the field, which takes ownership of the
+                     * base type on success */
+                    if (NULL ==
+                        (array_dt = H5T__array_create_adopt(frame->temp_type, frame->ndims, frame->dim)))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTREGISTER, FAIL, "unable to create array datatype");
+                    frame->temp_type = array_dt;
+
+                    /* The array member as a whole must fit in the parent compound */
+                    if (frame->memb_offset > dt->shared->size ||
+                        frame->temp_type->shared->size > (dt->shared->size - frame->memb_offset))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
+                                    "member type extends outside its parent compound type");
+
+                    /* Reset array version if NOCHANGE is specified (i.e. h5debug) */
+                    if (*ioflags & H5O_DECODEIO_NOCHANGE)
+                        frame->temp_type->shared->version = H5O_DTYPE_VERSION_1;
+                    else {
+                        /* Otherwise upgrade the compound version */
+                        if (frame->upgrade_to < frame->temp_type->shared->version)
+                            frame->upgrade_to = frame->temp_type->shared->version;
+
+                        /* Set the return value to indicate that we should freely
+                         * upgrade parent types */
+                        frame->can_upgrade = true;
+                    }
+                }
+            }
+
+            /* Keep track of the maximum member version found */
+            if (frame->temp_type->shared->version > frame->max_version)
+                frame->max_version = frame->temp_type->shared->version;
+
+            /* Set the "force conversion" flag if VL datatype fields exist in this
+             * type or any component types
+             */
+            if (frame->temp_type->shared->force_conv == true)
+                dt->shared->force_conv = true;
+
+            /* Check if this field overlaps with a prior field
+             * (probably indicates that the file is corrupt).  Each member's
+             * offset + size was already checked to be <= dt->shared->size, so
+             * the sums below cannot overflow.
+             */
+            if (memb_nr > 0 && frame->memb_offset < frame->max_memb_pos) {
+                for (unsigned u = 0; u < memb_nr; u++)
+                    if ((frame->memb_offset >= dt->shared->u.compnd.memb[u].offset &&
+                         frame->memb_offset <
+                             (dt->shared->u.compnd.memb[u].offset + dt->shared->u.compnd.memb[u].size)) ||
+                        (frame->memb_offset < dt->shared->u.compnd.memb[u].offset &&
+                         (frame->memb_offset + frame->temp_type->shared->size) >
+                             dt->shared->u.compnd.memb[u].offset))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
+                                    "member overlaps with previous member");
+            }
+
+            /* All checks passed: transfer ownership of the name and type to dt */
+            dt->shared->u.compnd.memb[memb_nr].name = frame->memb_name;
+            frame->memb_name                        = NULL;
+            dt->shared->u.compnd.memb[memb_nr].size = frame->temp_type->shared->size;
+            dt->shared->u.compnd.memb_size += frame->temp_type->shared->size;
+            dt->shared->u.compnd.memb[memb_nr].type = frame->temp_type;
+            frame->temp_type                        = NULL;
+
+            /* Update the maximum member position covered */
+            frame->max_memb_pos = MAX(frame->max_memb_pos, (dt->shared->u.compnd.memb[memb_nr].offset +
+                                                            dt->shared->u.compnd.memb[memb_nr].size));
+
+            dt->shared->u.compnd.nmembs++;
+
+            /* Start the next member, if any */
+            if (dt->shared->u.compnd.nmembs < frame->nmembs) {
+                if (H5O__dtype_decode_compnd_member(pp, frame, skip, p_end) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode compound member");
+                *child = frame->temp_type;
+                break;
+            }
+
+            /* Check if the compound type is packed */
+            H5T__update_packed(dt);
+
+            /* Upgrade the compound if requested */
+            if (frame->version < frame->upgrade_to) {
+                frame->version = frame->upgrade_to;
+                if (H5T__upgrade_version(dt, frame->upgrade_to) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTSET, FAIL, "can't upgrade compound encoding version");
+                frame->upgraded_to = frame->upgrade_to;
+                /* We won't mark the message dirty since there were no
+                 * errors in the file, simply type versions that we will no
+                 * longer encode. */
+            }
+
+            /* Check that no member of this compound has a version greater
+             * than the compound itself. */
+            {
+                unsigned old_version = frame->version;
+
+                H5O_DTYPE_CHECK_VERSION(dt, frame->version, frame->max_version, ioflags, "compound", FAIL)
+                if (frame->version > old_version)
+                    frame->upgraded_to = frame->version;
+            }
+        } break;
+
+        case H5T_ENUM: {
+            unsigned nmembs = frame->nmembs;
+
+            if (dt->shared->parent->shared->size != dt->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "ENUM datatype size does not match parent");
+
+            /* Check if the parent of this enum has a version greater than the
+             * enum itself. */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, dt->shared->parent->shared->version, ioflags,
+                                           child_upgraded_to, "enum")
+
+            /* Allocate name and value arrays (nmembs <= 65535, so the name table can't overflow) */
+            if (nmembs > SIZE_MAX / dt->shared->parent->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "enum value table size overflows");
+            if (NULL == (dt->shared->u.enumer.name = (char **)H5MM_calloc((size_t)nmembs * sizeof(char *))) ||
+                NULL == (dt->shared->u.enumer.value =
+                             (uint8_t *)H5MM_calloc((size_t)nmembs * dt->shared->parent->shared->size)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, FAIL, "memory allocation failed");
+            dt->shared->u.enumer.nalloc = nmembs;
+
+            /* Names */
+            for (dt->shared->u.enumer.nmembs = 0; dt->shared->u.enumer.nmembs < nmembs;
+                 dt->shared->u.enumer.nmembs++) {
+
+                size_t actual_name_length = 0; /* Actual length of name */
+
+                /* Get the length of the enum name */
+                if (!skip) {
+                    /* There is a realistic buffer end, so check bounds */
+
+                    size_t max = (size_t)(p_end - *pp + 1); /* Max possible name length */
+
+                    actual_name_length = strnlen((const char *)*pp, max);
+                    if (actual_name_length == max)
+                        HGOTO_ERROR(H5E_OHDR, H5E_NOSPACE, FAIL, "enum name not null terminated");
+                }
+                else {
+                    /* The buffer end can't be determined when it's an unbounded buffer
+                     * passed via H5Tdecode(), so don't bounds check and hope for
+                     * the best.
+                     */
+                    actual_name_length = strlen((const char *)*pp);
+                }
+                if (0 == actual_name_length)
+                    HGOTO_ERROR(H5E_OHDR, H5E_BADSIZE, FAIL, "0 length enum name");
+
+                if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+                if (NULL == (frame->memb_name = H5MM_xstrdup((const char *)*pp)))
+                    HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate enum name string");
+
+                /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
+                if (frame->version >= H5O_DTYPE_VERSION_3) {
+                    /* Advance past name, including null terminator */
+                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length + 1, p_end))
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                                    "ran off end of input buffer while decoding");
+                    *pp += actual_name_length + 1;
+                }
+                else {
+                    /* Advance multiple of 8 w/ null terminator */
+                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, ((actual_name_length + 8) / 8) * 8, p_end))
+                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                                    "ran off end of input buffer while decoding");
+                    *pp += ((actual_name_length + 8) / 8) * 8;
+                }
+
+                /* Transfer ownership of the name to dt */
+                dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] = frame->memb_name;
+                frame->memb_name                                       = NULL;
+            }
+            if (dt->shared->u.enumer.nmembs != nmembs)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "incorrect number of enum members decoded");
+
+            /* Values */
+            if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (size_t)nmembs * dt->shared->parent->shared->size,
+                                            p_end))
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
+            H5MM_memcpy(dt->shared->u.enumer.value, *pp, (size_t)nmembs * dt->shared->parent->shared->size);
+            *pp += (size_t)nmembs * dt->shared->parent->shared->size;
+        } break;
+
+        case H5T_VLEN:
+            /* Check if the parent of this vlen has a version greater than the
+             * vlen itself. */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, dt->shared->parent->shared->version, ioflags,
+                                           child_upgraded_to, "vlen")
+
+            dt->shared->force_conv = true;
+
+            /* Mark location this type as undefined for now.  The caller function should
+             * decide the location.  Only this type needs it: the parent was already set
+             * when it was decoded. */
+            if (H5T__vlen_set_loc(dt, NULL, H5T_LOC_BADLOC) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "invalid datatype location");
+            break;
+
+        case H5T_ARRAY: {
+            size_t expected_size; /* for validating array datatype size consistency */
+
+            /* Check for multiplication overflow */
+            if (dt->shared->parent->shared->size > 0 &&
+                dt->shared->u.array.nelem > SIZE_MAX / dt->shared->parent->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                            "array datatype size calculation would overflow");
+
+            expected_size = dt->shared->parent->shared->size * dt->shared->u.array.nelem;
+
+            /* Verify the stored size matches the calculated size */
+            if (dt->shared->size != expected_size)
+                HGOTO_ERROR(
+                    H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                    "array datatype size mismatch: expected %zu (element_size=%zu * nelem=%zu), got %zu",
+                    expected_size, dt->shared->parent->shared->size, dt->shared->u.array.nelem,
+                    dt->shared->size);
+
+            /* Check if the parent of this array has a version greater than the
+             * array itself. */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, dt->shared->parent->shared->version, ioflags,
+                                           child_upgraded_to, "array")
+
+            /* There should be no array datatypes with version < 2. */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, H5O_DTYPE_VERSION_2, ioflags,
+                                           MAX(child_upgraded_to, frame->upgraded_to), "array")
+
+            /* Set the "force conversion" flag if a VL base datatype is used or
+             * or if any components of the base datatype are VL types.
+             */
+            if (dt->shared->parent->shared->force_conv == true)
+                dt->shared->force_conv = true;
+            break;
+        }
+
+        case H5T_COMPLEX:
+            /* The base type must be floating-point and the size must be twice its size */
+            if (dt->shared->parent->shared->type != H5T_FLOAT)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL,
+                            "complex number base datatype is not floating-point");
+            if (dt->shared->parent->shared->size > SIZE_MAX / 2 ||
+                dt->shared->size != 2 * dt->shared->parent->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL,
+                            "complex number datatype size does not match base datatype");
+
+            /* Check if the parent of this complex number type has a version greater
+             * than the type itself.
+             */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, dt->shared->parent->shared->version, ioflags,
+                                           child_upgraded_to, "complex")
+
+            /* There should be no complex number datatypes with version < 5. */
+            H5O_DTYPE_CHECK_VERSION_PARENT(frame, dt, H5O_DTYPE_VERSION_5, ioflags,
+                                           MAX(child_upgraded_to, frame->upgraded_to), "complex")
+            break;
+
+        case H5T_INTEGER:
+        case H5T_FLOAT:
+        case H5T_TIME:
+        case H5T_STRING:
+        case H5T_BITFIELD:
+        case H5T_OPAQUE:
+        case H5T_REFERENCE:
+        case H5T_NO_CLASS:
+        case H5T_NCLASSES:
+        default:
+            HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "datatype class has no child datatype");
+    }
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_decode_resume() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5O__dtype_decode_helper
+ *
+ * Purpose:     Decodes a datatype.  Nested datatypes (compound members,
+ *              enum, vlen, array and complex base types) are decoded
+ *              iteratively with an explicit stack, so the nesting depth of
+ *              the (untrusted) message does not consume C stack.
+ *
+ * Return:      true if we can upgrade the parent type's version even
+ *                  with strict format checks
+ *              false if we cannot
+ *              NEGATIVE on failure
+ *-------------------------------------------------------------------------
+ */
+static htri_t
+H5O__dtype_decode_helper(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5T_t *dt, bool skip,
+                         const uint8_t *p_end)
+{
+    H5O_dtype_decode_frame_t  inline_stack[H5O_DTYPE_DECODE_INLINE_FRAMES];
+    H5O_dtype_decode_frame_t *stack             = inline_stack;
+    size_t                    depth             = 0;
+    size_t                    alloc             = H5O_DTYPE_DECODE_INLINE_FRAMES;
+    htri_t                    child_can_upgrade = false;
+    unsigned                  child_upgraded_to = 0;
+    htri_t                    ret_value         = false;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(pp && *pp);
+    assert(dt && dt->shared);
+
+    if (H5O__dtype_decode_push(&stack, inline_stack, &depth, &alloc, dt) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "can't push datatype decode frame");
+
+    while (depth > 0) {
+        H5O_dtype_decode_frame_t *frame  = &stack[depth - 1];
+        H5T_t                    *cur_dt = frame->dt;
+        H5T_t                    *child  = NULL; /* Child datatype that must be decoded next */
+
+        if (frame->phase == 0) {
+            if (H5O__dtype_decode_start(pp, frame, skip, p_end, &child) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode datatype");
+        }
+        else if (H5O__dtype_decode_resume(ioflags, pp, frame, skip, p_end, child_can_upgrade,
+                                          child_upgraded_to, &child) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode datatype");
+
+        if (child) {
+            /* The frame's phase was set to 1 already; the push invalidates 'frame' */
+            if (H5O__dtype_decode_push(&stack, inline_stack, &depth, &alloc, child) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "can't push datatype decode frame");
+            continue;
+        }
+
+        /* Check for numeric type w/unusual # of unused bits */
+        if (H5T_is_numeric_with_unusual_unused_bits(cur_dt))
+            /* Throw an error if the object header is not checksummed, unless the
+             * H5F_RFIC_UNUSUAL_NUM_UNUSED_NUMERIC_BITS flag is set with
+             * H5Pset_relax_file_integrity_checks() to suppress it.
+             */
+            if (!(*ioflags & H5O_DECODEIO_RFIC_UNUBNT))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
+                            "datatype has unusually large # of unused bits (prec = %zu bits, size = %zu "
+                            "bytes), possibly corrupted file. See documentation for "
+                            "H5Pset_relax_file_integrity_checks for details.",
+                            cur_dt->shared->u.atomic.prec, cur_dt->shared->size);
+
+        /* This datatype is complete: pop it and report to its parent */
+        child_can_upgrade = (htri_t)frame->can_upgrade;
+        child_upgraded_to = frame->upgraded_to;
+        depth--;
+        if (depth == 0) {
+            ret_value = (htri_t)child_can_upgrade;
+            break;
+        }
+    }
 
 done:
     /* Cleanup on error */
-    if (ret_value < 0)
+    if (ret_value < 0) {
+        /* Release the member names and types that their datatypes do not own yet */
+        for (size_t k = depth; k > 0; k--) {
+            size_t idx = k - 1;
+
+            stack[idx].memb_name = (char *)H5MM_xfree(stack[idx].memb_name);
+            if (stack[idx].temp_type) {
+                if (H5T_close_real(stack[idx].temp_type) < 0)
+                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+                stack[idx].temp_type = NULL;
+            }
+        }
+
         /* Release (reset) dt but do not free it - leave it as an empty datatype as was the case on
          * function entry */
         if (H5T__free(dt) < 0)
             HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+    }
+
+    if (stack != inline_stack)
+        H5MM_xfree(stack);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5O__dtype_decode_helper() */
 
+/* Number of encode frames kept on the C stack before spilling to the heap */
+#define H5O_DTYPE_ENCODE_INLINE_FRAMES 16
+
+/* A datatype whose payload is still waiting for its child datatype(s) to be
+ * encoded: an enum (names and values follow the parent) or a compound
+ * (members follow the header).
+ */
+typedef struct H5O_dtype_encode_frame_t {
+    const H5T_t *dt;            /* Enum or compound datatype */
+    unsigned     next_memb;     /* Next compound member to encode */
+    unsigned     offset_nbytes; /* Size needed to encode compound member offsets */
+} H5O_dtype_encode_frame_t;
+
 /*-------------------------------------------------------------------------
- * Function:	H5O__dtype_encode_helper
+ * Function:	H5O__dtype_encode_start
  *
- * Purpose:	Encodes a datatype.
+ * Purpose:	Encodes the header and class properties of one datatype.  If
+ *		the datatype's next encoding step is its base datatype
+ *		(vlen, array, complex, enum), returns it in *child.
+ *		Compound members and enum names/values are encoded by
+ *		H5O__dtype_encode_resume().
  *
  * Note:	When changing the format of a datatype (or adding a new one),
  *		remember to change the upgrade version callback
@@ -952,7 +1227,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
+H5O__dtype_encode_start(uint8_t **pp, const H5T_t *cur_dt, const H5T_t **child /*out*/)
 {
     unsigned flags = 0;
     uint8_t *hdr   = (uint8_t *)*pp;
@@ -964,18 +1239,20 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
 
     /* check args */
     assert(pp && *pp);
-    assert(dt);
+    assert(cur_dt);
+
+    *child = NULL;
 
     /* skip the type and class bit-field for now */
     *pp += 4;
-    UINT32ENCODE(*pp, dt->shared->size);
+    UINT32ENCODE(*pp, cur_dt->shared->size);
 
-    switch (dt->shared->type) {
+    switch (cur_dt->shared->type) {
         case H5T_INTEGER:
             /*
              * Integer datatypes...
              */
-            switch (dt->shared->u.atomic.order) {
+            switch (cur_dt->shared->u.atomic.order) {
                 case H5T_ORDER_LE:
                     break; /*nothing */
 
@@ -992,7 +1269,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "byte order is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.lsb_pad) {
+            switch (cur_dt->shared->u.atomic.lsb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1008,7 +1285,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.msb_pad) {
+            switch (cur_dt->shared->u.atomic.msb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1024,7 +1301,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.u.i.sign) {
+            switch (cur_dt->shared->u.atomic.u.i.sign) {
                 case H5T_SGN_NONE:
                     break; /*nothing */
 
@@ -1039,15 +1316,15 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "sign scheme is not supported in file format yet");
             } /* end switch */
 
-            UINT16ENCODE(*pp, dt->shared->u.atomic.offset);
-            UINT16ENCODE(*pp, dt->shared->u.atomic.prec);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.offset);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.prec);
             break;
 
         case H5T_FLOAT:
             /*
              * Floating-point types...
              */
-            switch (dt->shared->u.atomic.order) {
+            switch (cur_dt->shared->u.atomic.order) {
                 case H5T_ORDER_LE:
                     break; /*nothing*/
 
@@ -1057,7 +1334,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
 
                 case H5T_ORDER_VAX: /*turn on 1st and 6th (reserved before adding VAX) bits*/
                     flags |= 0x41;
-                    assert(dt->shared->version >= H5O_DTYPE_VERSION_3);
+                    assert(cur_dt->shared->version >= H5O_DTYPE_VERSION_3);
                     break;
 
                 case H5T_ORDER_MIXED:
@@ -1068,7 +1345,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "byte order is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.lsb_pad) {
+            switch (cur_dt->shared->u.atomic.lsb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1084,7 +1361,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.msb_pad) {
+            switch (cur_dt->shared->u.atomic.msb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1100,7 +1377,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.u.f.pad) {
+            switch (cur_dt->shared->u.atomic.u.f.pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1116,7 +1393,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.u.f.norm) {
+            switch (cur_dt->shared->u.atomic.u.f.norm) {
                 case H5T_NORM_NONE:
                     break; /*nothing */
 
@@ -1134,22 +1411,22 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "normalization scheme is not supported in file format yet");
             } /* end switch */
 
-            flags = (unsigned)(flags | ((dt->shared->u.atomic.u.f.sign << 8) & 0xff00));
-            UINT16ENCODE(*pp, dt->shared->u.atomic.offset);
-            UINT16ENCODE(*pp, dt->shared->u.atomic.prec);
-            assert(dt->shared->u.atomic.u.f.epos <= 255);
-            *(*pp)++ = (uint8_t)(dt->shared->u.atomic.u.f.epos);
-            assert(dt->shared->u.atomic.u.f.esize <= 255);
-            *(*pp)++ = (uint8_t)(dt->shared->u.atomic.u.f.esize);
-            assert(dt->shared->u.atomic.u.f.mpos <= 255);
-            *(*pp)++ = (uint8_t)(dt->shared->u.atomic.u.f.mpos);
-            assert(dt->shared->u.atomic.u.f.msize <= 255);
-            *(*pp)++ = (uint8_t)(dt->shared->u.atomic.u.f.msize);
-            UINT32ENCODE(*pp, dt->shared->u.atomic.u.f.ebias);
+            flags = (unsigned)(flags | ((cur_dt->shared->u.atomic.u.f.sign << 8) & 0xff00));
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.offset);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.prec);
+            assert(cur_dt->shared->u.atomic.u.f.epos <= 255);
+            *(*pp)++ = (uint8_t)(cur_dt->shared->u.atomic.u.f.epos);
+            assert(cur_dt->shared->u.atomic.u.f.esize <= 255);
+            *(*pp)++ = (uint8_t)(cur_dt->shared->u.atomic.u.f.esize);
+            assert(cur_dt->shared->u.atomic.u.f.mpos <= 255);
+            *(*pp)++ = (uint8_t)(cur_dt->shared->u.atomic.u.f.mpos);
+            assert(cur_dt->shared->u.atomic.u.f.msize <= 255);
+            *(*pp)++ = (uint8_t)(cur_dt->shared->u.atomic.u.f.msize);
+            UINT32ENCODE(*pp, cur_dt->shared->u.atomic.u.f.ebias);
             break;
 
         case H5T_TIME: /* Time datatypes...  */
-            switch (dt->shared->u.atomic.order) {
+            switch (cur_dt->shared->u.atomic.order) {
                 case H5T_ORDER_LE:
                     break; /*nothing */
 
@@ -1165,28 +1442,28 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL,
                                 "byte order is not supported in file format yet");
             } /* end switch */
-            UINT16ENCODE(*pp, dt->shared->u.atomic.prec);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.prec);
             break;
 
         case H5T_STRING:
             /*
              * Character string types... (not fully implemented)
              */
-            assert(dt->shared->u.atomic.order == H5T_ORDER_NONE);
-            assert(dt->shared->u.atomic.prec == 8 * dt->shared->size);
-            assert(dt->shared->u.atomic.offset == 0);
-            assert(dt->shared->u.atomic.lsb_pad == H5T_PAD_ZERO);
-            assert(dt->shared->u.atomic.msb_pad == H5T_PAD_ZERO);
+            assert(cur_dt->shared->u.atomic.order == H5T_ORDER_NONE);
+            assert(cur_dt->shared->u.atomic.prec == 8 * cur_dt->shared->size);
+            assert(cur_dt->shared->u.atomic.offset == 0);
+            assert(cur_dt->shared->u.atomic.lsb_pad == H5T_PAD_ZERO);
+            assert(cur_dt->shared->u.atomic.msb_pad == H5T_PAD_ZERO);
 
-            flags = (unsigned)(flags | (dt->shared->u.atomic.u.s.pad & 0x0f));
-            flags = (unsigned)(flags | ((((unsigned)dt->shared->u.atomic.u.s.cset) & 0x0f) << 4));
+            flags = (unsigned)(flags | (cur_dt->shared->u.atomic.u.s.pad & 0x0f));
+            flags = (unsigned)(flags | ((((unsigned)cur_dt->shared->u.atomic.u.s.cset) & 0x0f) << 4));
             break;
 
         case H5T_BITFIELD:
             /*
              * Bitfield datatypes...
              */
-            switch (dt->shared->u.atomic.order) {
+            switch (cur_dt->shared->u.atomic.order) {
                 case H5T_ORDER_LE:
                     break; /*nothing */
 
@@ -1203,7 +1480,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "byte order is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.lsb_pad) {
+            switch (cur_dt->shared->u.atomic.lsb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1219,7 +1496,7 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            switch (dt->shared->u.atomic.msb_pad) {
+            switch (cur_dt->shared->u.atomic.msb_pad) {
                 case H5T_PAD_ZERO:
                     break; /*nothing */
 
@@ -1235,8 +1512,8 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
                                 "bit padding is not supported in file format yet");
             } /* end switch */
 
-            UINT16ENCODE(*pp, dt->shared->u.atomic.offset);
-            UINT16ENCODE(*pp, dt->shared->u.atomic.prec);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.offset);
+            UINT16ENCODE(*pp, cur_dt->shared->u.atomic.prec);
             break;
 
         case H5T_OPAQUE:
@@ -1248,161 +1525,70 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
             {
                 size_t aligned;
 
-                z       = strlen(dt->shared->u.opaque.tag);
+                z       = strlen(cur_dt->shared->u.opaque.tag);
                 aligned = (z + 7) & (H5T_OPAQUE_TAG_MAX - 8);
                 flags   = (unsigned)(flags | aligned);
-                H5MM_memcpy(*pp, dt->shared->u.opaque.tag, MIN(z, aligned));
+                H5MM_memcpy(*pp, cur_dt->shared->u.opaque.tag, MIN(z, aligned));
                 for (n = MIN(z, aligned); n < aligned; n++)
                     (*pp)[n] = 0;
                 *pp += aligned;
             }
             break;
 
-        case H5T_COMPOUND: {
-            unsigned offset_nbytes; /* Size needed to encode member offsets */
-
-            /* Compute the # of bytes required to store a member offset */
-            offset_nbytes = H5VM_limit_enc_size((uint64_t)dt->shared->size);
-
-            /*
-             * Compound datatypes...
-             */
-            flags = dt->shared->u.compnd.nmembs & 0xffff;
-            for (i = 0; i < dt->shared->u.compnd.nmembs; i++) {
-                /* Sanity check */
-                /* (compound datatypes w/array members must be encoded w/version >= 2) */
-                assert(dt->shared->u.compnd.memb[i].type->shared->type != H5T_ARRAY ||
-                       dt->shared->version >= H5O_DTYPE_VERSION_2);
-
-                /* Check that the version is at least as great as the member */
-                assert(dt->shared->version >= dt->shared->u.compnd.memb[i].type->shared->version);
-
-                /* Name */
-                strcpy((char *)(*pp), dt->shared->u.compnd.memb[i].name);
-
-                /* Version 3 of the datatype message removed the padding to multiple of 8 bytes */
-                n = strlen(dt->shared->u.compnd.memb[i].name);
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    *pp += n + 1;
-                else {
-                    /* Pad name to multiple of 8 bytes */
-                    for (z = n + 1; z % 8; z++)
-                        (*pp)[z] = '\0';
-                    *pp += z;
-                } /* end if */
-
-                /* Member offset */
-                /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    UINT32ENCODE_VAR(*pp, (uint32_t)dt->shared->u.compnd.memb[i].offset, offset_nbytes);
-                else
-                    UINT32ENCODE(*pp, dt->shared->u.compnd.memb[i].offset);
-
-                /* If we don't have any array fields, write out the old style
-                 * member information, for better backward compatibility
-                 * Write out all zeros for the array information, though...
-                 */
-                if (dt->shared->version == H5O_DTYPE_VERSION_1) {
-                    unsigned j;
-
-                    /* Dimensionality */
-                    *(*pp)++ = 0;
-
-                    /* Reserved */
-                    *(*pp)++ = 0;
-                    *(*pp)++ = 0;
-                    *(*pp)++ = 0;
-
-                    /* Dimension permutation */
-                    UINT32ENCODE(*pp, 0);
-
-                    /* Reserved */
-                    UINT32ENCODE(*pp, 0);
-
-                    /* Dimensions */
-                    for (j = 0; j < 4; j++)
-                        UINT32ENCODE(*pp, 0);
-                } /* end if */
-
-                /* Subtype */
-                if (H5O__dtype_encode_helper(pp, dt->shared->u.compnd.memb[i].type) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode member type");
-            } /* end for */
-        } break;
+        case H5T_COMPOUND:
+            /* Members are encoded by H5O__dtype_encode_resume() */
+            flags = cur_dt->shared->u.compnd.nmembs & 0xffff;
+            break;
 
         case H5T_REFERENCE:
-            flags |= (dt->shared->u.atomic.u.r.rtype & 0x0f);
-            if (dt->shared->u.atomic.u.r.opaque)
-                flags = (unsigned)(flags | (((unsigned)dt->shared->u.atomic.u.r.version & 0x0f) << 4));
+            flags |= (cur_dt->shared->u.atomic.u.r.rtype & 0x0f);
+            if (cur_dt->shared->u.atomic.u.r.opaque)
+                flags = (unsigned)(flags | (((unsigned)cur_dt->shared->u.atomic.u.r.version & 0x0f) << 4));
             break;
 
         case H5T_ENUM:
             /* Check that the version is at least as great as the parent */
-            assert(dt->shared->version >= dt->shared->parent->shared->version);
+            assert(cur_dt->shared->version >= cur_dt->shared->parent->shared->version);
 
             /*
              * Enumeration datatypes...
              */
-            flags = dt->shared->u.enumer.nmembs & 0xffff;
+            flags = cur_dt->shared->u.enumer.nmembs & 0xffff;
 
-            /* Parent type */
-            if (H5O__dtype_encode_helper(pp, dt->shared->parent) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode parent datatype");
-
-            /* Names, each a multiple of eight bytes */
-            for (i = 0; i < dt->shared->u.enumer.nmembs; i++) {
-                /* Name */
-                strcpy((char *)(*pp), dt->shared->u.enumer.name[i]);
-
-                /* Version 3 of the datatype message removed the padding to multiple of 8 bytes */
-                n = strlen(dt->shared->u.enumer.name[i]);
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    *pp += n + 1;
-                else {
-                    /* Pad to multiple of 8 bytes */
-                    for (z = n + 1; z % 8; z++)
-                        (*pp)[z] = '\0';
-                    *pp += z;
-                } /* end for */
-            }     /* end for */
-
-            /* Values */
-            H5MM_memcpy(*pp, dt->shared->u.enumer.value,
-                        dt->shared->u.enumer.nmembs * dt->shared->parent->shared->size);
-            *pp += dt->shared->u.enumer.nmembs * dt->shared->parent->shared->size;
+            /* Parent type, then names and values (see H5O__dtype_encode_resume()) */
+            *child = cur_dt->shared->parent;
             break;
 
         case H5T_VLEN: /* Variable length datatypes...  */
             /* Check that the version is at least as great as the parent */
-            assert(dt->shared->version >= dt->shared->parent->shared->version);
+            assert(cur_dt->shared->version >= cur_dt->shared->parent->shared->version);
 
-            flags |= (dt->shared->u.vlen.type & 0x0f);
-            if (dt->shared->u.vlen.type == H5T_VLEN_STRING) {
-                flags = (unsigned)(flags | (((unsigned)dt->shared->u.vlen.pad & 0x0f) << 4));
-                flags = (unsigned)(flags | (((unsigned)dt->shared->u.vlen.cset & 0x0f) << 8));
+            flags |= (cur_dt->shared->u.vlen.type & 0x0f);
+            if (cur_dt->shared->u.vlen.type == H5T_VLEN_STRING) {
+                flags = (unsigned)(flags | (((unsigned)cur_dt->shared->u.vlen.pad & 0x0f) << 4));
+                flags = (unsigned)(flags | (((unsigned)cur_dt->shared->u.vlen.cset & 0x0f) << 8));
             } /* end if */
 
             /* Encode base type of VL information */
-            if (H5O__dtype_encode_helper(pp, dt->shared->parent) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode VL parent type");
+            *child = cur_dt->shared->parent;
             break;
 
         case H5T_ARRAY: /* Array datatypes */
             /* Double-check the number of dimensions */
-            assert(dt->shared->u.array.ndims <= H5S_MAX_RANK);
+            assert(cur_dt->shared->u.array.ndims <= H5S_MAX_RANK);
 
             /* Check that the version is valid */
-            assert(dt->shared->version >= H5O_DTYPE_VERSION_2);
+            assert(cur_dt->shared->version >= H5O_DTYPE_VERSION_2);
 
             /* Check that the version is at least as great as the parent */
-            assert(dt->shared->version >= dt->shared->parent->shared->version);
+            assert(cur_dt->shared->version >= cur_dt->shared->parent->shared->version);
 
             /* Encode the number of dimensions */
-            assert(dt->shared->u.array.ndims <= UCHAR_MAX);
-            *(*pp)++ = (uint8_t)dt->shared->u.array.ndims;
+            assert(cur_dt->shared->u.array.ndims <= UCHAR_MAX);
+            *(*pp)++ = (uint8_t)cur_dt->shared->u.array.ndims;
 
             /* Drop this information for Version 3 of the format */
-            if (dt->shared->version < H5O_DTYPE_VERSION_3) {
+            if (cur_dt->shared->version < H5O_DTYPE_VERSION_3) {
                 /* Reserved */
                 *(*pp)++ = '\0';
                 *(*pp)++ = '\0';
@@ -1410,29 +1596,28 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
             } /* end if */
 
             /* Encode array dimensions */
-            for (i = 0; i < (unsigned)dt->shared->u.array.ndims; i++)
-                UINT32ENCODE(*pp, dt->shared->u.array.dim[i]);
+            for (i = 0; i < (unsigned)cur_dt->shared->u.array.ndims; i++)
+                UINT32ENCODE(*pp, cur_dt->shared->u.array.dim[i]);
 
             /* Drop this information for Version 3 of the format */
-            if (dt->shared->version < H5O_DTYPE_VERSION_3) {
+            if (cur_dt->shared->version < H5O_DTYPE_VERSION_3) {
                 /* Encode 'fake' array dimension permutations */
-                for (i = 0; i < (unsigned)dt->shared->u.array.ndims; i++)
+                for (i = 0; i < (unsigned)cur_dt->shared->u.array.ndims; i++)
                     UINT32ENCODE(*pp, i);
             } /* end if */
 
             /* Encode base type of array's information */
-            if (H5O__dtype_encode_helper(pp, dt->shared->parent) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode VL parent type");
+            *child = cur_dt->shared->parent;
             break;
 
         case H5T_COMPLEX:
             /* Check that the version is valid */
-            assert(dt->shared->version >= H5O_DTYPE_VERSION_5);
+            assert(cur_dt->shared->version >= H5O_DTYPE_VERSION_5);
 
             /* Check that the version is at least as great as the parent */
-            assert(dt->shared->version >= dt->shared->parent->shared->version);
+            assert(cur_dt->shared->version >= cur_dt->shared->parent->shared->version);
 
-            if (dt->shared->u.cplx.form != H5T_COMPLEX_RECTANGULAR)
+            if (cur_dt->shared->u.cplx.form != H5T_COMPLEX_RECTANGULAR)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL,
                             "complex number datatypes not in rectangular form are currently unsupported");
 
@@ -1442,13 +1627,10 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
             flags |= 0x01;
 
             /* Store complex number form in next two bits */
-            flags = (unsigned)(flags | (((unsigned)dt->shared->u.cplx.form & 0x03) << 1));
+            flags = (unsigned)(flags | (((unsigned)cur_dt->shared->u.cplx.form & 0x03) << 1));
 
             /* Encode the base datatype of the complex number */
-            if (H5O__dtype_encode_helper(pp, dt->shared->parent) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL,
-                            "unable to encode complex number base datatype");
-
+            *child = cur_dt->shared->parent;
             break;
 
         case H5T_NO_CLASS:
@@ -1459,12 +1641,216 @@ H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
     } /* end switch */
 
     /* Encode the type's class, version and bit field */
-    *hdr++ = (uint8_t)(((unsigned)(dt->shared->type) & 0x0f) | (dt->shared->version << 4));
+    *hdr++ = (uint8_t)(((unsigned)(cur_dt->shared->type) & 0x0f) | (cur_dt->shared->version << 4));
     *hdr++ = (uint8_t)((flags >> 0) & 0xff);
     *hdr++ = (uint8_t)((flags >> 8) & 0xff);
     *hdr++ = (uint8_t)((flags >> 16) & 0xff);
 
 done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_encode_start() */
+
+/*-------------------------------------------------------------------------
+ * Function:	H5O__dtype_encode_resume
+ *
+ * Purpose:	Continues encoding the enum or compound datatype of FRAME after
+ *		its base datatype (enum) or previous member (compound) was
+ *		encoded.  For a compound datatype, encodes the next member's
+ *		name and offset and returns the member's datatype in *child.
+ *		*done is set when nothing is left to encode for the frame.
+ *
+ * Return:	Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5O__dtype_encode_resume(uint8_t **pp, H5O_dtype_encode_frame_t *frame, const H5T_t **child /*out*/,
+                         bool *done /*out*/)
+{
+    const H5T_t *cur_dt = frame->dt;
+    unsigned     i;
+    size_t       n, z;
+    herr_t       ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_PACKAGE_NOERR
+
+    *child = NULL;
+    *done  = false;
+
+    if (cur_dt->shared->type == H5T_ENUM) {
+        /* Names, each a multiple of eight bytes */
+        for (i = 0; i < cur_dt->shared->u.enumer.nmembs; i++) {
+            /* Name */
+            strcpy((char *)(*pp), cur_dt->shared->u.enumer.name[i]);
+
+            /* Version 3 of the datatype message removed the padding to multiple of 8 bytes */
+            n = strlen(cur_dt->shared->u.enumer.name[i]);
+            if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+                *pp += n + 1;
+            else {
+                /* Pad to multiple of 8 bytes */
+                for (z = n + 1; z % 8; z++)
+                    (*pp)[z] = '\0';
+                *pp += z;
+            } /* end else */
+        }     /* end for */
+
+        /* Values */
+        H5MM_memcpy(*pp, cur_dt->shared->u.enumer.value,
+                    cur_dt->shared->u.enumer.nmembs * cur_dt->shared->parent->shared->size);
+        *pp += cur_dt->shared->u.enumer.nmembs * cur_dt->shared->parent->shared->size;
+        *done = true;
+    }
+    else {
+        const H5T_cmemb_t *memb;
+
+        assert(cur_dt->shared->type == H5T_COMPOUND);
+        assert(frame->next_memb < cur_dt->shared->u.compnd.nmembs);
+        memb = &cur_dt->shared->u.compnd.memb[frame->next_memb++];
+
+        /* Sanity check */
+        /* (compound datatypes w/array members must be encoded w/version >= 2) */
+        assert(memb->type->shared->type != H5T_ARRAY || cur_dt->shared->version >= H5O_DTYPE_VERSION_2);
+
+        /* Check that the version is at least as great as the member */
+        assert(cur_dt->shared->version >= memb->type->shared->version);
+
+        /* Name */
+        strcpy((char *)(*pp), memb->name);
+
+        /* Version 3 of the datatype message removed the padding to multiple of 8 bytes */
+        n = strlen(memb->name);
+        if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+            *pp += n + 1;
+        else {
+            /* Pad name to multiple of 8 bytes */
+            for (z = n + 1; z % 8; z++)
+                (*pp)[z] = '\0';
+            *pp += z;
+        } /* end else */
+
+        /* Member offset */
+        /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
+        if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+            UINT32ENCODE_VAR(*pp, (uint32_t)memb->offset, frame->offset_nbytes);
+        else
+            UINT32ENCODE(*pp, memb->offset);
+
+        /* If we don't have any array fields, write out the old style
+         * member information, for better backward compatibility
+         * Write out all zeros for the array information, though...
+         */
+        if (cur_dt->shared->version == H5O_DTYPE_VERSION_1) {
+            unsigned j;
+
+            /* Dimensionality */
+            *(*pp)++ = 0;
+
+            /* Reserved */
+            *(*pp)++ = 0;
+            *(*pp)++ = 0;
+            *(*pp)++ = 0;
+
+            /* Dimension permutation */
+            UINT32ENCODE(*pp, 0);
+
+            /* Reserved */
+            UINT32ENCODE(*pp, 0);
+
+            /* Dimensions */
+            for (j = 0; j < 4; j++)
+                UINT32ENCODE(*pp, 0);
+        } /* end if */
+
+        *child = memb->type;
+        if (frame->next_memb == cur_dt->shared->u.compnd.nmembs)
+            *done = true;
+    }
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5O__dtype_encode_resume() */
+
+/*-------------------------------------------------------------------------
+ * Function:	H5O__dtype_encode_helper
+ *
+ * Purpose:	Encodes a datatype.  Nested datatypes are encoded iteratively
+ *		with an explicit stack, so the nesting depth of the datatype
+ *		does not consume C stack.
+ *
+ * Return:	Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5O__dtype_encode_helper(uint8_t **pp, const H5T_t *dt)
+{
+    H5O_dtype_encode_frame_t  inline_stack[H5O_DTYPE_ENCODE_INLINE_FRAMES];
+    H5O_dtype_encode_frame_t *stack     = inline_stack;
+    size_t                    depth     = 0;
+    size_t                    alloc     = H5O_DTYPE_ENCODE_INLINE_FRAMES;
+    const H5T_t              *cur_dt    = dt;
+    herr_t                    ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    /* check args */
+    assert(pp && *pp);
+    assert(dt);
+
+    while (cur_dt || depth > 0) {
+        const H5T_t *child = NULL; /* Datatype to encode next */
+
+        if (cur_dt) {
+            if (H5O__dtype_encode_start(pp, cur_dt, &child) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode datatype");
+
+            /* Enum and compound datatypes have more to encode after this step */
+            if ((cur_dt->shared->type == H5T_ENUM) ||
+                (cur_dt->shared->type == H5T_COMPOUND && cur_dt->shared->u.compnd.nmembs > 0)) {
+                if (depth == alloc) {
+                    H5O_dtype_encode_frame_t *new_stack;
+
+                    if (alloc > SIZE_MAX / 2 / sizeof(H5O_dtype_encode_frame_t))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype encode stack too large");
+
+                    if (stack == inline_stack) {
+                        if (NULL == (new_stack = (H5O_dtype_encode_frame_t *)H5MM_malloc(
+                                         2 * alloc * sizeof(H5O_dtype_encode_frame_t))))
+                            HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
+                        H5MM_memcpy(new_stack, inline_stack, depth * sizeof(H5O_dtype_encode_frame_t));
+                    }
+                    else if (NULL == (new_stack = (H5O_dtype_encode_frame_t *)H5MM_realloc(
+                                          stack, 2 * alloc * sizeof(H5O_dtype_encode_frame_t))))
+                        HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
+
+                    stack = new_stack;
+                    alloc *= 2;
+                }
+
+                stack[depth].dt            = cur_dt;
+                stack[depth].next_memb     = 0;
+                stack[depth].offset_nbytes = 0;
+                if (cur_dt->shared->type == H5T_COMPOUND)
+                    stack[depth].offset_nbytes = H5VM_limit_enc_size((uint64_t)cur_dt->shared->size);
+                depth++;
+            }
+        }
+        else {
+            bool frame_done = false;
+
+            if (H5O__dtype_encode_resume(pp, &stack[depth - 1], &child, &frame_done) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTENCODE, FAIL, "unable to encode datatype");
+            if (frame_done)
+                depth--;
+        }
+
+        cur_dt = child;
+    }
+
+done:
+    if (stack != inline_stack)
+        H5MM_xfree(stack);
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5O__dtype_encode_helper() */
 
@@ -1647,123 +2033,167 @@ done:
     success.  (Not counting the message type or size fields, only the data
     portion of the message).  It doesn't take into account alignment.
 --------------------------------------------------------------------------*/
-static size_t
-H5O__dtype_size(const H5F_t *f, const void *_mesg)
-{
-    const H5T_t *dt = (const H5T_t *)_mesg;
-    unsigned     u;             /* Local index variable */
-    size_t       ret_value = 0; /* Return value */
+#define H5O_DTYPE_SIZE_INLINE_FRAMES 16
 
-    FUNC_ENTER_PACKAGE_NOERR
+static size_t
+H5O__dtype_size(const H5F_t H5_ATTR_NDEBUG_UNUSED *f, const void *_mesg)
+{
+    const H5T_t  *inline_stack[H5O_DTYPE_SIZE_INLINE_FRAMES];
+    const H5T_t **stack     = inline_stack;
+    size_t        depth     = 0;
+    size_t        alloc     = H5O_DTYPE_SIZE_INLINE_FRAMES;
+    const H5T_t  *cur_dt    = (const H5T_t *)_mesg;
+    size_t        ret_value = 0; /* Return value */
+
+    FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(dt);
+    assert(cur_dt);
 
-    /* Set the common size information */
-    ret_value = 4 + /* Type, class & flags */
-                4;  /* Size of datatype */
+    while (cur_dt) {
+        const H5T_t *next = NULL; /* Datatype to size next */
+        unsigned     u;           /* Local index variable */
 
-    /* Add in the property field length for each datatype class */
-    switch (dt->shared->type) {
-        case H5T_INTEGER:
-            ret_value += 4;
-            break;
+        /* Set the common size information */
+        ret_value += 4 + /* Type, class & flags */
+                     4;  /* Size of datatype */
 
-        case H5T_FLOAT:
-            ret_value += 12;
-            break;
+        /* Add in the property field length for each datatype class */
+        switch (cur_dt->shared->type) {
+            case H5T_INTEGER:
+                ret_value += 4;
+                break;
 
-        case H5T_TIME:
-            ret_value += 2;
-            break;
+            case H5T_FLOAT:
+                ret_value += 12;
+                break;
 
-        case H5T_BITFIELD:
-            ret_value += 4;
-            break;
+            case H5T_TIME:
+                ret_value += 2;
+                break;
 
-        case H5T_OPAQUE:
-            ret_value += (strlen(dt->shared->u.opaque.tag) + 7) & (H5T_OPAQUE_TAG_MAX - 8);
-            break;
+            case H5T_BITFIELD:
+                ret_value += 4;
+                break;
 
-        case H5T_COMPOUND: {
-            unsigned offset_nbytes; /* Size needed to encode member offsets */
+            case H5T_OPAQUE:
+                ret_value += (strlen(cur_dt->shared->u.opaque.tag) + 7) & (H5T_OPAQUE_TAG_MAX - 8);
+                break;
 
-            /* Compute the # of bytes required to store a member offset */
-            offset_nbytes = H5VM_limit_enc_size((uint64_t)dt->shared->size);
+            case H5T_COMPOUND: {
+                unsigned offset_nbytes; /* Size needed to encode member offsets */
 
-            /* Compute the total size needed to encode compound datatype */
-            for (u = 0; u < dt->shared->u.compnd.nmembs; u++) {
-                size_t name_len; /* Length of field's name */
+                /* Compute the # of bytes required to store a member offset */
+                offset_nbytes = H5VM_limit_enc_size((uint64_t)cur_dt->shared->size);
 
-                /* Get length of field's name */
-                name_len = strlen(dt->shared->u.compnd.memb[u].name);
+                /* Compute the total size needed to encode compound datatype */
+                for (u = 0; u < cur_dt->shared->u.compnd.nmembs; u++) {
+                    size_t name_len; /* Length of field's name */
 
-                /* Versions of the format >= 3 don't pad out the name */
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    ret_value += name_len + 1;
-                else
-                    ret_value += ((name_len + 8) / 8) * 8;
+                    /* Get length of field's name */
+                    name_len = strlen(cur_dt->shared->u.compnd.memb[u].name);
 
-                /* Check for encoding array datatype or using the latest file format */
-                /* (starting with version 3 of the datatype message, use the minimum # of bytes required) */
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    ret_value += offset_nbytes; /*member offset*/
-                else if (dt->shared->version == H5O_DTYPE_VERSION_2)
-                    ret_value += 4; /*member offset*/
-                else
-                    ret_value += 4 + /*member offset*/
-                                 1 + /*dimensionality*/
-                                 3 + /*reserved*/
-                                 4 + /*permutation*/
-                                 4 + /*reserved*/
-                                 16; /*dimensions*/
-                ret_value += H5O__dtype_size(f, dt->shared->u.compnd.memb[u].type);
-            } /* end for */
-        } break;
+                    /* Versions of the format >= 3 don't pad out the name */
+                    if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+                        ret_value += name_len + 1;
+                    else
+                        ret_value += ((name_len + 8) / 8) * 8;
 
-        case H5T_ENUM:
-            ret_value += H5O__dtype_size(f, dt->shared->parent);
-            for (u = 0; u < dt->shared->u.enumer.nmembs; u++) {
-                size_t name_len; /* Length of field's name */
+                    /* (starting with version 3 of the datatype message, use the minimum # of bytes
+                     * required) */
+                    if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+                        ret_value += offset_nbytes; /*member offset*/
+                    else if (cur_dt->shared->version == H5O_DTYPE_VERSION_2)
+                        ret_value += 4; /*member offset*/
+                    else
+                        ret_value += 4 + /*member offset*/
+                                     1 + /*dimensionality*/
+                                     3 + /*reserved*/
+                                     4 + /*permutation*/
+                                     4 + /*reserved*/
+                                     16; /*dimensions*/
 
-                /* Get length of field's name */
-                name_len = strlen(dt->shared->u.enumer.name[u]);
+                    /* Member 0 is sized next; the others wait on the stack, last one deepest */
+                    if (u > 0) {
+                        if (depth == alloc) {
+                            const H5T_t **new_stack;
 
-                /* Versions of the format >= 3 don't pad out the name */
-                if (dt->shared->version >= H5O_DTYPE_VERSION_3)
-                    ret_value += name_len + 1;
-                else
-                    ret_value += ((name_len + 8) / 8) * 8;
-            } /* end for */
-            ret_value += dt->shared->u.enumer.nmembs * dt->shared->parent->shared->size;
-            break;
+                            if (alloc > SIZE_MAX / 2 / sizeof(const H5T_t *))
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, 0, "datatype size stack too large");
 
-        case H5T_VLEN:
-            ret_value += H5O__dtype_size(f, dt->shared->parent);
-            break;
+                            if (stack == inline_stack) {
+                                if (NULL == (new_stack = (const H5T_t **)H5MM_malloc(2 * alloc *
+                                                                                     sizeof(const H5T_t *))))
+                                    HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
+                                H5MM_memcpy(new_stack, inline_stack, depth * sizeof(const H5T_t *));
+                            }
+                            else if (NULL == (new_stack = (const H5T_t **)H5MM_realloc(
+                                                  stack, 2 * alloc * sizeof(const H5T_t *))))
+                                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
 
-        case H5T_ARRAY:
-            ret_value += 1; /* ndims */
-            if (dt->shared->version < H5O_DTYPE_VERSION_3)
-                ret_value += 3;                         /* reserved bytes*/
-            ret_value += 4 * dt->shared->u.array.ndims; /* dimensions */
-            if (dt->shared->version < H5O_DTYPE_VERSION_3)
-                ret_value += 4 * dt->shared->u.array.ndims; /* dimension permutations */
-            ret_value += H5O__dtype_size(f, dt->shared->parent);
-            break;
+                            stack = new_stack;
+                            alloc *= 2;
+                        }
+                        stack[depth++] = cur_dt->shared->u.compnd.memb[u].type;
+                    }
+                } /* end for */
 
-        case H5T_COMPLEX:
-            ret_value += H5O__dtype_size(f, dt->shared->parent);
-            break;
+                if (cur_dt->shared->u.compnd.nmembs > 0)
+                    next = cur_dt->shared->u.compnd.memb[0].type;
+            } break;
 
-        case H5T_NO_CLASS:
-        case H5T_STRING:
-        case H5T_REFERENCE:
-        case H5T_NCLASSES:
-        default:
-            /*no properties */
-            break;
-    } /* end switch */
+            case H5T_ENUM:
+                for (u = 0; u < cur_dt->shared->u.enumer.nmembs; u++) {
+                    size_t name_len; /* Length of field's name */
+
+                    /* Get length of field's name */
+                    name_len = strlen(cur_dt->shared->u.enumer.name[u]);
+
+                    /* Versions of the format >= 3 don't pad out the name */
+                    if (cur_dt->shared->version >= H5O_DTYPE_VERSION_3)
+                        ret_value += name_len + 1;
+                    else
+                        ret_value += ((name_len + 8) / 8) * 8;
+                } /* end for */
+                ret_value += cur_dt->shared->u.enumer.nmembs * cur_dt->shared->parent->shared->size;
+                next = cur_dt->shared->parent;
+                break;
+
+            case H5T_VLEN:
+                next = cur_dt->shared->parent;
+                break;
+
+            case H5T_ARRAY:
+                ret_value += 1; /* ndims */
+                if (cur_dt->shared->version < H5O_DTYPE_VERSION_3)
+                    ret_value += 3;                             /* reserved bytes*/
+                ret_value += 4 * cur_dt->shared->u.array.ndims; /* dimensions */
+                if (cur_dt->shared->version < H5O_DTYPE_VERSION_3)
+                    ret_value += 4 * cur_dt->shared->u.array.ndims; /* dimension permutations */
+                next = cur_dt->shared->parent;
+                break;
+
+            case H5T_COMPLEX:
+                next = cur_dt->shared->parent;
+                break;
+
+            case H5T_NO_CLASS:
+            case H5T_STRING:
+            case H5T_REFERENCE:
+            case H5T_NCLASSES:
+            default:
+                /*no properties */
+                break;
+        } /* end switch */
+
+        cur_dt = next;
+        if (!cur_dt && depth > 0)
+            cur_dt = stack[--depth];
+    }
+
+done:
+    if (stack != inline_stack)
+        H5MM_xfree(stack);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* H5O__dtype_size() */

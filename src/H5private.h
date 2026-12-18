@@ -371,7 +371,11 @@
  * Only needed where ssize_t isn't a thing (e.g., Windows)
  */
 #ifndef SSIZE_MAX
-#define SSIZE_MAX SSIZE_T_MAX
+#ifdef MAXSSIZE_T
+#define SSIZE_MAX ((ssize_t)MAXSSIZE_T)
+#else
+#define SSIZE_MAX ((ssize_t)(SIZE_MAX >> 1))
+#endif
 #endif
 
 /*
