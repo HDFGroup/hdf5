@@ -1,0 +1,26 @@
+docs/INSTALL_CMake_options.md
+  s_f4d71784b34007::t_859d5de5c591b7 390
+  s_f4d71784b34007::t_cbb1f59ad2e944 384
+utils/subfiling_vfd/CMakeLists.txt
+  s_f4d71784b34007::t_e1dd261c7fd6c3 5-7
+release_docs/CHANGELOG.md
+  s_f4d71784b34007::t_f711a517f297b1 229-230
+utils/subfiling_vfd/h5fuse.in
+  s_f4d71784b34007::t_7578f27ca1fdc9 39,83,85-86,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "92412d0adc3b008089386fb7d09b1febece42ffe",
+  "prompts": {},
+  "sessions": {
+    "s_f4d71784b34007": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ffdb11ad-10ba-4608-89b9-94beacefe6ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
