@@ -196,6 +196,7 @@ H5T__reverse_order(uint8_t *rev, uint8_t *s, const H5T_t *dtype)
         order = dtype->shared->parent->shared->u.atomic.order;
 
     /* An odd size cannot be VAX-swapped in 2-byte units; treat it as a plain copy */
+    assert(H5T_ORDER_VAX != order || (size % 2) == 0);
     if (H5T_ORDER_VAX == order && (size % 2) == 0) {
         for (size_t i = 0; i < size; i += 2) {
             rev[i]     = s[(size - 2) - i];
@@ -903,6 +904,15 @@ H5T__conv_check_float(const H5T_t *dt)
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "floating-point precision is zero");
     if (((uint64_t)atomic->offset + atomic->prec) > ((uint64_t)dt->shared->size * 8))
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "floating-point offset+precision out of bounds");
+    if (atomic->u.f.sign < atomic->offset ||
+        (uint64_t)atomic->u.f.sign >= (uint64_t)atomic->offset + atomic->prec)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit outside the significant bits");
+    if (atomic->u.f.epos < atomic->offset ||
+        (uint64_t)atomic->u.f.epos + atomic->u.f.esize > (uint64_t)atomic->offset + atomic->prec)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent field outside the significant bits");
+    if (atomic->u.f.mpos < atomic->offset ||
+        (uint64_t)atomic->u.f.mpos + atomic->u.f.msize > (uint64_t)atomic->offset + atomic->prec)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa field outside the significant bits");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)

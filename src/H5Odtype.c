@@ -110,6 +110,9 @@ const H5O_msg_class_t H5O_MSG_DTYPE[1] = {{
  */
 #define H5O_DTYPE_MAX_DEPTH 64
 
+/* Maximum number of dimensions of a version 1 compound array member */
+#define H5O_DTYPE_COMPND_V1_MAX_NDIMS 4
+
 /*-------------------------------------------------------------------------
  * Function:    H5O__dtype_decode_helper_recurse
  *
@@ -127,6 +130,8 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
 {
     unsigned flags;
     unsigned version;
+    char    *memb_name = NULL; /* Member name not yet owned by dt */
+    H5T_t   *temp_type = NULL; /* Member datatype not yet owned by dt */
     htri_t   ret_value = false;
 
     FUNC_ENTER_PACKAGE
@@ -276,6 +281,20 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                 ((uint64_t)dt->shared->size * 8))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa range out of bounds");
 
+            /* All fields must lie within the significant bits [offset, offset + prec) */
+            if (dt->shared->u.atomic.u.f.sign < dt->shared->u.atomic.offset ||
+                (uint64_t)dt->shared->u.atomic.u.f.sign >=
+                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit outside the significant bits");
+            if (dt->shared->u.atomic.u.f.epos < dt->shared->u.atomic.offset ||
+                (uint64_t)dt->shared->u.atomic.u.f.epos + dt->shared->u.atomic.u.f.esize >
+                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent field outside the significant bits");
+            if (dt->shared->u.atomic.u.f.mpos < dt->shared->u.atomic.offset ||
+                (uint64_t)dt->shared->u.atomic.u.f.mpos + dt->shared->u.atomic.u.f.msize >
+                    (uint64_t)dt->shared->u.atomic.offset + dt->shared->u.atomic.prec)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa field outside the significant bits");
+
             if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 4, p_end))
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
             UINT32DECODE(*pp, dt->shared->u.atomic.u.f.ebias);
@@ -397,9 +416,8 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                 size_t   actual_name_length = 0; /* Actual length of name */
                 unsigned ndims              = 0; /* Number of dimensions of the array field */
                 htri_t   can_upgrade;            /* Whether we can upgrade this type's version */
-                hsize_t  dim[4];                 /* Dimensions of the array */
-                H5T_t   *array_dt;               /* Temporary pointer to the array datatype */
-                H5T_t   *temp_type;              /* Temporary pointer to the field's datatype */
+                hsize_t  dim[H5O_DTYPE_COMPND_V1_MAX_NDIMS]; /* Dimensions of the array */
+                H5T_t   *array_dt; /* Temporary pointer to the array datatype */
                 unsigned memb_idx;               /* Local index counter */
                 size_t   memb_offset;            /* Offset of the current member */
 
@@ -432,8 +450,7 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                                     (const char *)*pp, memb_idx, dt->shared->u.compnd.nmembs);
 
                 /* Decode the field name */
-                if (NULL == (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                 H5MM_xstrdup((const char *)*pp)))
+                if (NULL == (memb_name = H5MM_xstrdup((const char *)*pp)))
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL,
                                 "can't duplicate compound member name string");
 
@@ -482,12 +499,9 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                     ndims = *(*pp)++;
 
                     /* Check that ndims is valid */
-                    if (ndims > 4) {
-                        dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                            H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                    if (ndims > H5O_DTYPE_COMPND_V1_MAX_NDIMS)
                         HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL,
                                     "invalid number of dimensions for array");
-                    }
 
                     /* Skip reserved bytes */
                     if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, 3, p_end))
@@ -508,47 +522,29 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                     *pp += 4;
 
                     /* Decode array dimension sizes */
-                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (4 * 4), p_end))
+                    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, (H5O_DTYPE_COMPND_V1_MAX_NDIMS * 4), p_end))
                         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
                                     "ran off end of input buffer while decoding");
-                    for (int i = 0; i < 4; i++)
+                    for (int i = 0; i < H5O_DTYPE_COMPND_V1_MAX_NDIMS; i++)
                         UINT32DECODE(*pp, dim[i]);
                 }
 
                 /* Allocate space for the field's datatype */
-                if (NULL == (temp_type = H5T__alloc())) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                if (NULL == (temp_type = H5T__alloc()))
                     HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "memory allocation failed");
-                }
 
                 /* Decode the field's datatype information */
                 if ((can_upgrade = H5O__dtype_decode_helper_recurse(ioflags, pp, temp_type, skip, p_end,
-                                                                    depth + 1)) < 0) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                    if (H5T_close_real(temp_type) < 0)
-                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+                                                                    depth + 1)) < 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "unable to decode member type");
-                }
-                if (temp_type->shared->size == 0) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                    if (H5T_close_real(temp_type) < 0)
-                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+                if (temp_type->shared->size == 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL, "type size can't be zero");
-                }
                 /* Written to avoid overflow of offset + size on 32-bit size_t */
                 memb_offset = dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset;
                 if (memb_offset > dt->shared->size ||
-                    temp_type->shared->size > (dt->shared->size - memb_offset)) {
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                        H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                    if (H5T_close_real(temp_type) < 0)
-                        HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+                    temp_type->shared->size > (dt->shared->size - memb_offset))
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
                                 "member type extends outside its parent compound type");
-                }
 
                 /* Upgrade the version if we can and it is necessary */
                 if (can_upgrade && temp_type->shared->version > version) {
@@ -564,48 +560,28 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                     if (ndims > 0) {
                         /* Validate decoded dims */
                         for (unsigned u = 0; u < ndims; u++)
-                            if (!(dim[u] > 0)) {
-                                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                    H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                                if (H5T_close_real(temp_type) < 0)
-                                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
-                                                "can't release datatype info");
+                            if (!(dim[u] > 0))
                                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL,
                                             "zero-sized dimension specified");
-                            }
 
                         /* Create the array datatype for the field */
-                        if ((array_dt = H5T__array_create(temp_type, ndims, dim)) == NULL) {
-                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                            if (H5T_close_real(temp_type) < 0)
-                                HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
-                                            "can't release datatype info");
+                        if ((array_dt = H5T__array_create(temp_type, ndims, dim)) == NULL)
                             HGOTO_ERROR(H5E_DATATYPE, H5E_CANTREGISTER, FAIL,
                                         "unable to create array datatype");
-                        }
 
-                        /* Close the base type for the array */
+                        /* Close the base type for the array; the array type now holds
+                         * its own copy, so the array type becomes the field's type */
                         if (H5T_close_real(temp_type) < 0) {
-                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
+                            temp_type = array_dt;
                             HGOTO_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
                         }
-
-                        /* Make the array type the type that is set for the field */
                         temp_type = array_dt;
 
                         /* The array member as a whole must fit in the parent compound */
                         if (memb_offset > dt->shared->size ||
-                            temp_type->shared->size > (dt->shared->size - memb_offset)) {
-                            dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name =
-                                H5MM_xfree(dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name);
-                            if (H5T_close_real(temp_type) < 0)
-                                HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL,
-                                            "can't release datatype info");
+                            temp_type->shared->size > (dt->shared->size - memb_offset))
                             HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
                                         "member type extends outside its parent compound type");
-                        }
 
                         /* Reset array version if NOCHANGE is specified (i.e. h5debug) */
                         if (*ioflags & H5O_DECODEIO_NOCHANGE)
@@ -632,31 +608,29 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                 if (temp_type->shared->force_conv == true)
                     dt->shared->force_conv = true;
 
-                /* Member size */
-                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size = temp_type->shared->size;
-                dt->shared->u.compnd.memb_size += temp_type->shared->size;
-
-                /* Set the field datatype (finally :-) */
-                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].type = temp_type;
-
                 /* Check if this field overlaps with a prior field
-                 * (probably indicates that the file is corrupt)
+                 * (probably indicates that the file is corrupt).  Each member's
+                 * offset + size was already checked to be <= dt->shared->size, so
+                 * the sums below cannot overflow.
                  */
-                if (dt->shared->u.compnd.nmembs > 0 &&
-                    dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset < max_memb_pos) {
+                if (dt->shared->u.compnd.nmembs > 0 && memb_offset < max_memb_pos) {
                     for (unsigned u = 0; u < dt->shared->u.compnd.nmembs; u++)
-                        if ((dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset >=
-                                 dt->shared->u.compnd.memb[u].offset &&
-                             dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset <
+                        if ((memb_offset >= dt->shared->u.compnd.memb[u].offset &&
+                             memb_offset <
                                  (dt->shared->u.compnd.memb[u].offset + dt->shared->u.compnd.memb[u].size)) ||
-                            (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset <
-                                 dt->shared->u.compnd.memb[u].offset &&
-                             (dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].offset +
-                              dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size) >
-                                 dt->shared->u.compnd.memb[u].offset))
+                            (memb_offset < dt->shared->u.compnd.memb[u].offset &&
+                             (memb_offset + temp_type->shared->size) > dt->shared->u.compnd.memb[u].offset))
                             HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, FAIL,
                                         "member overlaps with previous member");
                 }
+
+                /* All checks passed: transfer ownership of the name and type to dt */
+                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].name = memb_name;
+                memb_name                                                   = NULL;
+                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].size = temp_type->shared->size;
+                dt->shared->u.compnd.memb_size += temp_type->shared->size;
+                dt->shared->u.compnd.memb[dt->shared->u.compnd.nmembs].type = temp_type;
+                temp_type                                                   = NULL;
 
                 /* Update the maximum member position covered */
                 max_memb_pos =
@@ -738,6 +712,10 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
             H5O_DTYPE_CHECK_VERSION(dt, version, dt->shared->parent->shared->version, ioflags, "enum", FAIL)
 
             /* Allocate name and value arrays */
+            if (nmembs > SIZE_MAX / sizeof(char *))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "enum name table size overflows");
+            if (nmembs > SIZE_MAX / dt->shared->parent->shared->size)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "enum value table size overflows");
             if (NULL == (dt->shared->u.enumer.name = (char **)H5MM_calloc(nmembs * sizeof(char *))) ||
                 NULL == (dt->shared->u.enumer.value =
                              (uint8_t *)H5MM_calloc(nmembs * dt->shared->parent->shared->size)))
@@ -772,8 +750,7 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
 
                 if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *pp, actual_name_length, p_end))
                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-                if (NULL == (dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] =
-                                 H5MM_xstrdup((const char *)*pp)))
+                if (NULL == (memb_name = H5MM_xstrdup((const char *)*pp)))
                     HGOTO_ERROR(H5E_RESOURCE, H5E_CANTCOPY, FAIL, "can't duplicate enum name string");
 
                 /* Version 3 of the datatype message eliminated the padding to multiple of 8 bytes */
@@ -791,6 +768,10 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
                                     "ran off end of input buffer while decoding");
                     *pp += ((actual_name_length + 8) / 8) * 8;
                 }
+
+                /* Transfer ownership of the name to dt */
+                dt->shared->u.enumer.name[dt->shared->u.enumer.nmembs] = memb_name;
+                memb_name                                              = NULL;
             }
             if (dt->shared->u.enumer.nmembs != nmembs)
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "incorrect number of enum members decoded");
@@ -986,11 +967,17 @@ H5O__dtype_decode_helper_recurse(unsigned *ioflags /*in,out*/, const uint8_t **p
 
 done:
     /* Cleanup on error */
-    if (ret_value < 0)
+    if (ret_value < 0) {
+        /* Release a member name and type that dt does not own yet */
+        memb_name = (char *)H5MM_xfree(memb_name);
+        if (temp_type && H5T_close_real(temp_type) < 0)
+            HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+
         /* Release (reset) dt but do not free it - leave it as an empty datatype as was the case on
          * function entry */
         if (H5T__free(dt) < 0)
             HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, FAIL, "can't release datatype info");
+    }
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5O__dtype_decode_helper_recurse() */

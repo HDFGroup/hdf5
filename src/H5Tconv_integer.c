@@ -885,7 +885,7 @@ padding:
                 size_t  tsize = dst_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = d[i];
                     tmp2 = d[i + 1];
 

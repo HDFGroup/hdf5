@@ -3947,19 +3947,26 @@ H5T_decode(size_t buf_size, const unsigned char *buf)
     if (NULL == (f = H5F_fake_alloc((uint8_t)0)))
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL, "can't allocate fake file struct");
 
-    if (buf_size != SIZE_MAX && H5_IS_BUFFER_OVERFLOW(buf, 1, buf + buf_size - 1))
+    assert(buf);
+
+    /* The envelope is the message ID and encoding version (2 bytes) */
+    if (buf_size != SIZE_MAX && buf_size < 2)
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "buffer too small to be datatype message");
 
     /* Decode the type of the information */
     if (*buf++ != H5O_DTYPE_ID)
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "not an encoded datatype");
 
-    if (buf_size != SIZE_MAX && H5_IS_BUFFER_OVERFLOW(buf, 1, buf + buf_size - 1))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "buffer too small to be datatype message");
-
     /* Decode the version of the datatype information */
     if (*buf++ != H5T_ENCODE_VERSION)
         HGOTO_ERROR(H5E_DATATYPE, H5E_VERSION, NULL, "unknown version of encoded datatype");
+
+    /* The message decoder must not see the envelope bytes as message data */
+    if (buf_size != SIZE_MAX) {
+        buf_size -= 2;
+        if (0 == buf_size)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_BADMESG, NULL, "buffer too small to be datatype message");
+    }
 
     /* Decode the serialized datatype message */
     if (NULL == (ret_value = (H5T_t *)H5O_msg_decode(f, NULL, H5O_DTYPE_ID, buf_size, buf)))
@@ -7512,10 +7519,10 @@ H5T_is_numeric_with_unusual_unused_bits(const H5T_t *dt)
         H5T_BITFIELD == dt->shared->type) {
 
         /* Has unused bits? */
-        if (dt->shared->size > 1 && dt->shared->u.atomic.prec < (dt->shared->size * 8))
+        if (dt->shared->size > 1 && (uint64_t)dt->shared->u.atomic.prec < ((uint64_t)dt->shared->size * 8))
             /* Unused bits are unusually large? */
-            ret_value =
-                (dt->shared->size * 8) > (2 * (dt->shared->u.atomic.prec + dt->shared->u.atomic.offset));
+            ret_value = ((uint64_t)dt->shared->size * 8) >
+                        ((uint64_t)2 * ((uint64_t)dt->shared->u.atomic.prec + dt->shared->u.atomic.offset));
     }
 
     FUNC_LEAVE_NOAPI(ret_value)

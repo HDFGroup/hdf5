@@ -14425,34 +14425,69 @@ dtype_put_f32(uint8_t *buf, size_t pos, unsigned version, unsigned offset, unsig
 static bool
 dtype_decode_rejected(const uint8_t *buf, size_t len)
 {
-    uint8_t enc[1032];
-    hid_t   tid;
-
-    if (len + 2 > sizeof(enc)) {
-        fprintf(stderr, "dtype_decode_rejected: message too large for test buffer\n");
-        abort();
-    }
+    uint8_t *enc;
+    hid_t    tid;
 
     /* H5Tdecode2() expects the H5Tencode() envelope: object header message ID
-     * and encoding version, followed by the raw datatype message.  H5T_decode()
-     * skips the 2 envelope bytes without reducing the size, so passing len makes
-     * the message end exactly at the end of the data. */
-    enc[0] = 0x03; /* H5O_DTYPE_ID */
-    enc[1] = 0x00; /* H5T_ENCODE_VERSION */
+     * and encoding version, followed by the raw datatype message.  The buffer
+     * is exactly sized so that a read past its end is caught by AddressSanitizer. */
+    if (NULL == (enc = (uint8_t *)malloc(len + 2))) {
+        fprintf(stderr, "dtype_decode_rejected: out of memory\n");
+        abort();
+    }
+    enc[0] = H5O_DTYPE_ID;
+    enc[1] = 0; /* H5T_ENCODE_VERSION */
     memcpy(enc + 2, buf, len);
-    enc[2 + len] = 0;
-    enc[3 + len] = 0;
 
     H5E_BEGIN_TRY
     {
-        tid = H5Tdecode2(enc, len);
+        tid = H5Tdecode2(enc, len + 2);
     }
     H5E_END_TRY
+    free(enc);
     if (tid >= 0) {
         H5Tclose(tid);
         return false;
     }
     return true;
+}
+
+/* Expected memory bytes of a VAX floating-point value of 'size' bytes whose
+ * little-endian logical value has 'bits' in its low 32 bits: the 16-bit words
+ * are stored in reverse order. */
+static void
+vax_expected_bytes(uint32_t bits, size_t size, uint8_t *out)
+{
+    uint8_t le[16];
+
+    memset(le, 0, sizeof(le));
+    for (size_t i = 0; i < 4 && i < size; i++)
+        le[i] = (uint8_t)(bits >> (8 * i));
+    for (size_t i = 0; i < size; i += 2) {
+        out[i]     = le[(size - 2) - i];
+        out[i + 1] = le[(size - 1) - i];
+    }
+}
+
+/* Convert one element in place and compare the result with the expected bytes */
+static bool
+convert_matches(hid_t src, hid_t dst, const uint8_t *in, size_t in_len, const uint8_t *expect,
+                size_t expect_len)
+{
+    uint8_t cbuf[32];
+
+    memset(cbuf, 0, sizeof(cbuf));
+    memcpy(cbuf, in, in_len);
+    if (H5Tconvert(src, dst, 1, cbuf, NULL, H5P_DEFAULT) < 0)
+        return false;
+    return 0 == memcmp(cbuf, expect, expect_len);
+}
+
+static void
+put_le32(uint8_t *out, uint32_t v)
+{
+    for (int i = 0; i < 4; i++)
+        out[i] = (uint8_t)(v >> (8 * i));
 }
 
 /*-------------------------------------------------------------------------
@@ -14563,8 +14598,10 @@ test_decode_structural_bounds(void)
         FAIL_PUTS_ERROR("even sized VAX float was rejected");
 
     /* Nesting: chains of variable-length wrappers around an integer */
-    for (int depth = 60; depth <= 70; depth += 5) {
-        bool rejected;
+    for (int d = 0; d < 5; d++) {
+        const int depths[5] = {60, 63, 64, 65, 70};
+        int       depth     = depths[d];
+        bool      rejected;
 
         pos = 0;
         for (int i = 0; i < depth; i++)
@@ -14577,6 +14614,217 @@ test_decode_structural_bounds(void)
             FAIL_PUTS_ERROR("nested datatype beyond the depth limit was accepted");
     }
 
+    /* Envelope shorter than or equal to the 2-byte header, and a truncated message */
+    {
+        const uint8_t hdr[3] = {H5O_DTYPE_ID, 0, 0x11};
+
+        for (size_t len = 0; len <= 3; len++) {
+            uint8_t *enc = (uint8_t *)malloc(len > 0 ? len : 1);
+
+            if (NULL == enc)
+                TEST_ERROR;
+            memcpy(enc, hdr, len);
+            H5E_BEGIN_TRY
+            {
+                tid = H5Tdecode2(enc, len);
+            }
+            H5E_END_TRY
+            free(enc);
+            if (tid >= 0) {
+                snprintf(msg, sizeof(msg), "decode of a %zu byte buffer succeeded", len);
+                H5Tclose(tid);
+                tid = H5I_INVALID_HID;
+                FAIL_PUTS_ERROR(msg);
+            }
+        }
+    }
+
+    /* Standalone array whose dimension product overflows, or does not match the size */
+    for (int variant = 0; variant < 2; variant++) {
+        const uint32_t dims[2][4] = {{0x10000, 0x10000, 0x10000, 0x10000}, {0x10001, 0x10000, 0x10000, 4}};
+
+        pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_ARRAY, 0, 32);
+        buf[pos++] = 4; /* ndims */
+        for (int i = 0; i < 4; i++)
+            pos = dtype_put32(buf, pos, dims[variant][i]);
+        pos = dtype_put_int(buf, pos, 3, 4);
+        if (!dtype_decode_rejected(buf, pos)) {
+            snprintf(msg, sizeof(msg), "array with bad dimensions variant %d was accepted", variant);
+            FAIL_PUTS_ERROR(msg);
+        }
+    }
+
+    /* Version 1 compound of size 32 with an array member whose dimensions are too large */
+    for (int variant = 0; variant < 2; variant++) {
+        const uint32_t dims[2][4] = {{0x10000, 0x10000, 0x10000, 0x10000}, {0x10001, 0x10000, 0x10000, 4}};
+
+        pos = dtype_put_hdr(buf, 0, 1, (unsigned)H5T_COMPOUND, 1, 32);
+        memset(buf + pos, 0, 8);
+        buf[pos] = 'a';
+        pos += 8;
+        pos      = dtype_put32(buf, pos, 0);
+        buf[pos] = 4; /* ndims */
+        pos += 4;
+        pos = dtype_put32(buf, pos, 0);
+        pos = dtype_put32(buf, pos, 0);
+        for (int i = 0; i < 4; i++)
+            pos = dtype_put32(buf, pos, dims[variant][i]);
+        pos = dtype_put_int(buf, pos, 1, 4);
+        if (!dtype_decode_rejected(buf, pos)) {
+            snprintf(msg, sizeof(msg), "compound array member variant %d of size 32 was accepted", variant);
+            FAIL_PUTS_ERROR(msg);
+        }
+    }
+
+    /* Error paths in the middle of a compound or enum must release partial members */
+    /* Second member name not terminated */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 2, 8);
+    buf[pos++] = 'a';
+    buf[pos++] = 0;
+    buf[pos++] = 0;
+    pos        = dtype_put_int(buf, pos, 3, 4);
+    buf[pos++] = 'b';
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("compound with unterminated member name was accepted");
+    /* Member name present but its offset is truncated */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 1, 8);
+    buf[pos++] = 'a';
+    buf[pos++] = 0;
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("compound with truncated member offset was accepted");
+    /* Member type truncated */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 1, 8);
+    buf[pos++] = 'a';
+    buf[pos++] = 0;
+    buf[pos++] = 0;
+    pos        = dtype_put_int(buf, pos, 3, 4) - 2;
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("compound with truncated member type was accepted");
+    /* Overlapping members */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 2, 8);
+    buf[pos++] = 'a';
+    buf[pos++] = 0;
+    buf[pos++] = 0;
+    pos        = dtype_put_int(buf, pos, 3, 4);
+    buf[pos++] = 'b';
+    buf[pos++] = 0;
+    buf[pos++] = 2;
+    pos        = dtype_put_int(buf, pos, 3, 4);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("compound with overlapping members was accepted");
+    /* Enum whose second name is not terminated */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_ENUM, 2, 4);
+    pos        = dtype_put_int(buf, pos, 3, 4);
+    buf[pos++] = 'A';
+    buf[pos++] = 0;
+    buf[pos++] = 'B';
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("enum with unterminated name was accepted");
+    /* Version 1 enum whose name padding runs past the end */
+    pos        = dtype_put_hdr(buf, 0, 1, (unsigned)H5T_ENUM, 1, 4);
+    pos        = dtype_put_int(buf, pos, 1, 4);
+    buf[pos++] = 'A';
+    buf[pos++] = 0;
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("enum with truncated name padding was accepted");
+    /* Well-formed enum is accepted */
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_ENUM, 1, 4);
+    pos        = dtype_put_int(buf, pos, 3, 4);
+    buf[pos++] = 'A';
+    buf[pos++] = 0;
+    pos        = dtype_put32(buf, pos, 7);
+    if (dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("valid enum message was rejected");
+
+    /* Floating-point fields must lie within [offset, offset + prec), here [8, 24) */
+    pos = dtype_put_float(buf, 0, 1, 0x20, 4, 23, 8, 16, 16, 7, 8, 8);
+    if (dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with all fields inside the significant bits was rejected");
+    pos = dtype_put_float(buf, 0, 1, 0x20, 4, 31, 8, 16, 16, 7, 8, 8);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with sign bit outside the significant bits was accepted");
+    pos = dtype_put_float(buf, 0, 1, 0x20, 4, 8, 8, 16, 17, 8, 9, 8);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with exponent outside the significant bits was accepted");
+    pos = dtype_put_float(buf, 0, 1, 0x20, 4, 23, 8, 16, 16, 7, 0, 8);
+    if (!dtype_decode_rejected(buf, pos))
+        FAIL_PUTS_ERROR("float with mantissa outside the significant bits was accepted");
+
+    /* Even sized VAX conversions reverse the 16-bit words of the whole value */
+    {
+        /* IEEE single bits and the matching VAX F logical bits */
+        const uint32_t ieee[3] = {0x3FC00000 /* 1.5 */, 0xC0100000 /* -2.25 */, 0x3FC00001};
+        const uint32_t vax[3]  = {0x40C00000, 0xC1100000, 0x40C00001};
+        hid_t          vax6    = H5I_INVALID_HID;
+        uint8_t        in[16], expect[16];
+
+        if ((vax6 = H5Tcopy(H5T_VAX_F32)) < 0)
+            TEST_ERROR;
+        if (H5Tset_size(vax6, 6) < 0) {
+            H5Tclose(vax6);
+            TEST_ERROR;
+        }
+
+        for (int i = 0; i < 3; i++) {
+            hid_t  vtypes[2] = {H5T_VAX_F32, vax6};
+            size_t vsizes[2] = {4, 6};
+
+            for (int v = 0; v < 2; v++) {
+                /* IEEE to VAX */
+                put_le32(in, ieee[i]);
+                vax_expected_bytes(vax[i], vsizes[v], expect);
+                if (!convert_matches(H5T_IEEE_F32LE, vtypes[v], in, 4, expect, vsizes[v])) {
+                    H5Tclose(vax6);
+                    snprintf(msg, sizeof(msg), "IEEE to %zu byte VAX float, value %d", vsizes[v], i);
+                    FAIL_PUTS_ERROR(msg);
+                }
+                /* VAX back to IEEE */
+                memcpy(in, expect, vsizes[v]);
+                put_le32(expect, ieee[i]);
+                if (!convert_matches(vtypes[v], H5T_IEEE_F32LE, in, vsizes[v], expect, 4)) {
+                    H5Tclose(vax6);
+                    snprintf(msg, sizeof(msg), "%zu byte VAX to IEEE float, value %d", vsizes[v], i);
+                    FAIL_PUTS_ERROR(msg);
+                }
+            }
+
+            /* Complex (real part) to VAX, and VAX to complex */
+            put_le32(in, ieee[i]);
+            put_le32(in + 4, 0x40E00000 /* 7.0 */);
+            vax_expected_bytes(vax[i], 4, expect);
+            if (!convert_matches(H5T_COMPLEX_IEEE_F32LE, H5T_VAX_F32, in, 8, expect, 4)) {
+                H5Tclose(vax6);
+                snprintf(msg, sizeof(msg), "complex to VAX float, value %d", i);
+                FAIL_PUTS_ERROR(msg);
+            }
+            memcpy(in, expect, 4);
+            put_le32(expect, ieee[i]);
+            put_le32(expect + 4, 0);
+            if (!convert_matches(H5T_VAX_F32, H5T_COMPLEX_IEEE_F32LE, in, 4, expect, 8)) {
+                H5Tclose(vax6);
+                snprintf(msg, sizeof(msg), "VAX float to complex, value %d", i);
+                FAIL_PUTS_ERROR(msg);
+            }
+        }
+
+        /* Integer to 6 byte VAX and back: 65537 needs the low mantissa word */
+        put_le32(in, 65537);
+        vax_expected_bytes(0x48800080, 6, expect);
+        if (!convert_matches(H5T_STD_I32LE, vax6, in, 4, expect, 6)) {
+            H5Tclose(vax6);
+            FAIL_PUTS_ERROR("integer to 6 byte VAX float");
+        }
+        memcpy(in, expect, 6);
+        put_le32(expect, 65537);
+        if (!convert_matches(vax6, H5T_STD_I32LE, in, 6, expect, 4)) {
+            H5Tclose(vax6);
+            FAIL_PUTS_ERROR("6 byte VAX float to integer");
+        }
+
+        if (H5Tclose(vax6) < 0)
+            TEST_ERROR;
+    }
+
     /* In-memory VAX float with an odd size must not convert */
     {
         hid_t dsts[3] = {H5T_NATIVE_FLOAT, H5T_NATIVE_DOUBLE, H5T_NATIVE_INT64};
@@ -14584,12 +14832,8 @@ test_decode_structural_bounds(void)
 
         if ((tid = H5Tcopy(H5T_VAX_F32)) < 0)
             TEST_ERROR;
-        H5E_BEGIN_TRY
-        {
-            herr_t status = H5Tset_size(tid, 5);
-            (void)status;
-        }
-        H5E_END_TRY
+        if (H5Tset_size(tid, 5) < 0)
+            TEST_ERROR;
         for (int i = 0; i < 3; i++) {
             herr_t status;
 

@@ -266,7 +266,7 @@ H5T__conv_f_f_loop(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t 
                 size_t  tsize = src_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = s[i];
                     tmp2 = s[i + 1];
 
@@ -622,7 +622,7 @@ padding:
                 size_t  tsize = dst_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = d[i];
                     tmp2 = d[i + 1];
 
@@ -950,7 +950,7 @@ H5T__conv_f_i_loop(const H5T_t *src_p, const H5T_t *dst_p, const H5T_conv_ctx_t 
                 size_t  tsize = src_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = s[i];
                     tmp2 = s[i + 1];
 
