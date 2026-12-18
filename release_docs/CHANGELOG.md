@@ -83,6 +83,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
+
+Fixed a bug that caused the printf gap (H5Pset_virtual_printf_gap()) and virtual
+view (H5Pset_virtual_view()) settings to be reset when calling H5Drefresh() on
+a virtual dataset in a file opened with read-only access.
+
+Fixes Github issues #6993 and #6994
+
 ### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
 A virtual dataset mapping can select elements outside the extent of its source
