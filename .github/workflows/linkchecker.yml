@@ -27,7 +27,6 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libunwind-dev \
-            graphviz \
             doxygen \
             cmake
 

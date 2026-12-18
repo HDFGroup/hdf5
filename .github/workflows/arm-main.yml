@@ -179,7 +179,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
           sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
 
       # CONFIGURE
