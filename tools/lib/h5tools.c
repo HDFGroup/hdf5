@@ -1007,6 +1007,23 @@ h5tools_fopen(const char *fname, unsigned flags, hid_t fapl_id, bool use_specifi
                 if (drivernum == LOG_VFD_IDX)
                     continue;
 
+#ifdef H5_HAVE_PARALLEL
+                /* Skip the Subfiling VFD unless MPI is already running. Setting
+                 * it initializes MPI, which aborts on systems where a process
+                 * not started by an MPI launcher cannot initialize MPI.
+                 */
+                if (drivernum == SUBFILING_VFD_IDX) {
+                    int mpi_initialized = 0;
+                    int mpi_finalized   = 0;
+
+                    MPI_Initialized(&mpi_initialized);
+                    MPI_Finalized(&mpi_finalized);
+
+                    if (!mpi_initialized || mpi_finalized)
+                        continue;
+                }
+#endif /* H5_HAVE_PARALLEL */
+
                 vfd_info.type   = VFD_BY_NAME;
                 vfd_info.info   = NULL;
                 vfd_info.u.name = drivernames[drivernum];
