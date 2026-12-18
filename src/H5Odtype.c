@@ -231,7 +231,7 @@ H5O__dtype_decode_compnd_member(const uint8_t **pp, H5O_dtype_decode_frame_t *fr
     H5T_t   *dt                 = frame->dt;
     size_t   actual_name_length = 0; /* Actual length of name */
     unsigned memb_idx;               /* Local index counter */
-    herr_t   ret_value          = SUCCEED;
+    herr_t   ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
 
@@ -357,7 +357,7 @@ static herr_t
 H5O__dtype_decode_start(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, bool skip, const uint8_t *p_end,
                         H5T_t **child /*out*/)
 {
-    H5T_t   *dt        = frame->dt;
+    H5T_t   *dt = frame->dt;
     unsigned flags;
     unsigned version;
     herr_t   ret_value = SUCCEED;
@@ -608,8 +608,7 @@ H5O__dtype_decode_start(const uint8_t **pp, H5O_dtype_decode_frame_t *frame, boo
              */
             frame->nmembs = flags & 0xffff;
             if (frame->nmembs == 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid number of members: %u",
-                            frame->nmembs);
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid number of members: %u", frame->nmembs);
             if (NULL == (dt->shared->u.compnd.memb =
                              (H5T_cmemb_t *)H5MM_calloc((size_t)frame->nmembs * sizeof(H5T_cmemb_t))))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed");
@@ -841,8 +840,7 @@ H5O__dtype_decode_resume(unsigned *ioflags /*in,out*/, const uint8_t **pp, H5O_d
                      * base type on success */
                     if (NULL ==
                         (array_dt = H5T__array_create_adopt(frame->temp_type, frame->ndims, frame->dim)))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTREGISTER, FAIL,
-                                    "unable to create array datatype");
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTREGISTER, FAIL, "unable to create array datatype");
                     frame->temp_type = array_dt;
 
                     /* The array member as a whole must fit in the parent compound */
@@ -1686,7 +1684,7 @@ static herr_t
 H5O__dtype_encode_resume(uint8_t **pp, H5O_dtype_encode_frame_t *frame, const H5T_t **child /*out*/,
                          bool *done /*out*/)
 {
-    const H5T_t *cur_dt    = frame->dt;
+    const H5T_t *cur_dt = frame->dt;
     unsigned     i;
     size_t       n, z;
     herr_t       ret_value = SUCCEED; /* Return value */
@@ -2139,8 +2137,8 @@ H5O__dtype_size(const H5F_t H5_ATTR_NDEBUG_UNUSED *f, const void *_mesg)
                                 HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, 0, "datatype size stack too large");
 
                             if (stack == inline_stack) {
-                                if (NULL == (new_stack = (const H5T_t **)H5MM_malloc(
-                                                 2 * alloc * sizeof(const H5T_t *))))
+                                if (NULL == (new_stack = (const H5T_t **)H5MM_malloc(2 * alloc *
+                                                                                     sizeof(const H5T_t *))))
                                     HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
                                 H5MM_memcpy(new_stack, inline_stack, depth * sizeof(const H5T_t *));
                             }
@@ -2183,8 +2181,8 @@ H5O__dtype_size(const H5F_t H5_ATTR_NDEBUG_UNUSED *f, const void *_mesg)
             case H5T_ARRAY:
                 ret_value += 1; /* ndims */
                 if (cur_dt->shared->version < H5O_DTYPE_VERSION_3)
-                    ret_value += 3;                                 /* reserved bytes*/
-                ret_value += 4 * cur_dt->shared->u.array.ndims;     /* dimensions */
+                    ret_value += 3;                             /* reserved bytes*/
+                ret_value += 4 * cur_dt->shared->u.array.ndims; /* dimensions */
                 if (cur_dt->shared->version < H5O_DTYPE_VERSION_3)
                     ret_value += 4 * cur_dt->shared->u.array.ndims; /* dimension permutations */
                 next = cur_dt->shared->parent;

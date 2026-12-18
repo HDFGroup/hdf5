@@ -130,8 +130,7 @@ H5T__visit(H5T_t *dt, unsigned visit_flags, H5T_operator_t op, void *op_value)
                 case H5T_NO_CLASS:
                 case H5T_NCLASSES:
                     /* Not real values */
-                    HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL,
-                                "operation not defined for datatype class");
+                    HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL, "operation not defined for datatype class");
                     break;
 
                 case H5T_INTEGER:
@@ -155,8 +154,8 @@ H5T__visit(H5T_t *dt, unsigned visit_flags, H5T_operator_t op, void *op_value)
                     H5T_visit_frame_t *new_stack;
 
                     if (stack == inline_stack) {
-                        if (NULL == (new_stack = (H5T_visit_frame_t *)H5MM_malloc(
-                                         2 * nalloc * sizeof(H5T_visit_frame_t))))
+                        if (NULL == (new_stack = (H5T_visit_frame_t *)H5MM_malloc(2 * nalloc *
+                                                                                  sizeof(H5T_visit_frame_t))))
                             HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
                                         "memory allocation failed for datatype visit stack");
                         memcpy(new_stack, inline_stack, nframes * sizeof(H5T_visit_frame_t));
