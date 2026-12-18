@@ -226,8 +226,8 @@ Fixes GitHub issue #6757.
    script had no compiler set, so `h5fuse -p` failed and combined nothing.
    Serial `h5fuse` wasn't affected.
 
-   `h5fuse` now uses the MPI C compiler that HDF5 was built with. Set the
-   `H5FUSE_CC` environment variable to use a different MPI compiler wrapper.
+   `h5fuse` now uses the same compiler as `h5pcc`: `HDF5_H5CC_C_COMPILER` at
+   configure time, or the `HDF5_PCC` environment variable at run time.
    If the program can't be compiled, or `h5fuse -p` can't determine its rank
    and size, it now reports an error and exits instead of failing with a
    division by zero. With `-v`, each rank also prints its rank, the number
