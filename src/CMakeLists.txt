@@ -1257,8 +1257,9 @@ if (BUILD_STATIC_LIBS)
   target_compile_options(${HDF5_LIB_TARGET} PRIVATE "${HDF5_CMAKE_C_FLAGS}")
   target_compile_definitions(${HDF5_LIB_TARGET}
       PUBLIC
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1293,8 +1294,9 @@ if (BUILD_SHARED_LIBS)
   target_compile_definitions(${HDF5_LIBSH_TARGET}
       PUBLIC
           "H5_BUILT_AS_DYNAMIC_LIB"
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1543,6 +1545,7 @@ install (
 
 if (H5_HAVE_PKGCONFIG)
   set (_PKG_CONFIG_COMPILER ${HDF5_H5CC_C_COMPILER})
+  set (_PKG_CONFIG_COMPILER_ENV HDF5_CC)
   configure_file (
       ${HDF_CONFIG_DIR}/libh5cc.in
       ${HDF5_BINARY_DIR}/CMakeFiles/h5cc
@@ -1556,6 +1559,7 @@ if (H5_HAVE_PKGCONFIG)
   )
   if (HDF5_ENABLE_PARALLEL)
     #legacy requires a different name
+    set (_PKG_CONFIG_COMPILER_ENV HDF5_PCC)
     configure_file (
         ${HDF_CONFIG_DIR}/libh5cc.in
         ${HDF5_BINARY_DIR}/CMakeFiles/h5pcc
