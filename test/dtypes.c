@@ -14404,9 +14404,9 @@ static size_t
 dtype_put_float(uint8_t *buf, size_t pos, unsigned version, unsigned cflags, uint32_t size, unsigned sign,
                 unsigned offset, unsigned prec, unsigned epos, unsigned esize, unsigned mpos, unsigned msize)
 {
-    pos = dtype_put_hdr(buf, pos, version, (unsigned)H5T_FLOAT, cflags | (sign << 8), size);
-    pos = dtype_put16(buf, pos, (uint16_t)offset);
-    pos = dtype_put16(buf, pos, (uint16_t)prec);
+    pos        = dtype_put_hdr(buf, pos, version, (unsigned)H5T_FLOAT, cflags | (sign << 8), size);
+    pos        = dtype_put16(buf, pos, (uint16_t)offset);
+    pos        = dtype_put16(buf, pos, (uint16_t)prec);
     buf[pos++] = (uint8_t)epos;
     buf[pos++] = (uint8_t)esize;
     buf[pos++] = (uint8_t)mpos;
@@ -14496,7 +14496,7 @@ test_decode_structural_bounds(void)
         memset(buf + pos, 0, 8);
         buf[pos] = 'a';
         pos += 8;
-        pos = dtype_put32(buf, pos, 0);
+        pos      = dtype_put32(buf, pos, 0);
         buf[pos] = 1; /* ndims */
         if (variant == 1)
             buf[pos] = 4;
@@ -14518,11 +14518,11 @@ test_decode_structural_bounds(void)
     }
 
     /* Compound member that does not fit even without arrayness */
-    pos = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 1, 4);
+    pos        = dtype_put_hdr(buf, 0, 3, (unsigned)H5T_COMPOUND, 1, 4);
     buf[pos++] = 'a';
     buf[pos++] = 0;
     buf[pos++] = 2; /* offset (one byte at this size) */
-    pos = dtype_put_int(buf, pos, 3, 4);
+    pos        = dtype_put_int(buf, pos, 3, 4);
     if (!dtype_decode_rejected(buf, pos))
         FAIL_PUTS_ERROR("compound member extending past parent was accepted");
 
