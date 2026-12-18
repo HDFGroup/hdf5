@@ -195,12 +195,14 @@ reopen_btree(H5F_t *f, H5B2_t **bt2, haddr_t bt2_addr, const bt2_test_param_t *t
 {
     /* Check for closing & re-opening the B-tree */
     if (tparam->reopen_btree) {
+        const H5B2_class_t *bt2_cls = (*bt2)->hdr->cls;
+
         /* Close (empty) v2 B-tree */
         if (H5B2_close(*bt2) < 0)
             FAIL_STACK_ERROR;
 
         /* Re-open v2 B-tree */
-        if (NULL == (*bt2 = H5B2_open(f, bt2_addr, f)))
+        if (NULL == (*bt2 = H5B2_open(f, bt2_cls, bt2_addr, f)))
             FAIL_STACK_ERROR;
     } /* end if */
 
@@ -2985,7 +2987,7 @@ fprintf(stderr,"curr_time=%lu\n",(unsigned long)curr_time);
         STACK_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Check up on B-tree after re-open */
@@ -5042,7 +5044,7 @@ fprintf(stderr, "curr_time = %lu\n", (unsigned long)curr_time);
         TEST_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Check up on B-tree after re-open */
@@ -8710,7 +8712,7 @@ fprintf(stderr, "curr_time = %lu\n", (unsigned long)curr_time);
     } /* end for */
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Remove all records */
@@ -8791,7 +8793,7 @@ fprintf(stderr, "curr_time = %lu\n", (unsigned long)curr_time);
         STACK_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Remove all records */
@@ -8876,7 +8878,7 @@ fprintf(stderr, "curr_time = %lu\n", (unsigned long)curr_time);
         STACK_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Remove all records */
@@ -8958,7 +8960,7 @@ fprintf(stderr, "curr_time = %lu\n", (unsigned long)curr_time);
         STACK_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Remove all records */
@@ -9316,7 +9318,7 @@ test_delete(hid_t fapl, const H5B2_create_t *cparam)
     /*
      * Delete v2 B-tree
      */
-    if (H5B2_delete(f, bt2_addr, f, NULL, NULL) < 0)
+    if (H5B2_delete(f, cparam->cls, bt2_addr, f, NULL, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close the file */
@@ -9373,7 +9375,7 @@ test_delete(hid_t fapl, const H5B2_create_t *cparam)
     /*
      * Delete v2 B-tree
      */
-    if (H5B2_delete(f, bt2_addr, f, NULL, NULL) < 0)
+    if (H5B2_delete(f, cparam->cls, bt2_addr, f, NULL, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close file */
@@ -9430,7 +9432,7 @@ test_delete(hid_t fapl, const H5B2_create_t *cparam)
     /*
      * Delete v2 B-tree
      */
-    if (H5B2_delete(f, bt2_addr, f, NULL, NULL) < 0)
+    if (H5B2_delete(f, cparam->cls, bt2_addr, f, NULL, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close file */
@@ -9487,7 +9489,7 @@ test_delete(hid_t fapl, const H5B2_create_t *cparam)
     /*
      * Delete v2 B-tree
      */
-    if (H5B2_delete(f, bt2_addr, f, NULL, NULL) < 0)
+    if (H5B2_delete(f, cparam->cls, bt2_addr, f, NULL, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close file */
@@ -9810,7 +9812,7 @@ test_open_twice_diff(hid_t fapl, const H5B2_create_t *cparam)
         TEST_ERROR;
 
     /* Re-open v2 B-tree */
-    if (NULL == (bt2_2 = H5B2_open(f, bt2_addr, f)))
+    if (NULL == (bt2_2 = H5B2_open(f, cparam->cls, bt2_addr, f)))
         FAIL_STACK_ERROR;
 
     /* Close the second v2 B-tree wrapper */
@@ -9856,7 +9858,7 @@ test_open_twice_diff(hid_t fapl, const H5B2_create_t *cparam)
         FAIL_STACK_ERROR;
 
     /* Open the B-tree through the second file handle */
-    if (NULL == (bt2_2 = H5B2_open(f2, bt2_addr, f2)))
+    if (NULL == (bt2_2 = H5B2_open(f2, cparam->cls, bt2_addr, f2)))
         FAIL_STACK_ERROR;
 
     /* Close the extra file handles */

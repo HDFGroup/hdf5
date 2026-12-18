@@ -700,6 +700,8 @@ H5_DLL herr_t H5HF__huge_term(H5HF_hdr_t *hdr);
 H5_DLL herr_t H5HF__huge_delete(H5HF_hdr_t *hdr);
 
 /* 'Huge' object v2 B-tree function callbacks */
+H5_DLL void   H5HF__huge_bt2_params_from_hdr(H5HF_hdr_t *hdr, const H5B2_class_t **bt2_cls,
+                                             uint32_t *rrec_size);
 H5_DLL herr_t H5HF__huge_bt2_indir_found(const void *nrecord, void *op_data);
 H5_DLL herr_t H5HF__huge_bt2_indir_remove(const void *nrecord, void *op_data);
 H5_DLL herr_t H5HF__huge_bt2_filt_indir_found(const void *nrecord, void *op_data);

@@ -476,7 +476,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5B2_hdr_t *
-H5B2__hdr_protect(H5F_t *f, haddr_t hdr_addr, void *ctx_udata, unsigned flags)
+H5B2__hdr_protect(H5F_t *f, const H5B2_class_t *type, haddr_t hdr_addr, void *ctx_udata, unsigned flags)
 {
     H5B2_hdr_cache_ud_t udata;            /* User data for cache callbacks */
     H5B2_hdr_t         *hdr       = NULL; /* v2 B-tree header */
@@ -486,6 +486,7 @@ H5B2__hdr_protect(H5F_t *f, haddr_t hdr_addr, void *ctx_udata, unsigned flags)
 
     /* Sanity check */
     assert(f);
+    assert(type);
     assert(H5_addr_defined(hdr_addr));
 
     /* only the H5AC__READ_ONLY_FLAG may appear in flags */
@@ -493,6 +494,7 @@ H5B2__hdr_protect(H5F_t *f, haddr_t hdr_addr, void *ctx_udata, unsigned flags)
 
     /* Set up user data for cache callbacks */
     udata.f         = f;
+    udata.type      = type;
     udata.addr      = hdr_addr;
     udata.ctx_udata = ctx_udata;
 

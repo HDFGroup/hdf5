@@ -362,7 +362,7 @@ H5A__dense_open(H5F_t *f, const H5O_ainfo_t *ainfo, const char *name)
     }     /* end if */
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, NULL, "unable to open v2 B-tree for name index");
 
     /* Create the "udata" information for v2 B-tree record find */
@@ -500,7 +500,7 @@ H5A__dense_insert(H5F_t *f, const H5O_ainfo_t *ainfo, H5A_t *attr)
     } /* end else */
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for name index");
 
     /* Create the callback information for v2 B-tree record insertion */
@@ -523,7 +523,7 @@ H5A__dense_insert(H5F_t *f, const H5O_ainfo_t *ainfo, H5A_t *attr)
     if (ainfo->index_corder) {
         /* Open the creation order index v2 B-tree */
         assert(H5_addr_defined(ainfo->corder_bt2_addr));
-        if (NULL == (bt2_corder = H5B2_open(f, ainfo->corder_bt2_addr, NULL)))
+        if (NULL == (bt2_corder = H5B2_open(f, H5A_BT2_CORDER, ainfo->corder_bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for creation order index");
 
         /* Insert the record into the creation order index v2 B-tree */
@@ -617,7 +617,7 @@ H5A__dense_write_bt2_cb(void *_record, void *_op_data, bool *changed)
             H5A_bt2_ud_common_t udata; /* User data for v2 B-tree modify */
 
             /* Open the creation order index v2 B-tree */
-            if (NULL == (bt2_corder = H5B2_open(op_data->f, op_data->corder_bt2_addr, NULL)))
+            if (NULL == (bt2_corder = H5B2_open(op_data->f, H5A_BT2_CORDER, op_data->corder_bt2_addr, NULL)))
                 HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for creation order index");
 
@@ -741,7 +741,7 @@ H5A__dense_write(H5F_t *f, const H5O_ainfo_t *ainfo, H5A_t *attr)
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open fractal heap");
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for name index");
 
     /* Create the "udata" information for v2 B-tree record modify */
@@ -875,7 +875,7 @@ H5A__dense_rename(H5F_t *f, const H5O_ainfo_t *ainfo, const char *old_name, cons
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open fractal heap");
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for name index");
 
     /* Create the "udata" information for v2 B-tree record modify */
@@ -920,7 +920,7 @@ H5A__dense_rename(H5F_t *f, const H5O_ainfo_t *ainfo, const char *old_name, cons
 
         /* Open the creation order index v2 B-tree */
         assert(H5_addr_defined(ainfo->corder_bt2_addr));
-        if (NULL == (bt2_corder = H5B2_open(f, ainfo->corder_bt2_addr, NULL)))
+        if (NULL == (bt2_corder = H5B2_open(f, H5A_BT2_CORDER, ainfo->corder_bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for creation index");
 
         /* Set up the creation order to search for */
@@ -1160,8 +1160,9 @@ H5A__dense_iterate(H5F_t *f, hid_t loc_id, const H5O_ainfo_t *ainfo, H5_index_t 
 
     /* Check on iteration order */
     if (order == H5_ITER_NATIVE && H5_addr_defined(bt2_addr)) {
-        H5A_bt2_ud_it_t udata;         /* User data for iterator callback */
-        htri_t          attr_sharable; /* Flag indicating attributes are shareable */
+        const H5B2_class_t *bt2_type;
+        H5A_bt2_ud_it_t     udata;         /* User data for iterator callback */
+        htri_t              attr_sharable; /* Flag indicating attributes are shareable */
 
         /* Open the fractal heap */
         if (NULL == (fheap = H5HF_open(f, ainfo->fheap_addr)))
@@ -1188,7 +1189,8 @@ H5A__dense_iterate(H5F_t *f, hid_t loc_id, const H5O_ainfo_t *ainfo, H5_index_t 
         }     /* end if */
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(f, bt2_addr, NULL)))
+        bt2_type = (idx_type == H5_INDEX_NAME) ? H5A_BT2_NAME : H5A_BT2_CORDER;
+        if (NULL == (bt2 = H5B2_open(f, bt2_type, bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for index");
 
         /* Construct the user data for v2 B-tree iterator callback */
@@ -1258,7 +1260,7 @@ H5A__dense_remove_bt2_cb(const void *_record, void *_udata)
     /* Check for removing the link from the creation order index */
     if (H5_addr_defined(udata->corder_bt2_addr)) {
         /* Open the creation order index v2 B-tree */
-        if (NULL == (bt2_corder = H5B2_open(udata->common.f, udata->corder_bt2_addr, NULL)))
+        if (NULL == (bt2_corder = H5B2_open(udata->common.f, H5A_BT2_CORDER, udata->corder_bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for creation order index");
 
         /* Set up the user data for the v2 B-tree 'record remove' callback */
@@ -1347,7 +1349,7 @@ H5A__dense_remove(H5F_t *f, const H5O_ainfo_t *ainfo, const char *name)
     }     /* end if */
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for name index");
 
     /* Set up the user data for the v2 B-tree 'record remove' callback */
@@ -1433,11 +1435,14 @@ H5A__dense_remove_by_idx_bt2_cb(const void *_record, void *_bt2_udata)
     /* Check for removing the link from the "other" index (creation order, when name used and vice versa) */
     if (H5_addr_defined(bt2_udata->other_bt2_addr)) {
         H5A_bt2_ud_common_t other_bt2_udata; /* Info for B-tree callbacks */
+        const H5B2_class_t *bt2_type;
 
         /* Determine the index being used */
         if (bt2_udata->idx_type == H5_INDEX_NAME) {
             /* Set up the user data for the v2 B-tree 'record remove' callback */
             other_bt2_udata.corder = fh_udata.attr->shared->crt_idx;
+
+            bt2_type = H5A_BT2_NAME;
         } /* end if */
         else {
             assert(bt2_udata->idx_type == H5_INDEX_CRT_ORDER);
@@ -1451,10 +1456,12 @@ H5A__dense_remove_by_idx_bt2_cb(const void *_record, void *_bt2_udata)
                 H5_checksum_lookup3(fh_udata.attr->shared->name, strlen(fh_udata.attr->shared->name), 0);
             other_bt2_udata.found_op      = NULL;
             other_bt2_udata.found_op_data = NULL;
+
+            bt2_type = H5A_BT2_CORDER;
         } /* end else */
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(bt2_udata->f, bt2_udata->other_bt2_addr, NULL)))
+        if (NULL == (bt2 = H5B2_open(bt2_udata->f, bt2_type, bt2_udata->other_bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for index");
 
         /* Set the common information for the v2 B-tree remove operation */
@@ -1552,8 +1559,9 @@ H5A__dense_remove_by_idx(H5F_t *f, const H5O_ainfo_t *ainfo, H5_index_t idx_type
 
     /* If there is an index defined for the field, use it */
     if (H5_addr_defined(bt2_addr)) {
-        H5A_bt2_ud_rmbi_t udata;         /* User data for v2 B-tree record removal */
-        htri_t            attr_sharable; /* Flag indicating attributes are shareable */
+        const H5B2_class_t *bt2_type;
+        H5A_bt2_ud_rmbi_t   udata;         /* User data for v2 B-tree record removal */
+        htri_t              attr_sharable; /* Flag indicating attributes are shareable */
 
         /* Open the fractal heap */
         if (NULL == (fheap = H5HF_open(f, ainfo->fheap_addr)))
@@ -1580,7 +1588,8 @@ H5A__dense_remove_by_idx(H5F_t *f, const H5O_ainfo_t *ainfo, H5_index_t idx_type
         }     /* end if */
 
         /* Open the index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(f, bt2_addr, NULL)))
+        bt2_type = (idx_type == H5_INDEX_NAME) ? H5A_BT2_NAME : H5A_BT2_CORDER;
+        if (NULL == (bt2 = H5B2_open(f, bt2_type, bt2_addr, NULL)))
             HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for index");
 
         /* Set up the user data for the v2 B-tree 'record remove' callback */
@@ -1676,7 +1685,7 @@ H5A__dense_exists(H5F_t *f, const H5O_ainfo_t *ainfo, const char *name, bool *at
     }     /* end if */
 
     /* Open the name index v2 B-tree */
-    if (NULL == (bt2_name = H5B2_open(f, ainfo->name_bt2_addr, NULL)))
+    if (NULL == (bt2_name = H5B2_open(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL)))
         HGOTO_ERROR(H5E_ATTR, H5E_CANTOPENOBJ, FAIL, "unable to open v2 B-tree for name index");
 
     /* Create the "udata" information for v2 B-tree record 'find' */
@@ -1803,7 +1812,7 @@ H5A__dense_delete(H5F_t *f, H5O_ainfo_t *ainfo)
     udata.found_op_data = NULL;
 
     /* Delete name index v2 B-tree */
-    if (H5B2_delete(f, ainfo->name_bt2_addr, NULL, H5A__dense_delete_bt2_cb, &udata) < 0)
+    if (H5B2_delete(f, H5A_BT2_NAME, ainfo->name_bt2_addr, NULL, H5A__dense_delete_bt2_cb, &udata) < 0)
         HGOTO_ERROR(H5E_ATTR, H5E_CANTDELETE, FAIL, "unable to delete v2 B-tree for name index");
     ainfo->name_bt2_addr = HADDR_UNDEF;
 
@@ -1815,7 +1824,7 @@ H5A__dense_delete(H5F_t *f, H5O_ainfo_t *ainfo)
     /* Check if we should delete the creation order index v2 B-tree */
     if (H5_addr_defined(ainfo->corder_bt2_addr)) {
         /* Delete the creation order index, without adjusting the ref. count on the attributes  */
-        if (H5B2_delete(f, ainfo->corder_bt2_addr, NULL, NULL, NULL) < 0)
+        if (H5B2_delete(f, H5A_BT2_CORDER, ainfo->corder_bt2_addr, NULL, NULL, NULL) < 0)
             HGOTO_ERROR(H5E_ATTR, H5E_CANTDELETE, FAIL,
                         "unable to delete v2 B-tree for creation order index");
         ainfo->corder_bt2_addr = HADDR_UNDEF;

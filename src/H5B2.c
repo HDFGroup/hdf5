@@ -146,7 +146,7 @@ H5B2_create(H5F_t *f, const H5B2_create_t *cparam, void *ctx_udata)
         HGOTO_ERROR(H5E_BTREE, H5E_CANTALLOC, NULL, "memory allocation failed for v2 B-tree info");
 
     /* Look up the B-tree header */
-    if (NULL == (hdr = H5B2__hdr_protect(f, hdr_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
+    if (NULL == (hdr = H5B2__hdr_protect(f, cparam->cls, hdr_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to protect v2 B-tree header");
 
     /* Point v2 B-tree wrapper at header and bump it's ref count */
@@ -187,7 +187,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5B2_t *
-H5B2_open(H5F_t *f, haddr_t addr, void *ctx_udata)
+H5B2_open(H5F_t *f, const H5B2_class_t *type, haddr_t addr, void *ctx_udata)
 {
     H5B2_t     *bt2       = NULL; /* Pointer to the B-tree */
     H5B2_hdr_t *hdr       = NULL; /* Pointer to the B-tree header */
@@ -200,7 +200,7 @@ H5B2_open(H5F_t *f, haddr_t addr, void *ctx_udata)
     assert(H5_addr_defined(addr));
 
     /* Look up the B-tree header */
-    if (NULL == (hdr = H5B2__hdr_protect(f, addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
+    if (NULL == (hdr = H5B2__hdr_protect(f, type, addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to protect v2 B-tree header");
 
     /* Check for pending heap deletion */
@@ -1359,9 +1359,10 @@ done:
 herr_t
 H5B2_close(H5B2_t *bt2)
 {
-    haddr_t bt2_addr       = HADDR_UNDEF; /* Address of v2 B-tree (for deletion) */
-    bool    pending_delete = false;       /* Whether the v2 B-tree is pending deletion */
-    herr_t  ret_value      = SUCCEED;     /* Return value */
+    const H5B2_class_t *bt2_type       = NULL;        /* Type of v2 B-tree */
+    haddr_t             bt2_addr       = HADDR_UNDEF; /* Address of v2 B-tree (for deletion) */
+    bool                pending_delete = false;       /* Whether the v2 B-tree is pending deletion */
+    herr_t              ret_value      = SUCCEED;     /* Return value */
 
     FUNC_ENTER_NOAPI_NOINIT
 
@@ -1380,6 +1381,7 @@ H5B2_close(H5B2_t *bt2)
              *  header's ref count
              */
             pending_delete = true;
+            bt2_type       = bt2->hdr->cls;
             bt2_addr       = bt2->hdr->addr;
         } /* end if */
     }     /* end if */
@@ -1410,7 +1412,7 @@ H5B2_close(H5B2_t *bt2)
 
         /* Lock the v2 B-tree header into memory */
         /* (OK to pass in NULL for callback context, since we know the header must be in the cache) */
-        if (NULL == (hdr = H5B2__hdr_protect(bt2->f, bt2_addr, NULL, H5AC__NO_FLAGS_SET)))
+        if (NULL == (hdr = H5B2__hdr_protect(bt2->f, bt2_type, bt2_addr, NULL, H5AC__NO_FLAGS_SET)))
             HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to protect v2 B-tree header");
 
         /* Set the shared v2 B-tree header's file context for this operation */
@@ -1465,7 +1467,8 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5B2_delete(H5F_t *f, haddr_t addr, void *ctx_udata, H5B2_remove_t op, void *op_data)
+H5B2_delete(H5F_t *f, const H5B2_class_t *type, haddr_t addr, void *ctx_udata, H5B2_remove_t op,
+            void *op_data)
 {
     H5B2_hdr_t *hdr       = NULL;    /* Pointer to the B-tree header */
     herr_t      ret_value = SUCCEED; /* Return value */
@@ -1477,7 +1480,7 @@ H5B2_delete(H5F_t *f, haddr_t addr, void *ctx_udata, H5B2_remove_t op, void *op_
     assert(H5_addr_defined(addr));
 
     /* Lock the v2 B-tree header into memory */
-    if (NULL == (hdr = H5B2__hdr_protect(f, addr, ctx_udata, H5AC__NO_FLAGS_SET)))
+    if (NULL == (hdr = H5B2__hdr_protect(f, type, addr, ctx_udata, H5AC__NO_FLAGS_SET)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, FAIL, "unable to protect v2 B-tree header");
 
     /* Remember the callback & context for later */

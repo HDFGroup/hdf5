@@ -254,9 +254,11 @@ reopen_file(hid_t *fid, H5F_t **f, hid_t fapl_id, H5FA_t **fa, haddr_t fa_addr,
     /* Check for closing & re-opening the array */
     /* (actually will close & re-open the file as well) */
     if (tparam->reopen_array) {
+        const H5FA_class_t *fa_cls = NULL;
 
         /* Close array, if given */
         if (fa && *fa) {
+            fa_cls = (*fa)->hdr->cparam.cls;
             if (H5FA_close(*fa) < 0)
                 FAIL_STACK_ERROR;
             *fa = NULL;
@@ -283,9 +285,11 @@ reopen_file(hid_t *fid, H5F_t **f, hid_t fapl_id, H5FA_t **fa, haddr_t fa_addr,
             FAIL_STACK_ERROR;
 
         /* Re-open array, if given */
-        if (fa)
-            if (NULL == (*fa = H5FA_open(*f, fa_addr, NULL)))
+        if (fa) {
+            assert(fa_cls);
+            if (NULL == (*fa = H5FA_open(*f, fa_cls, fa_addr, NULL)))
                 FAIL_STACK_ERROR;
+        }
     }
 
     /* Success */
@@ -376,14 +380,17 @@ error:
 static herr_t
 finish(hid_t fid, hid_t fapl_id, H5F_t *f, H5FA_t *fa, haddr_t fa_addr)
 {
-    h5_stat_size_t file_size; /* File size, after deleting array */
+    const H5FA_class_t *fa_cls;
+    h5_stat_size_t      file_size; /* File size, after deleting array */
+
+    fa_cls = fa->hdr->cparam.cls;
 
     /* Close the fixed array */
     if (H5FA_close(fa) < 0)
         FAIL_STACK_ERROR;
 
     /* Delete array */
-    if (H5FA_delete(f, fa_addr, NULL) < 0)
+    if (H5FA_delete(f, fa_cls, fa_addr, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close the file */
@@ -573,7 +580,7 @@ test_reopen(hid_t fapl, H5FA_create_t *cparam, farray_test_param_t *tparam)
         TEST_ERROR;
 
     /* Re-open the array */
-    if (NULL == (fa = H5FA_open(f, fa_addr, NULL)))
+    if (NULL == (fa = H5FA_open(f, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -634,7 +641,7 @@ test_open_twice(hid_t fapl_id, H5FA_create_t *cparam, farray_test_param_t *tpara
         TEST_ERROR;
 
     /* Open the array again, through the first file handle */
-    if (NULL == (fa2 = H5FA_open(f, fa_addr, NULL)))
+    if (NULL == (fa2 = H5FA_open(f, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -661,7 +668,7 @@ test_open_twice(hid_t fapl_id, H5FA_create_t *cparam, farray_test_param_t *tpara
         FAIL_STACK_ERROR;
 
     /* Open the fixed array through the second file handle */
-    if (NULL == (fa2 = H5FA_open(f2, fa_addr, NULL)))
+    if (NULL == (fa2 = H5FA_open(f2, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -742,7 +749,7 @@ test_open_twice_diff(hid_t fapl_id, H5FA_create_t *cparam, farray_test_param_t *
         TEST_ERROR;
 
     /* Open the array again, through the first file handle */
-    if (NULL == (fa2 = H5FA_open(f, fa_addr, NULL)))
+    if (NULL == (fa2 = H5FA_open(f, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -798,7 +805,7 @@ test_open_twice_diff(hid_t fapl_id, H5FA_create_t *cparam, farray_test_param_t *
         FAIL_STACK_ERROR;
 
     /* Open the fixed array through the second file handle */
-    if (NULL == (fa2 = H5FA_open(f2, fa_addr, NULL)))
+    if (NULL == (fa2 = H5FA_open(f2, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -871,11 +878,11 @@ test_delete_open(hid_t fapl, H5FA_create_t *cparam, farray_test_param_t *tparam)
         TEST_ERROR;
 
     /* Open the array again */
-    if (NULL == (fa2 = H5FA_open(f, fa_addr, NULL)))
+    if (NULL == (fa2 = H5FA_open(f, cparam->cls, fa_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Request that the array be deleted */
-    if (H5FA_delete(f, fa_addr, NULL) < 0)
+    if (H5FA_delete(f, cparam->cls, fa_addr, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -892,7 +899,7 @@ test_delete_open(hid_t fapl, H5FA_create_t *cparam, farray_test_param_t *tparam)
     /* Try re-opening the array again (should fail, as array will be deleted) */
     H5E_BEGIN_TRY
     {
-        fa2 = H5FA_open(f, fa_addr, NULL);
+        fa2 = H5FA_open(f, cparam->cls, fa_addr, NULL);
     }
     H5E_END_TRY
     if (fa2) {
@@ -915,7 +922,7 @@ test_delete_open(hid_t fapl, H5FA_create_t *cparam, farray_test_param_t *tparam)
     /* Try re-opening the array again (should fail, as array is now deleted) */
     H5E_BEGIN_TRY
     {
-        fa = H5FA_open(f, fa_addr, NULL);
+        fa = H5FA_open(f, cparam->cls, fa_addr, NULL);
     }
     H5E_END_TRY
     if (fa) {

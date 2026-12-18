@@ -83,6 +83,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed crashes and invalid reads due to mismatched file metadata classes
+
+   Added checks to the v2 B-tree, fixed array and extensible array header
+   deserialization functions to validate that a supplied class type matches
+   the class type decoded from a file. Mismatched class types could result in
+   crashes or invalid reads due to incorrect use of internal structures.
+
 ### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
 A virtual dataset mapping can select elements outside the extent of its source

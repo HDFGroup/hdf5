@@ -136,8 +136,12 @@ H5HF_size(const H5HF_t *fh, hsize_t *heap_size)
 
     /* Check for B-tree storage of huge objects in fractal heap */
     if (H5_addr_defined(hdr->huge_bt2_addr)) {
+        const H5B2_class_t *bt2_cls;
+
+        H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
         /* Open the huge object index v2 B-tree */
-        if (NULL == (bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+        if (NULL == (bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
             HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                         "unable to open v2 B-tree for tracking 'huge' objects");
 

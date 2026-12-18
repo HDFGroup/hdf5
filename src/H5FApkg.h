@@ -215,9 +215,10 @@ struct H5FA_t {
 
 /* Info needed for loading header */
 typedef struct H5FA_hdr_cache_ud_t {
-    H5F_t  *f;         /* Pointer to file for fixed array */
-    haddr_t addr;      /* Address of header on disk */
-    void   *ctx_udata; /* User context for class */
+    H5F_t              *f;         /* Pointer to file for fixed array */
+    const H5FA_class_t *type;      /* Type of fixed array being loaded */
+    haddr_t             addr;      /* Address of header on disk */
+    void               *ctx_udata; /* User context for class */
 } H5FA_hdr_cache_ud_t;
 
 /* Info needed for loading data block */
@@ -262,7 +263,8 @@ H5_DLL herr_t      H5FA__hdr_decr(H5FA_hdr_t *hdr);
 H5_DLL herr_t      H5FA__hdr_fuse_incr(H5FA_hdr_t *hdr);
 H5_DLL size_t      H5FA__hdr_fuse_decr(H5FA_hdr_t *hdr);
 H5_DLL herr_t      H5FA__hdr_modified(H5FA_hdr_t *hdr);
-H5_DLL H5FA_hdr_t *H5FA__hdr_protect(H5F_t *f, haddr_t fa_addr, void *ctx_udata, unsigned flags);
+H5_DLL H5FA_hdr_t *H5FA__hdr_protect(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, void *ctx_udata,
+                                     unsigned flags);
 H5_DLL herr_t      H5FA__hdr_unprotect(H5FA_hdr_t *hdr, unsigned cache_flags);
 H5_DLL herr_t      H5FA__hdr_delete(H5FA_hdr_t *hdr);
 H5_DLL herr_t      H5FA__hdr_dest(H5FA_hdr_t *hdr);

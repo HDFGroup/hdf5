@@ -258,7 +258,7 @@ H5FA__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_NDEBUG_UNUSED len
 
     /* Fixed array class */
     id = (H5FA_cls_id_t)*image++;
-    if (id >= H5FA_NUM_CLS_ID)
+    if (id != udata->type->id || id >= H5FA_NUM_CLS_ID)
         HGOTO_ERROR(H5E_FARRAY, H5E_BADTYPE, NULL, "incorrect fixed array class");
     hdr->cparam.cls = H5FA_client_class_g[id];
 

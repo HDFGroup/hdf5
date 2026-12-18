@@ -312,7 +312,7 @@ H5EA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Extensible array class */
     id = (H5EA_cls_id_t)*image++;
-    if (id >= H5EA_NUM_CLS_ID)
+    if (id != udata->type->id || id >= H5EA_NUM_CLS_ID)
         HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
     hdr->cparam.cls = H5EA_client_class_g[id];
 
