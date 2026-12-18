@@ -1,0 +1,223 @@
+.gitattributes
+  s_f83a6c2b37d3a9::t_4d3c334e1ae563 4
+.github/PULL_REQUEST_TEMPLATE/pull_request_template.md
+  s_f83a6c2b37d3a9::t_c81920c3ffb900 5-8,13
+.github/actions/setup-doxygen/action.yml
+  s_f83a6c2b37d3a9::t_d6767f3862f2da 11-16,18
+.github/scripts/build-linux-glibc228.sh
+  s_f83a6c2b37d3a9::t_3bfdbab8578d41 5-6
+.github/scripts/review-checklist.js
+  s_f83a6c2b37d3a9::t_e854b4dfb11040 50-56,58,60,63,68,70-74,83-96,108,350-354,361-371,383-384,426-427,430-435,446-451,597-602,661,775,808-810,812,840-855,857-860,933,1015,1242-1245,1357,1440-1441,1511
+.github/scripts/review-checklist.test.js
+  s_f83a6c2b37d3a9::t_7a128ae54ba175 22,1712,1727-1728,2040-2194
+.github/workflows/abi-report.yml
+  s_f83a6c2b37d3a9::t_37ef8a523d7b40 68,231
+.github/workflows/analysis.yml
+  s_f83a6c2b37d3a9::t_63724351104688 46,65,88,125,148,165,188,228,251,268,291,331,354,371,394,435
+.github/workflows/aocc.yml
+  s_f83a6c2b37d3a9::t_cce835e66edf86 61
+.github/workflows/arm-main.yml
+  s_f83a6c2b37d3a9::t_e419460d59fa56 39,48,60,161,182,270,289,397
+.github/workflows/bintest.yml
+  s_f83a6c2b37d3a9::t_afc8c41305eb3b 39,54,119,122,133,176,187,216,241,244,255
+.github/workflows/build-aws-c-s3.yml
+  s_f83a6c2b37d3a9::t_c2c0334fbaf8c1 31,81,250
+.github/workflows/build_mpich_source.yml
+  s_f83a6c2b37d3a9::t_51edd465d9d2ac 52,91
+.github/workflows/build_openmpi_source.yml
+  s_f83a6c2b37d3a9::t_ce62722ca708f4 52,84
+.github/workflows/codeql.yml
+  s_f83a6c2b37d3a9::t_b9299409adc2d4 95,182,210,259
+.github/workflows/codespell.yml
+  s_f83a6c2b37d3a9::t_e47c0b84e5d697 14
+.github/workflows/cross-compile.yml
+  s_f83a6c2b37d3a9::t_31cea99d3e8fab 26,101
+.github/workflows/ctest.yml
+  s_f83a6c2b37d3a9::t_a5f0500711c3be 105,117,138,168,232,239,267,279,307,337,404,411,427,438,450,470,522,545,576,596,630,650,665,678-683,798,805,825,913,940,970,1036,1043,1061-1065,1067-1079,1081,1108,1145-1163,1175,1180,1182-1183,1198,1204,1237,1275,1292-1293,1295-1298,1301,1307,1328,1358,1365-1374,1380-1384,1429,1436,1449-1454,1458,1461,1468,1488,1507-1524,1546
+.github/workflows/cygwin.yml
+  s_f83a6c2b37d3a9::t_f056ff1ca14b42 42,62,87,112,126
+.github/workflows/daily-build.yml
+  s_f83a6c2b37d3a9::t_3825cfcec1b535 74
+.github/workflows/daily-schedule.yml
+  s_f83a6c2b37d3a9::t_fef5e445ffb355 60,66
+.github/workflows/dev.yml
+  s_f83a6c2b37d3a9::t_3ea2e592bbf4ec 43,53,147,225,288,317
+.github/workflows/freebsd.yml
+  s_f83a6c2b37d3a9::t_9a45f789b7b08a 57
+.github/workflows/intel.yml
+  s_f83a6c2b37d3a9::t_c999dd725787f0 30,34,82-83,86,92,94-95,98,100,105,107
+.github/workflows/java-examples-maven-test.yml
+  s_f83a6c2b37d3a9::t_0d8e93e8159234 33,40,46,174,196,203,209,294,315,322,328,420,470
+.github/workflows/java-implementation-test.yml
+  s_f83a6c2b37d3a9::t_b5e35f0a86f26f 132,160,196,207,227
+.github/workflows/julia.yml
+  s_f83a6c2b37d3a9::t_ddbcaffc6fd61c 26,61,78,81
+.github/workflows/macos-26-matrix.yml
+  s_f83a6c2b37d3a9::t_a33a2e5611933b 274
+.github/workflows/main-par-spc.yml
+  s_f83a6c2b37d3a9::t_ddb84116cba005 34
+.github/workflows/main-spc.yml
+  s_f83a6c2b37d3a9::t_66e6dac58978b3 40,104,163,222,279,393,451-452,455,461,463-464,467,469,474,476,495,556,612,668,719
+.github/workflows/main-static.yml
+  s_f83a6c2b37d3a9::t_fd710a1175495b 133
+.github/workflows/main.yml
+  s_f83a6c2b37d3a9::t_6c4f2837dc79a7 153,160,173,332,340,348
+.github/workflows/markdown-link-check.yml
+  s_f83a6c2b37d3a9::t_9715b749ba9825 18,22
+.github/workflows/maven-build-test.yml
+  s_f83a6c2b37d3a9::t_b2d7e28d64f33d 75,86,158,164,193,217,223,252
+.github/workflows/maven-deploy.yml
+  s_f83a6c2b37d3a9::t_1da61da522f1e4 88,237,322,336,626
+.github/workflows/maven-staging.yml
+  s_f83a6c2b37d3a9::t_3e2f0fa8f36ca4 249,261,671,678,693,699,824,830,837,848-849,990-992,995-996,1322-1323
+.github/workflows/msys2.yml
+  s_f83a6c2b37d3a9::t_67cd417a455899 39
+.github/workflows/nvhpc.yml
+  s_f83a6c2b37d3a9::t_125fb818a9f2c8 23-24,54
+.github/workflows/par-script.yml
+  s_f83a6c2b37d3a9::t_d6f57d2a0fddb1 50,60,85,116,155,175,181,188,213,236,275,291,315,338,377
+.github/workflows/par-source.yml
+  s_f83a6c2b37d3a9::t_99cbd22131a164 66,83,103,126,153,164,184,201,221,244,281
+.github/workflows/publish-branch.yml
+  s_f83a6c2b37d3a9::t_7e691658166ab3 37
+.github/workflows/publish-release.yml
+  s_f83a6c2b37d3a9::t_7a6c717bd4caac 65,75,101
+.github/workflows/release-files.yml
+  s_f83a6c2b37d3a9::t_f357283f95e9a3 53,62,68,75,81,87,93,99,105,111,117,122-127,129,135,141,147,153,160,167,181,203,211,226,255,273
+.github/workflows/remove-files.yml
+  s_f83a6c2b37d3a9::t_21a178feba2097 43,57
+.github/workflows/remove-reviewer.yml
+  s_f83a6c2b37d3a9::t_2e1aac625ea8a6 17-18,40-41,104-109,116-123
+.github/workflows/review-checklist-test.yml
+  s_f83a6c2b37d3a9::t_6af680dff2479b 30
+.github/workflows/scorecard.yml
+  s_f83a6c2b37d3a9::t_70b3a8e2454be4 40,62,70
+.github/workflows/script.yml
+  s_f83a6c2b37d3a9::t_ea054245175179 51,78,109,141,161,164,184,207,239,263,275,295,315,326,359,382,388,421,444,476,497-498,501,507,528,559,586,588-589,594,614,617,624,644,667,702,723,732,758,781,817
+.github/workflows/tarball.yml
+  s_f83a6c2b37d3a9::t_aaddb2fe19342e 171,178,186,194,210
+.github/workflows/test-binary-installation.yml
+  s_f83a6c2b37d3a9::t_dace42b04a027f 81,286
+.github/workflows/test-maven-deployment.yml
+  s_f83a6c2b37d3a9::t_8c83272c83a2ca 128
+.github/workflows/test-maven-packages.yml
+  s_f83a6c2b37d3a9::t_d9ead45079c6f7 66,290,319,338,562,591
+.github/workflows/update-progress.yml
+  s_f83a6c2b37d3a9::t_e786ec41c31958 5-15,18,21,25-27,29-36,38-39,43-47
+.github/workflows/vfd-ros3.yml
+  s_f83a6c2b37d3a9::t_1389bce009c805 79,106,235,268,379,387,395
+.github/workflows/vol_adios2.yml
+  s_f83a6c2b37d3a9::t_20b8d2bb5c8090 78
+.github/workflows/vol_rest.yml
+  s_f83a6c2b37d3a9::t_fced382384f170 83
+.github/workflows/zizmor.yml
+  s_f83a6c2b37d3a9::t_0a2660cc39cd91 50
+CMakeInstallation.cmake
+  s_f83a6c2b37d3a9::t_8096e2ed6ee592 455-458
+CMakeLists.txt
+  s_f83a6c2b37d3a9::t_895e6c18099871 918,939-968
+CMakePresets.json
+  s_f83a6c2b37d3a9::t_a841460dd599fd 498,503-506
+CONTRIBUTING.md
+  s_f83a6c2b37d3a9::t_bc4937bf8e5f60 254,266-268,285-348,492-495
+README.md
+  s_f83a6c2b37d3a9::t_d4a502e1b515ea 34-35,102,104-110,112-116,123,137
+SECURITY.md
+  s_f83a6c2b37d3a9::t_6be96bf1a080fb 96,103
+c++/src/CMakeLists.txt
+  s_f83a6c2b37d3a9::t_1c6e0ff49892dd 226
+config/ConfigureChecks.cmake
+  s_f83a6c2b37d3a9::t_e1693d6b063759 50-53,234-240,254,258,266-283
+config/HDF5Macros.cmake
+  s_f83a6c2b37d3a9::t_5b808290bd13a2 61-62,64
+config/README.md.cmake.in
+  s_f83a6c2b37d3a9::t_6d91d8ea31db8d 77-93
+config/cmake/runExecute.cmake
+  s_f83a6c2b37d3a9::t_134d0fa49ec6af 79-82
+config/install/patch.xml.in
+  s_f83a6c2b37d3a9::t_dc48cf9a782f31 3-8,11-33
+config/libh5cc.in
+  s_f83a6c2b37d3a9::t_583cfaebaf72e8 63-66,109-110,124-128,284,288,292-295
+docs/INSTALL_CMake_options.md
+  s_f83a6c2b37d3a9::t_77bb1b7ffffdb7 389-392
+docs/doxygen/Doxyfile.in
+  s_f83a6c2b37d3a9::t_2caf0ad1fc143e 195
+docs/doxygen/dox/hdf5_2x.dox
+  s_f83a6c2b37d3a9::t_dceb0eb6efce8f 101,109,112,120-122
+fortran/src/CMakeLists.txt
+  s_f83a6c2b37d3a9::t_6b6c64da46f12a 620,633
+java/src-jni/jni/h5util.c
+  s_f83a6c2b37d3a9::t_8085c27191ef10 194,359,363,863,1113,1123,2439,2451-2452,2455-2456,2458
+java/src-jni/test/TestH5.java
+  s_f83a6c2b37d3a9::t_5f50231ec7aedc 15,32-38,69-71,671-863
+java/src-jni/test/testfiles/JUnit-TestH5.txt
+  s_f83a6c2b37d3a9::t_46a1250f7165b2 3,9,12-13,19
+release_docs/CHANGELOG.md
+  s_f83a6c2b37d3a9::t_7f2be33dbda958 1,43,45,47-50,88-94,100,102-109,111-114,116-119,121-123,125,127,129-133,135-136,138,140,142-146,148-153,155,157,159,161,163,165,167-172,174,178,180-184,186,188-191,195,197-199,201-203,205-208,210,212-216,218,220,222,224-230,232,236,238-243
+release_docs/HISTORY-2.X.md
+  s_f83a6c2b37d3a9::t_8e829df3d18c21 6,14-759
+release_docs/RELEASE_PROCESS.md
+  s_f83a6c2b37d3a9::t_b3a21dd099278d 212-215
+src/CMakeLists.txt
+  s_f83a6c2b37d3a9::t_8f5e579dc88fe4 1260,1262,1297,1299,1445,1459
+src/H5B2cache.c
+  s_f83a6c2b37d3a9::t_6594f281b8b52e 568-574,646-652,983-989,1058-1064
+src/H5Centry.c
+  s_f83a6c2b37d3a9::t_e371ee7c2d5616 777,2032
+src/H5Dvirtual.c
+  s_f83a6c2b37d3a9::t_f24c017a7604d2 130-131,711-718,1399-1402,1456-1472,3285-3339,3375-3378,3626-3629
+src/H5FDros3.c
+  s_f83a6c2b37d3a9::t_2ccb44a41d5978 646-647,651-662,664-666,1024-1025
+src/H5FDros3.h
+  s_f83a6c2b37d3a9::t_e3076636a03285 324-328,366-369
+src/H5MF.c
+  s_f83a6c2b37d3a9::t_0854dc5fc35c40 2433-2438,2441
+src/H5PB.c
+  s_f83a6c2b37d3a9::t_ba2578aac2f068 1036
+src/H5Pdcpl.c
+  s_f83a6c2b37d3a9::t_328d047c4c26fe 596,680-684,689,836-840,2182-2190
+src/H5Spoint.c
+  s_f83a6c2b37d3a9::t_19058db9c00e7c 694-695,697-699,737-738,759,775-779
+src/H5TSprivate.h
+  s_f83a6c2b37d3a9::t_9c0444bafc5a86 70,73-76,78,81-82
+src/H5Tconv_float.c
+  s_f83a6c2b37d3a9::t_007d07aedc9eed 1193,1211-1220
+src/H5Znbit.c
+  s_f83a6c2b37d3a9::t_eb0350ab245b45 1392,1405
+src/H5api_adpt.h
+  s_f83a6c2b37d3a9::t_ca4b338f9a4b82 48-57
+src/H5private.h
+  s_f83a6c2b37d3a9::t_29a3dd04e9b0be 1152-1153,1244,1250,1263-1264
+src/H5pubconf.h.in
+  s_f83a6c2b37d3a9::t_6ef4ab040418a0 258-260
+test/CMakeTests.cmake
+  s_f83a6c2b37d3a9::t_2ad4f1378ab9db 439
+test/dt_arith.c
+  s_f83a6c2b37d3a9::t_3ab39ab69d93b2 815,982-1070,9580,9619-9625,10921
+test/ros3.c
+  s_f83a6c2b37d3a9::t_2b2bd0f087404c 1294-1377,1750
+test/ttsafe.c
+  s_f83a6c2b37d3a9::t_2e598137553ea9 152-153,155
+test/ttsafe_cancel.c
+  s_f83a6c2b37d3a9::t_066ddd5ff5830b 33,212
+test/vds.c
+  s_f83a6c2b37d3a9::t_3b2f1e16a1c81c 29-31,12254-12800,12952-13345,13371,13374-13375,13402-13407,13426-13432,13526
+tools/lib/h5diff_array.c
+  s_f83a6c2b37d3a9::t_e6e9ad8623262c 653,660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a0217f78b7c012888cdbd54b1ab282c38ede7860",
+  "prompts": {},
+  "sessions": {
+    "s_f83a6c2b37d3a9": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e46821b0-8890-4aab-907e-5b89f920c7c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
