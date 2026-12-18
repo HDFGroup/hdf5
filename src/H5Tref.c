@@ -41,6 +41,9 @@
 #define H5T_REF_OBJ_DISK_SIZE(f)     (H5F_SIZEOF_ADDR(f))
 #define H5T_REF_DSETREG_DISK_SIZE(f) (H5HG_HEAP_ID_SIZE(f))
 
+/* Maximum datatype nesting depth followed when checking on-disk sizes */
+#define H5T_CHECK_DISK_SIZE_MAX_DEPTH 64
+
 /* Debug */
 // #define H5T_REF_DEBUG
 #ifdef H5T_REF_DEBUG
@@ -72,7 +75,8 @@ struct H5Tref_dsetreg {
 /********************/
 
 static herr_t H5T__ref_mem_isnull(const H5VL_object_t *src_file, const void *src_buf, bool *isnull);
-static herr_t H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen);
+static herr_t H5T__ref_opaque_disk_size(size_t token_size, size_t blob_id_size, size_t *disk_size);
+static herr_t H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen, unsigned depth);
 static herr_t H5T__ref_mem_setnull(H5VL_object_t *dst_file, void *dst_buf, void *bg_buf);
 static size_t H5T__ref_mem_getsize(H5VL_object_t *src_file, const void *src_buf, size_t src_size,
                                    H5VL_object_t *dst_file, bool *dst_copy);
@@ -291,8 +295,6 @@ H5T__ref_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
             else {
                 H5VL_file_cont_info_t cont_info = {H5VL_CONTAINER_INFO_VERSION, 0, 0, 0};
                 H5VL_file_get_args_t  vol_cb_args; /* Arguments to VOL callback */
-                size_t                ref_encode_size;
-                H5R_ref_priv_t        fixed_ref;
 
                 /* Set up VOL callback arguments */
                 vol_cb_args.op_type                 = H5VL_FILE_GET_CONT_INFO;
@@ -302,16 +304,10 @@ H5T__ref_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
                 if (H5VL_file_get(file, &vol_cb_args, H5P_DATASET_XFER_DEFAULT, H5_REQUEST_NULL) < 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_CANTGET, FAIL, "unable to get container info");
 
-                /* Retrieve min encode size (when references have no vlen part) */
-                memset(&fixed_ref, 0, sizeof(fixed_ref));
-                fixed_ref.type       = (int8_t)H5R_OBJECT2;
-                fixed_ref.token_size = (uint8_t)cont_info.token_size;
-                if (H5R__encode(NULL, &fixed_ref, NULL, &ref_encode_size, 0) < 0)
-                    HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get encode size");
-
                 /* Size on disk, memory size is different */
-                dt->shared->size =
-                    MAX(sizeof(uint32_t) + H5R_ENCODE_HEADER_SIZE + cont_info.blob_id_size, ref_encode_size);
+                if (H5T__ref_opaque_disk_size(cont_info.token_size, cont_info.blob_id_size,
+                                              &dt->shared->size) < 0)
+                    HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get reference disk size");
                 dt->shared->u.atomic.prec = 8 * dt->shared->size;
 
                 /* Set up the function pointers to access the information on
@@ -349,6 +345,44 @@ done:
 } /* end H5T__ref_set_loc() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5T__ref_opaque_disk_size
+ *
+ * Purpose:     Compute the size on disk of an opaque (revised) reference
+ *              for the given token and blob ID sizes.  It is the minimum
+ *              encoded size of a reference without a variable-length part,
+ *              or the size of the blob header and ID if that is larger.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5T__ref_opaque_disk_size(size_t token_size, size_t blob_id_size, size_t *disk_size)
+{
+    size_t         ref_encode_size = 0;
+    H5R_ref_priv_t fixed_ref;
+    herr_t         ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(disk_size);
+
+    if (token_size > UINT8_MAX)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_BADRANGE, FAIL, "token size out of range");
+
+    memset(&fixed_ref, 0, sizeof(fixed_ref));
+    fixed_ref.type       = (int8_t)H5R_OBJECT2;
+    fixed_ref.token_size = (uint8_t)token_size;
+    if (H5R__encode(NULL, &fixed_ref, NULL, &ref_encode_size, 0) < 0)
+        HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get encode size");
+
+    *disk_size = MAX(sizeof(uint32_t) + H5R_ENCODE_HEADER_SIZE + blob_id_size, ref_encode_size);
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__ref_opaque_disk_size() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5T__check_disk_size_recurse
  *
  * Purpose:     Check that the sizes of the reference and variable-length
@@ -360,7 +394,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
+H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen, unsigned depth)
 {
     herr_t ret_value = SUCCEED;
 
@@ -369,12 +403,15 @@ H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
     assert(dt);
     assert(f);
 
+    if (depth > H5T_CHECK_DISK_SIZE_MAX_DEPTH)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "datatype nesting depth exceeds maximum");
+
     switch (dt->shared->type) {
         case H5T_VLEN:
             if (dt->shared->size != sizeof(uint32_t) + H5HG_HEAP_ID_SIZE(f))
                 HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid variable-length datatype size");
             if (dt->shared->parent)
-                if (H5T__check_disk_size_recurse(dt->shared->parent, f, true) < 0)
+                if (H5T__check_disk_size_recurse(dt->shared->parent, f, true, depth + 1) < 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid variable-length base type");
             break;
 
@@ -383,17 +420,9 @@ H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
             size_t expected_mem_size;
 
             if (dt->shared->u.atomic.u.r.opaque) {
-                size_t         ref_encode_size = 0;
-                H5R_ref_priv_t fixed_ref;
-
-                memset(&fixed_ref, 0, sizeof(fixed_ref));
-                fixed_ref.type       = (int8_t)H5R_OBJECT2;
-                fixed_ref.token_size = (uint8_t)H5F_SIZEOF_ADDR(f);
-                if (H5R__encode(NULL, &fixed_ref, NULL, &ref_encode_size, 0) < 0)
-                    HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get encode size");
-
-                expected_disk_size =
-                    MAX(sizeof(uint32_t) + H5R_ENCODE_HEADER_SIZE + H5HG_HEAP_ID_SIZE(f), ref_encode_size);
+                if (H5T__ref_opaque_disk_size((size_t)H5F_SIZEOF_ADDR(f), H5HG_HEAP_ID_SIZE(f),
+                                              &expected_disk_size) < 0)
+                    HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get reference disk size");
                 expected_mem_size = H5T_REF_MEM_SIZE;
             }
             else if (dt->shared->u.atomic.u.r.rtype == H5R_OBJECT1) {
@@ -419,7 +448,7 @@ H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
         case H5T_ENUM:
         case H5T_COMPLEX:
             if (dt->shared->parent)
-                if (H5T__check_disk_size_recurse(dt->shared->parent, f, false) < 0)
+                if (H5T__check_disk_size_recurse(dt->shared->parent, f, false, depth + 1) < 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid base datatype size");
             break;
 
@@ -429,8 +458,10 @@ H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
 
                 if (NULL == memb->type)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "compound member has no datatype");
-                if (H5T__check_disk_size_recurse(memb->type, f, false) < 0)
+                if (H5T__check_disk_size_recurse(memb->type, f, false, depth + 1) < 0)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid compound member datatype size");
+
+                /* Also guards pre-constructed compound datatypes, not only freshly decoded messages */
                 if (memb->size != memb->type->shared->size)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL,
                                 "compound member size does not match its datatype");
@@ -474,7 +505,7 @@ H5T__check_disk_size(const H5T_t *dt, const H5F_t *f)
     assert(dt);
     assert(f);
 
-    if (H5T__check_disk_size_recurse(dt, f, false) < 0)
+    if (H5T__check_disk_size_recurse(dt, f, false, 0) < 0)
         HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "datatype size does not match on-disk size");
 
 done:
