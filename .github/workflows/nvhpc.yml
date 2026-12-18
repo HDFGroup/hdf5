@@ -20,8 +20,8 @@ jobs:
     name: "nvhpc ${{ inputs.build_mode }}"
     runs-on: ubuntu-latest
     env:
-      NVERDOT: "26.9"
-      NVERDASH: "26-9"
+      NVERDOT: "26.11"
+      NVERDASH: "26-11"
       # CI stabilization: GitHub-hosted runners have no real InfiniBand, and the
       # Open MPI bundled with NVIDIA HPC-X sometimes has UCX select a
       # non-functional verbs interface (e.g. ud_verbs/mana_0), causing
@@ -51,7 +51,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
           sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
           sudo apt install -y libaec-dev zlib1g-dev wget curl bzip2 flex bison cmake libzip-dev openssl build-essential
 
