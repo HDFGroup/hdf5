@@ -1277,6 +1277,7 @@ check_dtype_size_rejected(const char *obj_name, hid_t memtype)
     hid_t   fid, aid, dst;
     uint8_t rbuf[256];
     herr_t  ret;
+    bool    badsize;
 
     memset(rbuf, 0, sizeof(rbuf));
 
@@ -1287,7 +1288,8 @@ check_dtype_size_rejected(const char *obj_name, hid_t memtype)
     H5E_END_TRY
     if (fid < 0) {
         /* rejected when opening the file */
-        VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Fopen");
+        badsize = has_badsize_err();
+        VERIFY(badsize, true, "bad size error from H5Fopen");
         return;
     }
 
@@ -1313,8 +1315,10 @@ check_dtype_size_rejected(const char *obj_name, hid_t memtype)
             H5E_END_TRY
             CHECK_I(H5Aclose(aid), "H5Aclose");
         }
-        else
-            VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Aopen");
+        else {
+            badsize = has_badsize_err();
+            VERIFY(badsize, true, "bad size error from H5Aopen");
+        }
     }
 
     dst = H5Fcreate(DTSIZE_COPY_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
@@ -1487,6 +1491,7 @@ run_dtype_object_tests(hid_t strtype)
 {
     hid_t   fid, sid, did, tid, gid, aid, gcpl;
     uint8_t rbuf[64];
+    bool    badsize;
 
     memset(rbuf, 0, sizeof(rbuf));
     sid = H5Screate(H5S_SCALAR);
@@ -1508,7 +1513,8 @@ run_dtype_object_tests(hid_t strtype)
     }
     H5E_END_TRY
     VERIFY(did < 0, true, "H5Dopen2 of corrupted dataset");
-    VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Dopen2");
+    badsize = has_badsize_err();
+    VERIFY(badsize, true, "bad size error from H5Dopen2");
     CHECK_I(H5Fclose(fid), "H5Fclose");
 
     /* Committed datatype used by an attribute of a group that stores its attributes densely */
@@ -1549,7 +1555,8 @@ run_dtype_object_tests(hid_t strtype)
     }
     H5E_END_TRY
     VERIFY(tid < 0, true, "H5Topen2 of corrupted committed datatype");
-    VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Topen2");
+    badsize = has_badsize_err();
+    VERIFY(badsize, true, "bad size error from H5Topen2");
     CHECK_I(H5Fclose(fid), "H5Fclose");
     check_dtype_size_rejected("/g", strtype);
 
