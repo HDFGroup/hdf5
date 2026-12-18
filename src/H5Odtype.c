@@ -1533,6 +1533,12 @@ H5O__dtype_decode(H5F_t *f, H5O_t *open_oh, unsigned H5_ATTR_UNUSED mesg_flags, 
     if (H5O__dtype_decode_helper(ioflags, &p, dt, skip, p_end) < 0)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTDECODE, NULL, "can't decode type");
 
+    /* Reject reference/VL sizes that disagree with the file.  H5Tdecode() passes a
+     * fake file with a zero address size, which keeps memory widths acceptable. */
+    if (f != NULL && H5F_SIZEOF_ADDR(f) > 0)
+        if (H5T__check_disk_size(dt, f) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, NULL, "datatype size does not match on-disk size");
+
     /* Set return value */
     ret_value = dt;
 

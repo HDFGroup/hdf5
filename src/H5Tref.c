@@ -72,6 +72,7 @@ struct H5Tref_dsetreg {
 /********************/
 
 static herr_t H5T__ref_mem_isnull(const H5VL_object_t *src_file, const void *src_buf, bool *isnull);
+static herr_t H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen);
 static herr_t H5T__ref_mem_setnull(H5VL_object_t *dst_file, void *dst_buf, void *bg_buf);
 static size_t H5T__ref_mem_getsize(H5VL_object_t *src_file, const void *src_buf, size_t src_size,
                                    H5VL_object_t *dst_file, bool *dst_copy);
@@ -346,6 +347,139 @@ H5T__ref_set_loc(H5T_t *dt, H5VL_object_t *file, H5T_loc_t loc)
 done:
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__ref_set_loc() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__check_disk_size_recurse
+ *
+ * Purpose:     Check that the sizes of the reference and variable-length
+ *              datatypes found in a datatype decoded from file match the
+ *              file's on-disk representation.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5T__check_disk_size_recurse(const H5T_t *dt, const H5F_t *f, bool under_vlen)
+{
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(dt);
+    assert(f);
+
+    switch (dt->shared->type) {
+        case H5T_VLEN:
+            if (dt->shared->size != sizeof(uint32_t) + H5HG_HEAP_ID_SIZE(f))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid variable-length datatype size");
+            if (dt->shared->parent)
+                if (H5T__check_disk_size_recurse(dt->shared->parent, f, true) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid variable-length base type");
+            break;
+
+        case H5T_REFERENCE: {
+            size_t expected_disk_size;
+            size_t expected_mem_size;
+
+            if (dt->shared->u.atomic.u.r.opaque) {
+                size_t         ref_encode_size = 0;
+                H5R_ref_priv_t fixed_ref;
+
+                memset(&fixed_ref, 0, sizeof(fixed_ref));
+                fixed_ref.type       = (int8_t)H5R_OBJECT2;
+                fixed_ref.token_size = (uint8_t)H5F_SIZEOF_ADDR(f);
+                if (H5R__encode(NULL, &fixed_ref, NULL, &ref_encode_size, 0) < 0)
+                    HGOTO_ERROR(H5E_REFERENCE, H5E_CANTGET, FAIL, "can't get encode size");
+
+                expected_disk_size =
+                    MAX(sizeof(uint32_t) + H5R_ENCODE_HEADER_SIZE + H5HG_HEAP_ID_SIZE(f), ref_encode_size);
+                expected_mem_size = H5T_REF_MEM_SIZE;
+            }
+            else if (dt->shared->u.atomic.u.r.rtype == H5R_OBJECT1) {
+                expected_disk_size = H5T_REF_OBJ_DISK_SIZE(f);
+                expected_mem_size  = H5T_REF_OBJ_MEM_SIZE;
+            }
+            else if (dt->shared->u.atomic.u.r.rtype == H5R_DATASET_REGION1) {
+                expected_disk_size = H5T_REF_DSETREG_DISK_SIZE(f);
+                expected_mem_size  = H5T_REF_DSETREG_MEM_SIZE;
+            }
+            else
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "invalid reference type");
+
+            /* The base type of a VL type is never converted to its disk form,
+             * so it may legitimately carry the memory size. */
+            if (dt->shared->size != expected_disk_size &&
+                !(under_vlen && dt->shared->size == expected_mem_size))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid reference datatype size");
+            break;
+        }
+
+        case H5T_ARRAY:
+        case H5T_ENUM:
+        case H5T_COMPLEX:
+            if (dt->shared->parent)
+                if (H5T__check_disk_size_recurse(dt->shared->parent, f, false) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid base datatype size");
+            break;
+
+        case H5T_COMPOUND:
+            for (unsigned u = 0; u < dt->shared->u.compnd.nmembs; u++) {
+                const H5T_cmemb_t *memb = &dt->shared->u.compnd.memb[u];
+
+                if (NULL == memb->type)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "compound member has no datatype");
+                if (H5T__check_disk_size_recurse(memb->type, f, false) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid compound member datatype size");
+                if (memb->size != memb->type->shared->size)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL,
+                                "compound member size does not match its datatype");
+            }
+            break;
+
+        case H5T_NO_CLASS:
+        case H5T_INTEGER:
+        case H5T_FLOAT:
+        case H5T_TIME:
+        case H5T_STRING:
+        case H5T_BITFIELD:
+        case H5T_OPAQUE:
+        case H5T_NCLASSES:
+        default:
+            break;
+    }
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__check_disk_size
+ *
+ * Purpose:     Check that every reference and variable-length datatype
+ *              nested in a datatype decoded from file has the size of the
+ *              file's on-disk representation.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5T__check_disk_size(const H5T_t *dt, const H5F_t *f)
+{
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(dt);
+    assert(f);
+
+    if (H5T__check_disk_size_recurse(dt, f, false) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "datatype size does not match on-disk size");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
 
 /*-------------------------------------------------------------------------
  * Function:    H5T__ref_mem_isnull

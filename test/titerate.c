@@ -1166,6 +1166,271 @@ test_corrupted_attnamelen(void)
 
 } /* test_corrupted_attnamelen() */
 
+/* Files used by test_corrupted_disk_dtype_size */
+#define DTSIZE_FILE      "titerate_dtsize.h5"
+#define DTSIZE_COPY_FILE "titerate_dtsize_copy.h5"
+#define DTSIZE_ATTR      "attr"
+
+/* Overwrite the size field of every encoded datatype message of class 'cls' with first flag
+ * nibble 'flag' and size 'old_size'. Returns the number of messages patched. */
+static int
+patch_dtype_size(const char *filename, unsigned cls, unsigned flag, uint32_t old_size, uint32_t new_size)
+{
+    FILE          *fp = NULL;
+    unsigned char *buf;
+    long           len;
+    int            close_ret;
+    int            seek_ret;
+    int            npatched = 0;
+
+    fp = fopen(filename, "r+b");
+    CHECK_PTR(fp, "fopen");
+    if (!fp)
+        return 0;
+    seek_ret = fseek(fp, 0, SEEK_END);
+    CHECK_I(seek_ret, "fseek");
+    len = ftell(fp);
+    CHECK_I(len, "ftell");
+    rewind(fp);
+    buf = (unsigned char *)malloc((size_t)len);
+    CHECK_PTR(buf, "malloc");
+    if (!buf) {
+        fclose(fp);
+        return 0;
+    }
+    if (fread(buf, 1, (size_t)len, fp) != (size_t)len)
+        TestErrPrintf("fread failed\n");
+
+    for (long i = 0; i + 8 <= len; i++) {
+        uint32_t sz = (uint32_t)buf[i + 4] | ((uint32_t)buf[i + 5] << 8) | ((uint32_t)buf[i + 6] << 16) |
+                      ((uint32_t)buf[i + 7] << 24);
+
+        if ((unsigned)(buf[i] & 0x0f) == cls && (unsigned)(buf[i + 1] & 0x0f) == flag && sz == old_size) {
+            buf[i + 4] = (unsigned char)(new_size & 0xff);
+            buf[i + 5] = (unsigned char)((new_size >> 8) & 0xff);
+            buf[i + 6] = (unsigned char)((new_size >> 16) & 0xff);
+            buf[i + 7] = (unsigned char)((new_size >> 24) & 0xff);
+            npatched++;
+        }
+    }
+
+    rewind(fp);
+    if (fwrite(buf, 1, (size_t)len, fp) != (size_t)len)
+        TestErrPrintf("fwrite failed\n");
+    close_ret = fclose(fp);
+    CHECK_I(close_ret, "fclose");
+    free(buf);
+
+    return npatched;
+}
+
+/* Create a file with one attribute of type 'tid' on the root group or on group "/g" */
+static void
+create_dtype_size_file(hid_t tid, bool on_root)
+{
+    hid_t fid, gid = H5I_INVALID_HID, sid, aid, loc;
+
+    fid = H5Fcreate(DTSIZE_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(fid, H5I_INVALID_HID, "H5Fcreate");
+    loc = fid;
+    if (!on_root) {
+        gid = H5Gcreate2(fid, "g", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        CHECK(gid, H5I_INVALID_HID, "H5Gcreate2");
+        loc = gid;
+    }
+    sid = H5Screate(H5S_SCALAR);
+    CHECK(sid, H5I_INVALID_HID, "H5Screate");
+    aid = H5Acreate2(loc, DTSIZE_ATTR, tid, sid, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(aid, H5I_INVALID_HID, "H5Acreate2");
+    CHECK_I(H5Aclose(aid), "H5Aclose");
+    CHECK_I(H5Sclose(sid), "H5Sclose");
+    if (!on_root)
+        CHECK_I(H5Gclose(gid), "H5Gclose");
+    CHECK_I(H5Fclose(fid), "H5Fclose");
+}
+
+/* Check that the file made by create_dtype_size_file() and then corrupted is rejected cleanly */
+static void
+check_dtype_size_rejected(const char *obj_name, hid_t memtype)
+{
+    hid_t   fid, aid, dst;
+    uint8_t rbuf[256];
+    herr_t  ret;
+
+    memset(rbuf, 0, sizeof(rbuf));
+
+    H5E_BEGIN_TRY
+    {
+        fid = H5Fopen(DTSIZE_FILE, H5F_ACC_RDWR, H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    if (fid < 0)
+        return; /* rejected when opening the file */
+
+    H5E_BEGIN_TRY
+    {
+        aid = H5Aopen_by_name(fid, obj_name, DTSIZE_ATTR, H5P_DEFAULT, H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    if (aid >= 0) {
+        /* Should not happen, but make sure that the I/O paths do not touch bad memory */
+        TestErrPrintf("corrupted attribute datatype was accepted by H5Aopen\n");
+        H5E_BEGIN_TRY
+        {
+            ret = H5Aread(aid, memtype, rbuf);
+            VERIFY(ret < 0, true, "H5Aread");
+            ret = H5Awrite(aid, memtype, rbuf);
+            VERIFY(ret < 0, true, "H5Awrite");
+        }
+        H5E_END_TRY
+        CHECK_I(H5Aclose(aid), "H5Aclose");
+    }
+
+    dst = H5Fcreate(DTSIZE_COPY_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(dst, H5I_INVALID_HID, "H5Fcreate");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Ocopy(fid, obj_name, dst, "copy", H5P_DEFAULT, H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    VERIFY(ret < 0, true, "H5Ocopy of corrupted attribute");
+    CHECK_I(H5Fclose(dst), "H5Fclose");
+    CHECK_I(H5Fclose(fid), "H5Fclose");
+}
+
+/* Check that the file made by create_dtype_size_file() can be opened, read and copied */
+static void
+check_dtype_size_accepted(const char *obj_name, hid_t memtype, void *rbuf)
+{
+    hid_t fid, aid, sid, dst, aid2;
+
+    fid = H5Fopen(DTSIZE_FILE, H5F_ACC_RDWR, H5P_DEFAULT);
+    CHECK(fid, H5I_INVALID_HID, "H5Fopen");
+    aid = H5Aopen_by_name(fid, obj_name, DTSIZE_ATTR, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(aid, H5I_INVALID_HID, "H5Aopen_by_name");
+    CHECK_I(H5Aread(aid, memtype, rbuf), "H5Aread");
+    if (H5Tdetect_class(memtype, H5T_VLEN) > 0) {
+        sid = H5Screate(H5S_SCALAR);
+        CHECK(sid, H5I_INVALID_HID, "H5Screate");
+        CHECK_I(H5Treclaim(memtype, sid, H5P_DEFAULT, rbuf), "H5Treclaim");
+        CHECK_I(H5Sclose(sid), "H5Sclose");
+    }
+    CHECK_I(H5Aclose(aid), "H5Aclose");
+
+    dst = H5Fcreate(DTSIZE_COPY_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(dst, H5I_INVALID_HID, "H5Fcreate");
+    CHECK_I(H5Ocopy(fid, obj_name, dst, "copy", H5P_DEFAULT, H5P_DEFAULT), "H5Ocopy");
+    aid2 = H5Aopen_by_name(dst, "copy", DTSIZE_ATTR, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(aid2, H5I_INVALID_HID, "H5Aopen_by_name (copy)");
+    CHECK_I(H5Aclose(aid2), "H5Aclose");
+    CHECK_I(H5Fclose(dst), "H5Fclose");
+    CHECK_I(H5Fclose(fid), "H5Fclose");
+}
+
+/****************************************************************
+**
+**  test_corrupted_disk_dtype_size(): Test that reference and
+**      variable-length datatypes whose encoded size disagrees with
+**      the file's on-disk representation are rejected, and that
+**      valid files with unusual layouts are still accepted.
+**
+****************************************************************/
+static void
+test_corrupted_disk_dtype_size(void)
+{
+    static const uint32_t vl_sizes[] = {8, 15, 32};
+    bool                  vol_is_native;
+    bool                  driver_is_default_compatible;
+    hid_t                 strtype, ctype, vltype;
+    herr_t                ret;
+
+    MESSAGE(5, ("Testing the Handling of Corrupted On-Disk Reference and VL Datatype Sizes\n"));
+
+    CHECK(h5_using_native_vol(H5P_DEFAULT, H5I_INVALID_HID, &vol_is_native), FAIL, "h5_using_native_vol");
+    if (!vol_is_native) {
+        MESSAGE(5, (" -- SKIPPED --\n"));
+        return;
+    }
+    ret = h5_driver_is_default_vfd_compatible(H5P_DEFAULT, &driver_is_default_compatible);
+    CHECK(ret, FAIL, "h5_driver_is_default_vfd_compatible");
+    if (!driver_is_default_compatible) {
+        MESSAGE(5, (" -- SKIPPED --\n"));
+        return;
+    }
+
+    /* Variable-length string attribute, on the root group and on a group */
+    strtype = H5Tcopy(H5T_C_S1);
+    CHECK(strtype, H5I_INVALID_HID, "H5Tcopy");
+    CHECK_I(H5Tset_size(strtype, H5T_VARIABLE), "H5Tset_size");
+    for (int on_root = 0; on_root < 2; on_root++) {
+        for (size_t u = 0; u < sizeof(vl_sizes) / sizeof(vl_sizes[0]); u++) {
+            create_dtype_size_file(strtype, on_root != 0);
+            VERIFY(patch_dtype_size(DTSIZE_FILE, 9, 1, 16, vl_sizes[u]) > 0, true, "patch_dtype_size");
+            check_dtype_size_rejected(on_root ? "/" : "/g", strtype);
+        }
+    }
+
+    /* Compound attribute with H5R_OBJECT1 / H5R_DATASET_REGION1 members */
+    for (unsigned kind = 0; kind < 2; kind++) {
+        hid_t    reftype  = kind ? H5T_STD_REF_DSETREG : H5T_STD_REF_OBJ;
+        uint32_t refsize  = kind ? 12 : 8;
+        uint32_t badsz[2] = {7, 16};
+
+        ctype = H5Tcreate(H5T_COMPOUND, 24);
+        CHECK(ctype, H5I_INVALID_HID, "H5Tcreate");
+        CHECK_I(H5Tinsert(ctype, "a", 0, H5T_NATIVE_INT), "H5Tinsert");
+        CHECK_I(H5Tinsert(ctype, "r", 8, reftype), "H5Tinsert");
+
+        for (int b = 0; b < 2; b++) {
+            create_dtype_size_file(ctype, false);
+            VERIFY(patch_dtype_size(DTSIZE_FILE, 7, kind, refsize, badsz[b]) > 0, true, "patch_dtype_size");
+            check_dtype_size_rejected("/g", ctype);
+        }
+        CHECK_I(H5Tclose(ctype), "H5Tclose");
+    }
+
+    /* Positive control: compound members inserted out of ascending offset order */
+    {
+        uint8_t rbuf[64];
+
+        memset(rbuf, 0, sizeof(rbuf));
+        ctype = H5Tcreate(H5T_COMPOUND, 24);
+        CHECK(ctype, H5I_INVALID_HID, "H5Tcreate");
+        CHECK_I(H5Tinsert(ctype, "A", 16, H5T_STD_REF_OBJ), "H5Tinsert");
+        CHECK_I(H5Tinsert(ctype, "B", 0, H5T_STD_REF_OBJ), "H5Tinsert");
+        create_dtype_size_file(ctype, false);
+        check_dtype_size_accepted("/g", ctype, rbuf);
+        CHECK_I(H5Tclose(ctype), "H5Tclose");
+
+        /* Same with a variable-length member */
+        ctype = H5Tcreate(H5T_COMPOUND, 24);
+        CHECK(ctype, H5I_INVALID_HID, "H5Tcreate");
+        CHECK_I(H5Tinsert(ctype, "A", 16, H5T_STD_REF_OBJ), "H5Tinsert");
+        CHECK_I(H5Tinsert(ctype, "B", 0, strtype), "H5Tinsert");
+        create_dtype_size_file(ctype, false);
+        check_dtype_size_accepted("/g", ctype, rbuf);
+        CHECK_I(H5Tclose(ctype), "H5Tclose");
+    }
+
+    /* Positive control: variable-length sequence of revised references */
+    {
+        hvl_t rbuf[1];
+
+        memset(rbuf, 0, sizeof(rbuf));
+        vltype = H5Tvlen_create(H5T_STD_REF);
+        CHECK(vltype, H5I_INVALID_HID, "H5Tvlen_create");
+        create_dtype_size_file(vltype, false);
+        check_dtype_size_accepted("/g", vltype, rbuf);
+        create_dtype_size_file(vltype, true);
+        check_dtype_size_accepted("/", vltype, rbuf);
+        CHECK_I(H5Tclose(vltype), "H5Tclose");
+    }
+
+    CHECK_I(H5Tclose(strtype), "H5Tclose");
+    remove(DTSIZE_FILE);
+    remove(DTSIZE_COPY_FILE);
+} /* test_corrupted_disk_dtype_size() */
+
 #ifndef H5_NO_DEPRECATED_SYMBOLS
 /****************************************************************
 **
@@ -1300,6 +1565,7 @@ test_iterate(void H5_ATTR_UNUSED *params)
 
     /* Test the fix for issue HDFFV-10588 */
     test_corrupted_attnamelen();
+    test_corrupted_disk_dtype_size();
 
     /* Close FAPLs */
     ret = H5Pclose(fapl);
