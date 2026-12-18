@@ -494,11 +494,11 @@ H5E__register_class(const char *cls_name, const char *lib_name, const char *vers
     cls->app_cls = true;
 
     /* Duplicate string information */
-    if (NULL == (cls->cls_name = strdup(cls_name)))
+    if (NULL == (cls->cls_name = H5MM_strdup(cls_name)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-    if (NULL == (cls->lib_name = strdup(lib_name)))
+    if (NULL == (cls->lib_name = H5MM_strdup(lib_name)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-    if (NULL == (cls->lib_vers = strdup(version)))
+    if (NULL == (cls->lib_vers = H5MM_strdup(version)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Set the return value */
@@ -696,7 +696,7 @@ H5E__create_msg(H5E_cls_t *cls, H5E_type_t msg_type, const char *msg_str)
     msg->app_msg = true;
     msg->cls     = cls;
     msg->type    = msg_type;
-    if (NULL == (msg->msg = strdup(msg_str)))
+    if (NULL == (msg->msg = H5MM_strdup(msg_str)))
         HGOTO_ERROR(H5E_ERROR, H5E_CANTALLOC, NULL, "memory allocation failed");
 
     /* Set return value */
@@ -1685,12 +1685,12 @@ H5E__copy_stack_entry(H5E_entry_t *dst_entry, const H5E_entry_t *src_entry)
         /* The library's 'func' & 'file' strings are statically allocated (by the compiler)
          * there's no need to duplicate them.
          */
-        if (NULL == (dst_entry->err.file_name = strdup(src_entry->err.file_name)))
+        if (NULL == (dst_entry->err.file_name = H5MM_strdup(src_entry->err.file_name)))
             HGOTO_ERROR(H5E_ERROR, H5E_CANTCOPY, FAIL, "unable to duplicate file name");
-        if (NULL == (dst_entry->err.func_name = strdup(src_entry->err.func_name)))
+        if (NULL == (dst_entry->err.func_name = H5MM_strdup(src_entry->err.func_name)))
             HGOTO_ERROR(H5E_ERROR, H5E_CANTCOPY, FAIL, "unable to duplicate function name");
     }
-    if (NULL == (dst_entry->err.desc = strdup(src_entry->err.desc)))
+    if (NULL == (dst_entry->err.desc = H5MM_strdup(src_entry->err.desc)))
         HGOTO_ERROR(H5E_ERROR, H5E_CANTCOPY, FAIL, "unable to duplicate error description");
 
 done:
@@ -1751,17 +1751,24 @@ H5E__set_stack_entry(H5E_error2_t *err_entry, const char *file, const char *func
     err_entry->file_name = file;
     err_entry->line      = line;
     if (ap) {
-        char *desc = NULL;
+        char *desc      = NULL;
+        char *formatted = NULL;
 
         H5_WARN_FORMAT_NONLITERAL_OFF
-        if (HDvasprintf(&desc, fmt, *ap) < 0)
+        if (HDvasprintf(&formatted, fmt, *ap) < 0)
             HGOTO_DONE(FAIL);
         H5_WARN_FORMAT_NONLITERAL_ON
+
+        /* Copy into H5MM so the entry is released by H5MM_xfree_const */
+        desc = H5MM_strdup(formatted);
+        free(formatted);
+        if (NULL == desc)
+            HGOTO_DONE(FAIL);
 
         err_entry->desc = desc;
     }
     else {
-        if (NULL == (err_entry->desc = strdup(fmt)))
+        if (NULL == (err_entry->desc = H5MM_strdup(fmt)))
             HGOTO_DONE(FAIL);
     }
 
