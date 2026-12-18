@@ -1287,7 +1287,7 @@ check_dtype_size_rejected(const char *obj_name, hid_t memtype)
     H5E_END_TRY
     if (fid < 0) {
         /* rejected when opening the file */
-        VERIFY(has_badsize_err(), true, "bad size error from H5Fopen");
+        VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Fopen");
         return;
     }
 
@@ -1314,7 +1314,7 @@ check_dtype_size_rejected(const char *obj_name, hid_t memtype)
             CHECK_I(H5Aclose(aid), "H5Aclose");
         }
         else
-            VERIFY(has_badsize_err(), true, "bad size error from H5Aopen");
+            VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Aopen");
     }
 
     dst = H5Fcreate(DTSIZE_COPY_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT);
@@ -1508,7 +1508,7 @@ run_dtype_object_tests(hid_t strtype)
     }
     H5E_END_TRY
     VERIFY(did < 0, true, "H5Dopen2 of corrupted dataset");
-    VERIFY(has_badsize_err(), true, "bad size error from H5Dopen2");
+    VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Dopen2");
     CHECK_I(H5Fclose(fid), "H5Fclose");
 
     /* Committed datatype used by an attribute of a group that stores its attributes densely */
@@ -1549,7 +1549,7 @@ run_dtype_object_tests(hid_t strtype)
     }
     H5E_END_TRY
     VERIFY(tid < 0, true, "H5Topen2 of corrupted committed datatype");
-    VERIFY(has_badsize_err(), true, "bad size error from H5Topen2");
+    VERIFY(has_badsize_err() ? 1 : 0, 1, "bad size error from H5Topen2");
     CHECK_I(H5Fclose(fid), "H5Fclose");
     check_dtype_size_rejected("/g", strtype);
 
