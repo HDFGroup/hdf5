@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">How variable-length attribute values affect a file with consolidated metadata</title>
+<desc id="desc">Two bars, both with the internal file metadata consolidated at the start of the file. In the first, the values of variable-length attributes sit in ten global heap collections scattered through the raw data, and each needs an extra request. In the second, the attributes are fixed-length, so their values are inside the metadata block and no extra requests are needed.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="330" fill="#FFFFFF"/>
+<rect x="30" y="12" width="14" height="14" fill="#1F3A63" rx="2"/>
+<text x="52" y="24" font-size="15" fill="#52606D">Internal file metadata</text>
+<rect x="247.6" y="12" width="14" height="14" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<text x="269.6" y="24" font-size="15" fill="#52606D">Raw data</text>
+<rect x="356" y="12" width="14" height="14" fill="#F2A93B" stroke="#B56E00" stroke-width="1" rx="2"/>
+<text x="378" y="24" font-size="15" fill="#52606D">Global heap collection (variable-length values)</text>
+<text x="30" y="56" font-size="16" fill="#1F2933" font-weight="600">Variable-length attributes: the metadata is consolidated, the attribute values are not</text>
+<rect x="30" y="66" width="900" height="46" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="66" width="110" height="46" fill="#1F3A63" rx="3"/>
+<rect x="226" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="230" y1="114" x2="230" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="292" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="296" y1="114" x2="296" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="361" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="365" y1="114" x2="365" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="448" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="452" y1="114" x2="452" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="537" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="541" y1="114" x2="541" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="596" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="600" y1="114" x2="600" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="685" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="689" y1="114" x2="689" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="761" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="765" y1="114" x2="765" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="842" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="846" y1="114" x2="846" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="898" y="66" width="8" height="46" fill="#F2A93B" stroke="#B56E00" stroke-width="1"/>
+<line x1="902" y1="114" x2="902" y2="150" stroke="#D7263D" stroke-width="2"/>
+<rect x="30" y="150" width="900" height="40" fill="#FCEBEC" stroke="#D7263D" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<text x="480" y="175" font-size="17" fill="#A61B2B" text-anchor="middle" font-weight="600">Extra requests, spread over the whole file, to read the attribute values</text>
+<text x="30" y="236" font-size="16" fill="#1F2933" font-weight="600">Fixed-length attributes: the values are stored inside the metadata block</text>
+<rect x="30" y="246" width="900" height="46" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="246" width="122" height="46" fill="#1F3A63" rx="3"/>
+<text x="30" y="316" font-size="15" fill="#52606D">No extra requests: the values arrive with the rest of the metadata.</text>
+</svg>

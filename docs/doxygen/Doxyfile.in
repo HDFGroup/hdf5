@@ -724,6 +724,7 @@ WARN_LOGFILE           =
 # Note: If this tag is empty the current directory is searched.
 
 INPUT                  = @DOXYGEN_INPUT_DIRECTORY@ \
+                         @DOXYGEN_DIR@/dox/CloudOptimizedHDF5.md \
                          @DOXYGEN_DIR@/examples/menus/core_menu.md \
                          @DOXYGEN_DIR@/examples/menus/fortran_menu.md \
                          @DOXYGEN_DIR@/examples/menus/high_level_menu.md \

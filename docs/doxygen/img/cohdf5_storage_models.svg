@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="312" viewBox="0 0 960 312" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Reading part of a file from a file system and from object storage</title>
+<desc id="desc">Two rows. In the first, an application using the HDF5 library reads through the operating system, which caches and reads ahead, from a disk or a file server. In the second, every read is a separate HTTPS request with a byte range sent to an object store.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="312" fill="#FFFFFF"/>
+<text x="30" y="26" font-size="17" fill="#1F2933" font-weight="600">Local or network file system</text>
+<rect x="30" y="40" width="260" height="60" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="160" y="66" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Application</text>
+<text x="160" y="85" font-size="15" fill="#52606D" text-anchor="middle">HDF5 library</text>
+<rect x="350" y="40" width="260" height="60" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="480" y="66" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Operating system</text>
+<text x="480" y="85" font-size="15" fill="#52606D" text-anchor="middle">file cache and read-ahead</text>
+<rect x="670" y="40" width="260" height="60" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="800" y="66" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Disk or file server</text>
+<text x="800" y="85" font-size="15" fill="#52606D" text-anchor="middle">bytes addressed by offset</text>
+<line x1="298" y1="70" x2="342" y2="70" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<line x1="618" y1="70" x2="662" y2="70" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="30" y="124" font-size="15" fill="#52606D">A small read takes microseconds, and the bytes next to it are often already in memory.</text>
+<text x="30" y="176" font-size="17" fill="#1F2933" font-weight="600">Object storage</text>
+<rect x="30" y="190" width="260" height="60" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="160" y="216" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Application</text>
+<text x="160" y="235" font-size="15" fill="#52606D" text-anchor="middle">HDF5 library</text>
+<rect x="350" y="190" width="260" height="60" fill="#FCEBEC" stroke="#D7263D" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<text x="480" y="216" font-size="16" fill="#A61B2B" text-anchor="middle" font-weight="600">One HTTPS request per read</text>
+<text x="480" y="235" font-size="15" fill="#A61B2B" text-anchor="middle">GET with a byte range</text>
+<rect x="670" y="190" width="260" height="60" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="800" y="216" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Object store</text>
+<text x="800" y="235" font-size="15" fill="#52606D" text-anchor="middle">Amazon S3 and similar services</text>
+<line x1="298" y1="220" x2="342" y2="220" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<line x1="618" y1="220" x2="662" y2="220" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="30" y="274" font-size="15" fill="#52606D">Every read is a separate request. It takes tens of milliseconds before the first byte arrives,</text>
+<text x="30" y="294" font-size="15" fill="#52606D">however few bytes are asked for, and nothing is read ahead.</text>
+</svg>

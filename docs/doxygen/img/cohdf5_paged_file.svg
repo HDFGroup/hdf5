@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="372" viewBox="0 0 960 372" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">An HDF5 file created with paged aggregation</title>
+<desc id="desc">A file divided into nine pages of equal size. Two pages hold only internal file metadata and seven hold only raw data chunks. Each page has some unused space at its end. The reader's page buffer below holds three whole pages, each fetched with one request.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="372" fill="#FFFFFF"/>
+<rect x="30" y="12" width="14" height="14" fill="#1F3A63" rx="2"/>
+<text x="52" y="24" font-size="15" fill="#52606D">Internal file metadata</text>
+<rect x="247.6" y="12" width="14" height="14" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<text x="269.6" y="24" font-size="15" fill="#52606D">Raw data chunk</text>
+<rect x="402.8" y="12" width="14" height="14" fill="url(#hatch)" stroke="#9AA5B1" stroke-width="1" rx="2"/>
+<text x="424.8" y="24" font-size="15" fill="#52606D">Unused space inside a page</text>
+<rect x="32" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="32" y="84" width="78" height="60" fill="#1F3A63" rx="3"/>
+<rect x="32" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="132" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="132" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="162.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="193" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="132" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="232" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="232" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="262.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="293" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="232" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="332" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="332" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="362.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="393" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="332" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="432" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="432" y="84" width="36" height="60" fill="#1F3A63" rx="3"/>
+<rect x="432" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="532" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="532" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="562.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="593" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="532" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="632" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="632" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="662.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="693" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="632" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="732" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="732" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="762.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="793" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="732" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<rect x="832" y="84" width="96" height="60" fill="url(#hatch)" rx="3"/>
+<rect x="832" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="862.5" y="84" width="29" height="60" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="832" y="84" width="96" height="60" fill="none" stroke="#52606D" stroke-width="1.2" rx="3"/>
+<text x="80" y="74" font-size="14" fill="#52606D" text-anchor="middle">metadata page</text>
+<line x1="233" y1="70" x2="327" y2="70" stroke="#52606D" stroke-width="1.2"/>
+<line x1="233" y1="66" x2="233" y2="74" stroke="#52606D" stroke-width="1.2"/>
+<line x1="327" y1="66" x2="327" y2="74" stroke="#52606D" stroke-width="1.2"/>
+<text x="280" y="63" font-size="14" fill="#52606D" text-anchor="middle">one page</text>
+<text x="480" y="74" font-size="14" fill="#52606D" text-anchor="middle">metadata page</text>
+<text x="730" y="74" font-size="14" fill="#52606D" text-anchor="middle">raw data pages</text>
+<line x1="80" y1="147" x2="80" y2="204" stroke="#D98200" stroke-width="2.5"/>
+<line x1="280" y1="147" x2="280" y2="204" stroke="#D98200" stroke-width="2.5"/>
+<line x1="680" y1="147" x2="680" y2="204" stroke="#D98200" stroke-width="2.5"/>
+<rect x="30" y="204" width="900" height="96" fill="#FDF3E1" stroke="#D98200" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<rect x="48" y="216" width="64" height="30" fill="url(#hatch)" rx="3"/>
+<rect x="48" y="216" width="50" height="30" fill="#1F3A63" rx="3"/>
+<rect x="48" y="216" width="64" height="30" fill="none" stroke="#8A5300" stroke-width="1.2" rx="3"/>
+<rect x="248" y="216" width="64" height="30" fill="url(#hatch)" rx="3"/>
+<rect x="248" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="267.5" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="287" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="248" y="216" width="64" height="30" fill="none" stroke="#8A5300" stroke-width="1.2" rx="3"/>
+<rect x="648" y="216" width="64" height="30" fill="url(#hatch)" rx="3"/>
+<rect x="648" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="667.5" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="687" y="216" width="18.5" height="30" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<rect x="648" y="216" width="64" height="30" fill="none" stroke="#8A5300" stroke-width="1.2" rx="3"/>
+<text x="480" y="280" font-size="17" fill="#8A5300" text-anchor="middle" font-weight="600">Reader's page buffer: one request brings one whole page, kept in memory</text>
+<text x="480" y="330" font-size="15" fill="#52606D" text-anchor="middle">Metadata and raw data are kept in separate pages, and nothing smaller than a page crosses a page boundary.</text>
+<text x="480" y="352" font-size="15" fill="#52606D" text-anchor="middle">Space that does not fill a page stays in the file as padding.</text>
+</svg>

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Reading scattered metadata through a block cache</title>
+<desc id="desc">The same file with scattered metadata, divided into twelve equal cache blocks. The reader fetches every cache block that contains a piece of metadata, which is ten of the twelve, with one request for each.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="300" fill="#FFFFFF"/>
+<rect x="30" y="12" width="14" height="14" fill="#1F3A63" rx="2"/>
+<text x="52" y="24" font-size="15" fill="#52606D">Internal file metadata</text>
+<rect x="247.6" y="12" width="14" height="14" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<text x="269.6" y="24" font-size="15" fill="#52606D">Raw data (dataset values)</text>
+<rect x="488.6" y="12" width="14" height="14" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2" rx="2" fill-opacity="0.25"/>
+<text x="510.6" y="24" font-size="15" fill="#52606D">Cache block fetched by the reader</text>
+<rect x="30" y="80" width="900" height="64" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="80" width="12" height="64" fill="#1F3A63"/>
+<rect x="126" y="80" width="7" height="64" fill="#1F3A63"/>
+<rect x="201" y="80" width="9" height="64" fill="#1F3A63"/>
+<rect x="235" y="80" width="6" height="64" fill="#1F3A63"/>
+<rect x="348" y="80" width="10" height="64" fill="#1F3A63"/>
+<rect x="437" y="80" width="7" height="64" fill="#1F3A63"/>
+<rect x="498" y="80" width="8" height="64" fill="#1F3A63"/>
+<rect x="581" y="80" width="6" height="64" fill="#1F3A63"/>
+<rect x="634" y="80" width="11" height="64" fill="#1F3A63"/>
+<rect x="719" y="80" width="7" height="64" fill="#1F3A63"/>
+<rect x="772" y="80" width="8" height="64" fill="#1F3A63"/>
+<rect x="859" y="80" width="6" height="64" fill="#1F3A63"/>
+<rect x="903" y="80" width="9" height="64" fill="#1F3A63"/>
+<line x1="105" y1="71" x2="105" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="180" y1="71" x2="180" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="255" y1="71" x2="255" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="330" y1="71" x2="330" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="405" y1="71" x2="405" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="480" y1="71" x2="480" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="555" y1="71" x2="555" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="630" y1="71" x2="630" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="705" y1="71" x2="705" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="780" y1="71" x2="780" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="855" y1="71" x2="855" y2="153" stroke="#52606D" stroke-width="1" stroke-dasharray="3 3"/>
+<line x1="33" y1="62" x2="102" y2="62" stroke="#52606D" stroke-width="1.2"/>
+<line x1="33" y1="58" x2="33" y2="66" stroke="#52606D" stroke-width="1.2"/>
+<line x1="102" y1="58" x2="102" y2="66" stroke="#52606D" stroke-width="1.2"/>
+<text x="67.5" y="55" font-size="14" fill="#52606D" text-anchor="middle">one block</text>
+<rect x="31.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="67.5" y1="152" x2="67.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="106.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="142.5" y1="152" x2="142.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="181.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="217.5" y1="152" x2="217.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="331.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="367.5" y1="152" x2="367.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="406.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="442.5" y1="152" x2="442.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="481.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="517.5" y1="152" x2="517.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="556.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="592.5" y1="152" x2="592.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="631.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="667.5" y1="152" x2="667.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="706.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="742.5" y1="152" x2="742.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="856.5" y="74" width="72" height="76" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="892.5" y1="152" x2="892.5" y2="208" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="30" y="208" width="900" height="48" fill="#EAF5E4" stroke="#3F8F1F" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<text x="480" y="238" font-size="17" fill="#2F6B17" text-anchor="middle" font-weight="600">Reader's block cache: one request per cache block, kept in memory for later reads</text>
+<text x="480" y="282" font-size="15" fill="#52606D" text-anchor="middle">Far fewer requests, but collecting the scattered metadata pulls in most of the cache blocks of the file.</text>
+</svg>
