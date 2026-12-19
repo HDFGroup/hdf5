@@ -343,6 +343,9 @@ H5O__msg_write_real(H5F_t *f, H5O_t *oh, const H5O_msg_class_t *type, unsigned m
     else if ((idx_msg->flags & H5O_MSG_FLAG_SHARED) || (idx_msg->flags & H5O_MSG_FLAG_SHAREABLE)) {
         htri_t status; /* Status of "try share" call */
 
+        /* Load native message before inspecting shared metadata */
+        H5O_LOAD_NATIVE(f, 0, oh, idx_msg, FAIL)
+
         /* First, sanity check to make sure it's not a committed message;
          *     these can't ever be modified.
          */
@@ -374,10 +377,10 @@ H5O__msg_write_real(H5F_t *f, H5O_t *oh, const H5O_msg_class_t *type, unsigned m
          * XXX: This doesn't handle freeing extra space in object header from
          *      a message shrinking.
          */
-        if ((status = H5SM_try_share(f, ((mesg_flags & H5O_MSG_FLAG_SHARED) ? NULL : oh), 0,
+        if ((status = H5SM_try_share(f, ((idx_msg->flags & H5O_MSG_FLAG_SHARED) ? NULL : oh), 0,
                                      idx_msg->type->id, mesg, &mesg_flags)) < 0)
             HGOTO_ERROR(H5E_OHDR, H5E_BADMESG, FAIL, "error while trying to share message");
-        if (status == false && (mesg_flags & H5O_MSG_FLAG_SHARED))
+        if (status == false && (idx_msg->flags & H5O_MSG_FLAG_SHARED))
             HGOTO_ERROR(H5E_OHDR, H5E_BADMESG, FAIL, "message changed sharing status");
     } /* end if */
 
