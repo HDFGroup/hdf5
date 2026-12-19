@@ -136,7 +136,7 @@ static struct h5_long_options l_opts[] = {{"align", require_arg, 'a'},
                                           {"debug", require_arg, 'D'},
                                           {"geometry", no_arg, 'g'},
                                           {"help", no_arg, 'h'},
-                                          {"interleaved", require_arg, 'I'},
+                                          {"interleaved", no_arg, 'I'},
                                           {"max-num-processes", require_arg, 'P'},
                                           {"min-num-processes", require_arg, 'p'},
                                           {"max-xfer-size", require_arg, 'X'},
@@ -147,7 +147,7 @@ static struct h5_long_options l_opts[] = {{"align", require_arg, 'a'},
                                           {"num-iterations", require_arg, 'i'},
                                           {"output", require_arg, 'o'},
                                           {"threshold", require_arg, 'T'},
-                                          {"write-only", require_arg, 'w'},
+                                          {"write-only", no_arg, 'w'},
                                           {NULL, 0, '\0'}};
 
 struct options {
