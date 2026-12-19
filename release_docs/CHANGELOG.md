@@ -1,4 +1,4 @@
-v2.2.0 --- January X , 2026
+v2.4.0 --- November X , 2026
 
 # 🔺 HDF5 Changelog
 All notable changes to this project will be documented in this file. This document describes the differences between this release and the previous
@@ -22,28 +22,17 @@ For releases prior to version 2.0.0, please see the release.txt file and for mor
 * [Platforms Tested](CHANGELOG.md#%EF%B8%8F-platforms-tested)
 * [Known Problems](CHANGELOG.md#-known-problems)
 
-# 🔆 Executive Summary: HDF5 Version 2.2.0
-
-> [!IMPORTANT]
->
-> - The format of the GitHub tag for HDF5 releases has been changed to Major.Minor.Patch, consistent with the versioning policy change to follow the Semantic Versioning Specification described in this [Wiki page](https://github.com/HDFGroup/hdf5/wiki/HDF5-Version-Numbers-and-Branch-Strategy).  The previous tag format hdf5_Major_Minor_Patch that was created in addition for the 2.0.0 and 2.1.0 releases will not be continued.   
-> - An RPM package is not provided for this release of HDF5 as an issue with the package was found during testing. The HDF Group is investigating alternative packaging methods for future releases.
-
+# 🔆 Executive Summary: HDF5 Version 2.4.0
 
 ## Performance Enhancements:
 
-
 ## Significant Advancements:
-
 
 ## Enhanced Features:
 
-- Made several improvements to the CMake logic for handling filter libraries
-
 ## Java Enhancements:
 
-  
-## Acknowledgements: 
+## Acknowledgements:
 
 We would like to thank the many HDF5 community members who contributed to this release of HDF5.
 
@@ -51,57 +40,18 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # 🪦 Deprecations
 
-- The CMake variable `ZLIB_GIT_BRANCH` has been deprecated in favor of `ZLIB_GIT_TAG`
-- The CMake variable `ZLIBNG_GIT_BRANCH` has been deprecated in favor of `ZLIBNG_GIT_TAG`
-- The CMake variable `LIBAEC_GIT_BRANCH` has been deprecated in favor of `LIBAEC_GIT_TAG`
-- The CMake variable `PLUGIN_GIT_BRANCH` has been deprecated in favor of `HDF5_FILTER_PLUGINS_GIT_TAG`
-- The CMake variable `PLUGIN_GIT_URL` has been deprecated in favor of `HDF5_FILTER_PLUGINS_GIT_URL`
-- The CMake variable `PLUGIN_TGZ_NAME` has been deprecated in favor of `HDF5_FILTER_PLUGINS_TGZ_NAME`
-- The CMake variable `PLUGIN_TGZ_ORIGPATH` has been deprecated in favor of `HDF5_FILTER_PLUGINS_TGZ_ORIGPATH`
-- The CMake variable `PLUGIN_PACKAGE_NAME` has been deprecated in favor of `HDF5_FILTER_PLUGINS_PACKAGE_NAME`
-
 # 🚀 New Features & Improvements
+
+### Added a Linux ARM64 binary that runs on glibc 2.28 and newer
+
+   Releases now also carry `hdf5-<version>-linux-aarch64_gcc.tar.gz`, the ARM64 (aarch64)
+   counterpart of `hdf5-<version>-linux-x86_64_gcc.tar.gz`. It is built the same way, in an
+   AlmaLinux 8 container with gcc-toolset-14, natively on an ARM64 runner, and has the same
+   **glibc 2.28** requirement, which CI checks just as it does for x86_64.
 
 ## Configuration
 
-### Consolidated documentation under docs/ directory
-
-   User-facing guides (installation, build instructions, platform-specific docs) and
-   Doxygen API documentation have been consolidated under a new top-level `docs/`
-   directory. All internal references (CMakeLists.txt, README.md, workflow files,
-   Doxygen sources, scripts, etc.) have been updated accordingly.
-
-### Updated external building of zlib, zlib-ng and libaec to not use a patching process
-
-   When building these libraries from external sources while building HDF5, the library previously used a patching process to adapt the libraries to its own build process. The sources for these libraries are no longer patched and build directly from the sources of the latest upstream releases (currently, zlib 1.3.2, zlib-ng 2.3.3 and libaec 1.1.6). This also fixed an issue with the build of zlib-ng failing due to updates that were made since the last version that HDF5 was patching the sources for.
-
-   Fixes GitHub issue #6204
-
-### Fixed an issue where CMake-built installations of zlib libraries couldn't be located on a system
-
-   An incorrect package name was being supplied to CMake's find_package() function when attempting to locate zlib libraries on the system in Config mode. The package name has been corrected and CMake-built zlib libraries can now be located.
-
-### Fixed an issue where static zlib libraries couldn't be found on the system
-
-   The value of the HDF5 CMake variable `HDF5_USE_ZLIB_STATIC` was previously used incorrectly when locating zlib libraries on the system with CMake's find_package() function, causing it to have no effect. This has been fixed and static zlib libraries can now be located.
-
-### Added a CMake module to locate zlib-ng for zlib support
-
-   A new `FindZLIBNG.cmake` CMake module has been added. This module is intended to locate zlib-ng on the system for zlib support in HDF5 when zlib-ng was built with Autotools instead of CMake. When zlib-ng support is enabled in HDF5 with the `HDF5_ENABLE_ZLIB_SUPPORT` and `HDF5_USE_ZLIB_NG` options, this module will first check for an existing CMake-built zlib-ng and use that if it's available. Otherwise, the module will heuristically search for zlib-ng on the system. If necessary, the module can be hinted toward a particular zlib-ng installation by setting the CMake variable `ZLIBNG_ROOT` to point to a directory.
-
-### Added a CMake module to locate libaec for SZIP support
-
-   A new `Findlibaec.cmake` CMake module has been added. This module is intended to locate libaec on the system for SZIP support in HDF5 when libaec was built with Autotools instead of CMake. When SZIP support is enabled in HDF5 with the `HDF5_ENABLE_SZIP_SUPPORT` option, this module will first check for an existing CMake-built libaec and use that if it's available. Otherwise, the module will heuristically search for libaec on the system. If necessary, the module can be hinted toward a particular libaec installation by setting the CMake variable `libaec_ROOT` to point to a directory. If it is known that a CMake-built libaec installation exists on the system in a non-standard location, the CMake variable `libaec_DIR` can instead be set to a directory containing a `libaec-config.cmake` file to cause the module to prefer that libaec installation.
-
 ## Library
-
-### Improve performance of H5Ovisit() with deeply nested group structures
-
-   `H5Ovisit()` would previously internally traverse each object's path name from the iteration root group in order to retrieve information about that object, causing severe performance degradation with a deeply nested group structure. Modified the algorithm to instead retrieve information directly from the object. To get this benefit, users should use `H5Ovisit3()`, or use `H5Ovisit2()` with neither `H5O_INFO_HDR` nor `H5O_INFO_META_SIZE` selected in the `fields` parameter. Performance of `H5Ocopy()`, `H5Iget_name()`, and external links with a callback set should also improve in similar situations.
-
-### Versioned API functions now default to earliest version for older API settings
-
-   When a global API compatibility version is set (e.g., `H5_USE_16_API`), functions introduced after that version previously defaulted to their latest version, which could break applications. For example, an application using `H5_USE_16_API` that called `H5Sencode()` (introduced in 1.8, versioned in 1.12) would get `H5Sencode2()` instead of `H5Sencode1()`, potentially causing compilation or runtime failures. Versioned functions now default to their earliest (version 1) variant when the configured API level predates the function's introduction, providing maximum compatibility. See issue [#6278](https://github.com/HDFGroup/hdf5/issues/6278).
 
 ## Parallel Library
 
@@ -121,36 +71,162 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Documentation
 
+### Added instructions for the HDF Group's Linux package repositories
+
+   The HDF Group publishes HDF5 packages for openSUSE, Fedora, RHEL-compatible distributions
+   (AlmaLinux, Rocky, RHEL), Debian and Ubuntu through the openSUSE Build Service. They
+   replace the distribution's HDF5 with the current release and keep programs built against
+   the distribution's HDF5 working. [INSTALL_Linux_Packages.md](https://github.com/HDFGroup/hdf5/blob/develop/docs/INSTALL_Linux_Packages.md)
+   explains how to add the repositories, verify the signing key, and upgrade or install.
 
 # 🪲 Bug Fixes
 
 ## Library
 
-### Fixed checking of data alignment requirements in direct I/O VFD
+### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
-   The direct I/O VFD attempts to determine data alignment requirements for a file on file open to try and avoid extra work when data alignment isn't required. Depending on the file access flags used when opening a file, the VFD could incorrectly determine these requirements for either writes or reads, eventually leading to a possible EINVAL return value on write or read. This has been fixed by separately determining the requirements for writes and reads and being more conservative about trying to avoid data alignment requirements.
+A virtual dataset mapping can select elements outside the extent of its source
+dataset: the source selection can be made that way, the source dataset can
+shrink after the mapping is created, or a source dataset found through a
+printf-style name can be smaller than its block of the mapping. Reads and
+writes of source datasets through a virtual dataset did not check this, so I/O
+touching those elements failed with misleading errors such as "can't insert
+duplicate key", silently read or wrote the wrong elements, or hung, depending
+on the source dataset's layout and chunk size.
 
-### Fixed integer overflow in array datatype element count computation
+The library now checks the elements accessed in each source dataset against the
+source dataset's current extent, and fails the read or write with an error
+naming the source dataset. I/O on the parts of a virtual dataset that map to
+elements inside the source dataset's extent is unchanged.
 
-   Fixed a bug in H5O__dtype_decode_helper() where the loop computing the total number of elements in an array datatype had no per-step overflow check. On 64-bit systems, large dimension sizes could cause the element count to wrap around, bypassing the post-loop overflow check and producing silently incorrect results in downstream type conversion and size calculations.
+For printf-style mappings, reading a virtual dataset whose source datasets are
+smaller than their blocks previously succeeded and returned undefined values for
+the missing elements. It now fails, so applications that relied on the old
+behavior must limit the selection to elements that exist in the source datasets.
 
-### Fixed an issue with chunked datasets using the wrong index type with parallel HDF5
+Reads and writes also now fail, instead of crashing, when a mapping's source
+selection has a different rank than its source dataset, such as a 2-D selection
+on a scalar or 3-D source dataset.
 
-   Fixed a bug in parallel HDF5 that would cause chunked datasets with fixed dimensions and without filters applied to use the "none" index type instead of the "fixed array" index type.
+Fixes GitHub issue #6893.
 
-### Fixed an issue with decoding metadata cache image superblock extension messages
+### Fixed thread-enabled builds on platforms without pthread cancellation support
 
-   Fixed a bug where loading of a metadata cache image superblock extension message would fail when the image had an undefined address and size of 0.
+   CMake now checks whether the pthread cancellation APIs can be compiled and
+   linked. On platforms without these APIs, such as Android, the library uses
+   its existing no-op cancellation path while retaining thread synchronization
+   and thread-safe support. The existing cancellation behavior is unchanged
+   on platforms where the check succeeds.
 
-### Fixed an issue with an incorrect file format validation check when decoding metadata cache entries
+   The thread cancellation test is only enabled when the required pthread
+   cancellation APIs are available.
 
-   Fixed a bug where a flag in H5Cimage.c wasn't getting set correctly for release builds of HDF5, leading to incorrect error checking when reconstructing metadata cache entries.
+   Addresses GitHub issue #4987.
+
+### Fixed an uninitialized pointer read in H5Pget_fapl_ros3_token()
+
+`H5Pget_fapl_ros3_token()` declared its source pointer without an initializer
+and assigned it only when the file access property list actually carried a
+session token property. When no token had been set with
+`H5Pset_fapl_ros3_token()`, the function still dereferenced that pointer,
+reading uninitialized stack memory.
+
+The function now matches `H5Pget_fapl_ros3_endpoint()`: when no token is set,
+the destination buffer is zeroed and the call succeeds. Both getters also handle
+a NULL stored value, which previously left the caller's buffer untouched in
+`H5Pget_fapl_ros3_endpoint()`. The existing behavior of silently truncating a
+token value that does not fit the caller's buffer is unchanged, but is now
+documented.
+
+Fixes GitHub issue #6757.
+
+### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
+
+   The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
+
+### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
+
+   The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
+
+### Fixed conversion of small negative floating-point values to signed integers
+
+   The software floating-point to integer conversion, used for example for big-endian
+   data on a little-endian machine, converted negative values with a magnitude below 0.5,
+   such as -0.25, to the minimum value of a signed integer type instead of 0 and reported
+   `H5T_CONV_EXCEPT_RANGE_LOW` to a conversion exception callback. These values now
+   convert to 0, as they do in the hardware conversion path, and no longer raise a range
+   exception.
+
+   Fixes GitHub issue #6725
 
 ## Java Library
 
+### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`
+
+   Exporting as binary crashed when a dataset, attribute, array or sequence held more than
+   one variable-length string, because the string's length replaced the element size used
+   to step to the next element. Where it did not crash, it could write the wrong strings. It
+   also crashed on a NULL variable-length string. These strings are now exported correctly,
+   and a NULL string is written as nothing, the same as an empty string.
+
+### Fixed empty text output from `H5export_dataset()` and `H5export_attribute()` on macOS
+
+   On macOS, exporting a dataset or attribute as text always wrote a single empty line,
+   with no error. The text formatting code branched on an uninitialized format string for
+   64-bit integers, which is undefined behavior and broke formatting for every type. That
+   format string was replaced with direct format specifiers.
+
 ## Configuration
 
+### Fixed an issue with library-private compile definitions being propagated to consuming projects
+
+   For consuming projects linking against a CMake target named hdf5::hdf5 (from CMake's
+   FindHDF5 module), the version of this target added to the installed hdf5-config.cmake
+   configuration file in 2.3.0 included library-private compile definitions of:
+
+    - `-D_POSIX_C_SOURCE=200809L`
+    - `-D_GNU_SOURCE`
+    - `-D_LARGEFILE_SOURCE`
+
+   in the `INTERFACE_COMPILE_DEFINITIONS` on Linux systems. This caused those consuming
+   projects to inherit these flags at build time, potentially causing breakage. These flags
+   were also previously exposed on the existing (hdf5::)hdf5-shared and (hdf5::)hdf5-static
+   targets. They are now properly library-private and no longer transitive compile definitions.
+
+### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
+
+   `H5_HAVE_DARWIN` was defined only when `CMAKE_SYSTEM_NAME` is `Darwin`, so builds for
+   iOS, tvOS, watchOS and visionOS called Apple's BSD-style `qsort_r()` with the GNU
+   argument order. The comparator and context pointers were swapped, and the R-tree code
+   used for virtual datasets crashed on its first comparison. These builds also skipped
+   Darwin's `INT_MAX` limit on the size of a single POSIX read or write.
+
+   `H5_HAVE_DARWIN` is now defined for these platforms too.
+
+   Fixes GitHub issue #6917
+
+### Fixed shared library test failures on Cygwin
+
+   Cygwin builds PE DLLs, but the public API was not declared with
+   `__declspec(dllimport)`, so the address of a library function taken by an
+   application, such as `H5Eprint1`, did not compare equal to the address the
+   library itself uses. The API is now decorated the same way as with MSVC, which
+   fixes the `cache_api` and `err_compat` tests. Test helper programs started by
+   `runExecute.cmake` now also find the HDF5 DLLs through `PATH`, which fixes the
+   `accum` test.
+
+   Addresses GitHub issue #5067
+
 ## Tools
+
+### Fixed a heap buffer over-read in h5diff when comparing fixed-length strings
+
+   h5diff computed the length of fixed-length, null-terminated strings with `strlen()` and only
+   then clamped it to the string size. A string that fills its whole buffer has no terminator
+   inside it, so `strlen()` read past the end of the buffer. This could crash h5diff and the
+   h5repack tests, as seen on OpenBSD with the stdio, split and family drivers. The length is now
+   computed with `strnlen()` bounded by the string size, which gives the same result without the
+   over-read.
 
 ## Performance
 

@@ -47,6 +47,11 @@
 /***********/
 /* Headers */
 /***********/
+/* Disable free lists in this package when concurrency is enabled until free lists are threadsafe */
+#ifdef H5_HAVE_THREADS
+#define H5_NO_FREE_LISTS
+#endif /* H5_HAVE_THREADS */
+
 #include "H5private.h"   /* Generic Functions                        */
 #include "H5Epkg.h"      /* Error handling                           */
 #include "H5FLprivate.h" /* Free lists                               */
@@ -103,7 +108,7 @@ H5Eregister_class(const char *cls_name, const char *lib_name, const char *versio
     H5E_cls_t *cls;                         /* Pointer to error class */
     hid_t      ret_value = H5I_INVALID_HID; /* Return value */
 
-    FUNC_ENTER_API(H5I_INVALID_HID)
+    FUNC_ENTER_API_INTLOCK(H5I_INVALID_HID)
 
     /* Check arguments */
     if (cls_name == NULL || lib_name == NULL || version == NULL)
@@ -118,7 +123,7 @@ H5Eregister_class(const char *cls_name, const char *lib_name, const char *versio
         HGOTO_ERROR(H5E_ERROR, H5E_CANTREGISTER, H5I_INVALID_HID, "can't register error class");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eregister_class() */
 
 /*-------------------------------------------------------------------------
@@ -135,7 +140,7 @@ H5Eunregister_class(hid_t class_id)
 {
     herr_t ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     /* Check arguments */
     if (H5I_ERROR_CLASS != H5I_get_type(class_id))
@@ -149,7 +154,7 @@ H5Eunregister_class(hid_t class_id)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "unable to decrement ref count on error class");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eunregister_class() */
 
 /*-------------------------------------------------------------------------
@@ -168,7 +173,7 @@ H5Eget_class_name(hid_t class_id, char *name /*out*/, size_t size)
     H5E_cls_t *cls;            /* Pointer to error class */
     ssize_t    ret_value = -1; /* Return value */
 
-    FUNC_ENTER_API((-1))
+    FUNC_ENTER_API_INTLOCK((-1))
 
     /* Get the error class */
     if (NULL == (cls = (H5E_cls_t *)H5I_object_verify(class_id, H5I_ERROR_CLASS)))
@@ -179,7 +184,7 @@ H5Eget_class_name(hid_t class_id, char *name /*out*/, size_t size)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTGET, (-1), "can't get error class name");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eget_class_name() */
 
 /*-------------------------------------------------------------------------
@@ -196,7 +201,7 @@ H5Eclose_msg(hid_t err_id)
 {
     herr_t ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     /* Check arguments */
     if (H5I_ERROR_MSG != H5I_get_type(err_id))
@@ -207,7 +212,7 @@ H5Eclose_msg(hid_t err_id)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "unable to decrement ref count on error message");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eclose_msg() */
 
 /*-------------------------------------------------------------------------
@@ -227,7 +232,7 @@ H5Ecreate_msg(hid_t class_id, H5E_type_t msg_type, const char *msg_str)
     H5E_msg_t *msg;                         /* Pointer to new error message */
     hid_t      ret_value = H5I_INVALID_HID; /* Return value */
 
-    FUNC_ENTER_API(H5I_INVALID_HID)
+    FUNC_ENTER_API_INTLOCK(H5I_INVALID_HID)
 
     /* Check arguments */
     if (msg_type != H5E_MAJOR && msg_type != H5E_MINOR)
@@ -248,7 +253,7 @@ H5Ecreate_msg(hid_t class_id, H5E_type_t msg_type, const char *msg_str)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTREGISTER, H5I_INVALID_HID, "can't register error message");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Ecreate_msg() */
 
 /*-------------------------------------------------------------------------
@@ -267,7 +272,7 @@ H5Eget_msg(hid_t msg_id, H5E_type_t *type /*out*/, char *msg_str /*out*/, size_t
     H5E_msg_t *msg;            /* Pointer to error message */
     ssize_t    ret_value = -1; /* Return value */
 
-    FUNC_ENTER_API_NOCLEAR((-1))
+    FUNC_ENTER_API_NOCLEAR_INTLOCK((-1))
 
     /* Get the message object */
     if (NULL == (msg = (H5E_msg_t *)H5I_object_verify(msg_id, H5I_ERROR_MSG)))
@@ -278,7 +283,7 @@ H5Eget_msg(hid_t msg_id, H5E_type_t *type /*out*/, char *msg_str /*out*/, size_t
         HGOTO_ERROR(H5E_ERROR, H5E_CANTGET, (-1), "can't get error message text");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eget_msg() */
 
 /*-------------------------------------------------------------------------
@@ -297,7 +302,7 @@ H5Ecreate_stack(void)
     H5E_stack_t *stk;                         /* Error stack */
     hid_t        ret_value = H5I_INVALID_HID; /* Return value */
 
-    FUNC_ENTER_API(H5I_INVALID_HID)
+    FUNC_ENTER_API_INTLOCK(H5I_INVALID_HID)
 
     /* Allocate a new error stack */
     if (NULL == (stk = H5FL_CALLOC(H5E_stack_t)))
@@ -311,7 +316,7 @@ H5Ecreate_stack(void)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTREGISTER, H5I_INVALID_HID, "can't create error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Ecreate_stack() */
 
 /*-------------------------------------------------------------------------
@@ -332,7 +337,7 @@ H5Eget_current_stack(void)
     hid_t        ret_value = H5I_INVALID_HID; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(H5I_INVALID_HID)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(H5I_INVALID_HID)
 
     /* Get the current stack */
     if (NULL == (stk = H5E__get_current_stack()))
@@ -343,7 +348,7 @@ H5Eget_current_stack(void)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTREGISTER, H5I_INVALID_HID, "can't create error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eget_current_stack() */
 
 /*-------------------------------------------------------------------------
@@ -362,7 +367,7 @@ H5Eset_current_stack(hid_t err_stack)
     H5E_stack_t *estack;
     herr_t       ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     if (err_stack != H5E_DEFAULT) {
         if (NULL == (estack = (H5E_stack_t *)H5I_object_verify(err_stack, H5I_ERROR_STACK)))
@@ -381,7 +386,7 @@ H5Eset_current_stack(hid_t err_stack)
     } /* end if */
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eset_current_stack() */
 
 /*-------------------------------------------------------------------------
@@ -398,7 +403,7 @@ H5Eclose_stack(hid_t stack_id)
 {
     herr_t ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     if (H5E_DEFAULT != stack_id) {
         /* Check arguments */
@@ -414,7 +419,7 @@ H5Eclose_stack(hid_t stack_id)
     } /* end if */
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eclose_stack() */
 
 /*-------------------------------------------------------------------------
@@ -434,7 +439,7 @@ H5Eget_num(hid_t error_stack_id)
     ssize_t      ret_value; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR((-1))
+    FUNC_ENTER_API_NOCLEAR_INTLOCK((-1))
 
     /* Need to check for errors */
     if (error_stack_id == H5E_DEFAULT) {
@@ -455,7 +460,7 @@ H5Eget_num(hid_t error_stack_id)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTGET, (-1), "can't get number of errors");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eget_num() */
 
 /*-------------------------------------------------------------------------
@@ -474,7 +479,7 @@ H5Epop(hid_t err_stack, size_t count)
     herr_t       ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Need to check for errors */
     if (err_stack == H5E_DEFAULT) {
@@ -499,7 +504,7 @@ H5Epop(hid_t err_stack, size_t count)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTRELEASE, FAIL, "can't pop errors from stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Epop() */
 
 /*-------------------------------------------------------------------------
@@ -525,15 +530,19 @@ herr_t
 H5Epush2(hid_t err_stack, const char *file, const char *func, unsigned line, hid_t cls_id, hid_t maj_id,
          hid_t min_id, const char *fmt, ...)
 {
-    H5E_stack_t *estack;              /* Pointer to error stack to modify */
-    va_list      ap;                  /* Varargs info */
-    bool         va_started = false;  /* Whether the variable argument list is open */
-    const char  *tmp_file;            /* Copy of the file name */
-    const char  *tmp_func;            /* Copy of the function name */
-    herr_t       ret_value = SUCCEED; /* Return value */
+    H5E_stack_t *estack;               /* Pointer to error stack to modify */
+    va_list      ap;                   /* Varargs info */
+    htri_t       push_ret   = true;    /* Was an error stack entry actually pushed? */
+    bool         va_started = false;   /* Whether the variable argument list is open */
+    char        *tmp_file   = NULL;    /* Copy of the file name */
+    char        *tmp_func   = NULL;    /* Copy of the function name */
+    bool         inc_cls_id = false;   /* Incremented error class ID ref. count? */
+    bool         inc_maj_id = false;   /* Incremented major error ID ref. count? */
+    bool         inc_min_id = false;   /* Incremented minor error ID ref. count? */
+    herr_t       ret_value  = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Check for 'default' error stack */
     if (err_stack == H5E_DEFAULT) {
@@ -562,18 +571,25 @@ H5Epush2(hid_t err_stack, const char *file, const char *func, unsigned line, hid
             HGOTO_ERROR(H5E_ERROR, H5E_CANTALLOC, FAIL, "can't duplicate function string");
 
         /* Increment refcount on non-library IDs */
-        if (cls_id != H5E_ERR_CLS_g)
+        if (cls_id != H5E_ERR_CLS_g) {
             if (H5I_inc_ref(cls_id, false) < 0)
                 HGOTO_ERROR(H5E_ERROR, H5E_CANTINC, FAIL, "can't increment class ID");
-        if (maj_id < H5E_first_maj_id_g || maj_id > H5E_last_maj_id_g)
+            inc_cls_id = true;
+        }
+        if (maj_id < H5E_first_maj_id_g || maj_id > H5E_last_maj_id_g) {
             if (H5I_inc_ref(maj_id, false) < 0)
                 HGOTO_ERROR(H5E_ERROR, H5E_CANTINC, FAIL, "can't increment major error ID");
-        if (min_id < H5E_first_min_id_g || min_id > H5E_last_min_id_g)
+            inc_maj_id = true;
+        }
+        if (min_id < H5E_first_min_id_g || min_id > H5E_last_min_id_g) {
             if (H5I_inc_ref(min_id, false) < 0)
                 HGOTO_ERROR(H5E_ERROR, H5E_CANTINC, FAIL, "can't increment minor error ID");
+            inc_min_id = true;
+        }
 
         /* Push the error on the stack */
-        if (H5E__push_stack(estack, true, tmp_file, tmp_func, line, cls_id, maj_id, min_id, fmt, &ap) < 0)
+        push_ret = H5E__push_stack(estack, true, tmp_file, tmp_func, line, cls_id, maj_id, min_id, fmt, &ap);
+        if (push_ret < 0)
             HGOTO_ERROR(H5E_ERROR, H5E_CANTSET, FAIL, "can't push error on stack");
     }
 
@@ -581,7 +597,19 @@ done:
     if (va_started)
         va_end(ap);
 
-    FUNC_LEAVE_API(ret_value)
+    if (ret_value < 0 || !push_ret) {
+        if (inc_cls_id && H5I_dec_ref(cls_id) < 0)
+            HDONE_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "can't decrement class ID");
+        if (inc_maj_id && H5I_dec_ref(maj_id) < 0)
+            HDONE_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "can't decrement major error ID");
+        if (inc_min_id && H5I_dec_ref(min_id) < 0)
+            HDONE_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "can't decrement minor error ID");
+
+        free(tmp_func);
+        free(tmp_file);
+    }
+
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Epush2() */
 
 /*-------------------------------------------------------------------------
@@ -600,7 +628,7 @@ H5Eclear2(hid_t err_stack)
     herr_t       ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Need to check for errors */
     if (err_stack == H5E_DEFAULT)
@@ -618,7 +646,7 @@ H5Eclear2(hid_t err_stack)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTSET, FAIL, "can't clear error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eclear2() */
 
 /*-------------------------------------------------------------------------
@@ -639,14 +667,14 @@ H5Eprint2(hid_t err_stack, FILE *stream)
     herr_t ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Print error stack */
     if ((ret_value = H5E__print2(err_stack, stream)) < 0)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTLIST, FAIL, "can't display error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eprint2() */
 
 /*-------------------------------------------------------------------------
@@ -667,7 +695,7 @@ H5Ewalk2(hid_t err_stack, H5E_direction_t direction, H5E_walk2_t stack_func, voi
     herr_t        ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Need to check for errors */
     if (err_stack == H5E_DEFAULT) {
@@ -689,7 +717,7 @@ H5Ewalk2(hid_t err_stack, H5E_direction_t direction, H5E_walk2_t stack_func, voi
         HERROR(H5E_ERROR, H5E_CANTLIST, "can't walk error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Ewalk2() */
 
 /*-------------------------------------------------------------------------
@@ -712,7 +740,7 @@ H5Eget_auto2(hid_t estack_id, H5E_auto2_t *func /*out*/, void **client_data /*ou
     herr_t        ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     if (estack_id == H5E_DEFAULT) {
         if (NULL == (estack = H5E__get_my_stack()))
@@ -740,7 +768,7 @@ H5Eget_auto2(hid_t estack_id, H5E_auto2_t *func /*out*/, void **client_data /*ou
         *func = op.func2;
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eget_auto2() */
 
 /*-------------------------------------------------------------------------
@@ -770,7 +798,7 @@ H5Eset_auto2(hid_t estack_id, H5E_auto2_t func, void *client_data)
     herr_t        ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     if (estack_id == H5E_DEFAULT) {
         if (NULL == (estack = H5E__get_my_stack()))
@@ -805,7 +833,7 @@ H5Eset_auto2(hid_t estack_id, H5E_auto2_t func, void *client_data)
         HGOTO_ERROR(H5E_ERROR, H5E_CANTSET, FAIL, "can't set automatic error info");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eset_auto2() */
 
 /*-------------------------------------------------------------------------
@@ -827,7 +855,7 @@ H5Eauto_is_v2(hid_t estack_id, unsigned *is_stack)
     herr_t       ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     if (estack_id == H5E_DEFAULT) {
         if (NULL == (estack = H5E__get_my_stack()))
@@ -850,7 +878,7 @@ H5Eauto_is_v2(hid_t estack_id, unsigned *is_stack)
 #endif
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eauto_is_v2() */
 
 /*-------------------------------------------------------------------------
@@ -869,7 +897,7 @@ H5Eappend_stack(hid_t dst_stack_id, hid_t src_stack_id, bool close_source_stack)
     H5E_stack_t *dst_stack, *src_stack; /* Error stacks */
     herr_t       ret_value = SUCCEED;   /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     /* Check args */
     if (NULL == (dst_stack = (H5E_stack_t *)H5I_object_verify(dst_stack_id, H5I_ERROR_STACK)))
@@ -890,7 +918,7 @@ H5Eappend_stack(hid_t dst_stack_id, hid_t src_stack_id, bool close_source_stack)
             HGOTO_ERROR(H5E_ERROR, H5E_CANTDEC, FAIL, "unable to decrement ref count on source error stack");
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eappend_stack() */
 
 /*-------------------------------------------------------------------------
@@ -909,7 +937,7 @@ H5Eis_paused(hid_t stack_id, bool *is_paused)
     herr_t       ret_value = SUCCEED; /* Return value */
 
     /* Don't clear the error stack! :-) */
-    FUNC_ENTER_API_NOCLEAR(FAIL)
+    FUNC_ENTER_API_NOCLEAR_INTLOCK(FAIL)
 
     /* Get the correct error stack */
     if (stack_id == H5E_DEFAULT) {
@@ -933,7 +961,7 @@ H5Eis_paused(hid_t stack_id, bool *is_paused)
     *is_paused = (stack->paused > 0);
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eis_paused() */
 
 /*-------------------------------------------------------------------------
@@ -951,7 +979,7 @@ H5Epause_stack(hid_t stack_id)
     H5E_stack_t *stack;               /* Error stack */
     herr_t       ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     /* Get the correct error stack */
     if (stack_id == H5E_DEFAULT) {
@@ -967,7 +995,7 @@ H5Epause_stack(hid_t stack_id)
     stack->paused++;
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Epause_stack() */
 
 /*-------------------------------------------------------------------------
@@ -985,7 +1013,7 @@ H5Eresume_stack(hid_t stack_id)
     H5E_stack_t *stack;               /* Error stack */
     herr_t       ret_value = SUCCEED; /* Return value */
 
-    FUNC_ENTER_API(FAIL)
+    FUNC_ENTER_API_INTLOCK(FAIL)
 
     /* Get the correct error stack */
     if (stack_id == H5E_DEFAULT) {
@@ -1005,5 +1033,5 @@ H5Eresume_stack(hid_t stack_id)
     stack->paused--;
 
 done:
-    FUNC_LEAVE_API(ret_value)
+    FUNC_LEAVE_API_INTLOCK(ret_value)
 } /* end H5Eresume_stack() */

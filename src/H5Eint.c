@@ -28,6 +28,11 @@
 /***********/
 /* Headers */
 /***********/
+/* Disable free lists in this package when concurrency is enabled until free lists are threadsafe */
+#ifdef H5_HAVE_THREADS
+#define H5_NO_FREE_LISTS
+#endif /* H5_HAVE_THREADS */
+
 #include "H5private.h"   /* Generic Functions                        */
 #include "H5Epkg.h"      /* Error handling                           */
 #include "H5FLprivate.h" /* Free lists                               */
@@ -78,12 +83,12 @@ static herr_t H5E__close_stack(void *err_stack, void **request);
 /* Package Variables */
 /*********************/
 
-#ifndef H5_HAVE_THREADSAFE_API
+#ifndef H5_HAVE_THREADS
 /*
  * The current error stack.
  */
 H5E_stack_t H5E_stack_g[1];
-#endif /* H5_HAVE_THREADSAFE_API */
+#endif /* H5_HAVE_THREADS */
 
 /* Declare a free list to manage the H5E_stack_t struct */
 H5FL_DEFINE(H5E_stack_t);
@@ -255,9 +260,9 @@ H5E__init_package(void)
     if (H5I_register_type(H5I_ERRSTK_CLS) < 0)
         HGOTO_ERROR(H5E_ID, H5E_CANTINIT, FAIL, "unable to initialize ID group");
 
-#ifndef H5_HAVE_THREADSAFE_API
+#ifndef H5_HAVE_THREADS
     H5E__set_default_auto(H5E_stack_g);
-#endif /* H5_HAVE_THREADSAFE_API */
+#endif /* H5_HAVE_THREADS */
 
     /* Register the HDF5 error class */
     if ((H5E_ERR_CLS_g = H5I_register(H5I_ERROR_CLASS, &H5E_err_cls_s, false)) < 0)
@@ -1594,20 +1599,22 @@ done:
  *              MIN_ID, the name of a function where the error was detected,
  *              the name of the file where the error was detected, the
  *              line within that file, and an error description string.  The
- *              function name, file name, and error description strings must
- *              be statically allocated (the FUNC_ENTER() macro takes care of
- *              the function name and file name automatically, but the
- *              programmer is responsible for the description string).
+ *              error description string must be statically allocated (the
+ *              FUNC_ENTER() macro takes care of the function name and file
+ *              name automatically, but the programmer is responsible for
+ *              the description string).
  *
- * Return:      SUCCEED/FAIL
+ * Return:      true if an error stack entry was pushed
+ *              false if an error stack entry was not pushed
+ *              FAIL on failure
  *
  *-------------------------------------------------------------------------
  */
-herr_t
+htri_t
 H5E__push_stack(H5E_stack_t *estack, bool app_entry, const char *file, const char *func, unsigned line,
                 hid_t cls_id, hid_t maj_id, hid_t min_id, const char *fmt, va_list *ap)
 {
-    herr_t ret_value = SUCCEED; /* Return value */
+    htri_t ret_value = true;
 
     /*
      * WARNING: We cannot call HERROR() from within this function or else we
@@ -1633,6 +1640,8 @@ H5E__push_stack(H5E_stack_t *estack, bool app_entry, const char *file, const cha
             HGOTO_DONE(FAIL);
         estack->nused++;
     } /* end if */
+    else
+        HGOTO_DONE(false);
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -2056,3 +2065,48 @@ H5E_resume_stack(void)
 
     FUNC_LEAVE_NOAPI_VOID
 } /* end H5E_resume_stack() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5E_errors_disabled
+ *
+ * Purpose:     Determine if errors are disabled for this error stack.
+ *
+ *              Errors can be disabled either by being paused, i.e. with
+ *              H5E_pause_stack, or by having no auto function, i.e. with
+ *              H5E_BEGIN_TRY. Note that these methods have different
+ *              semantics - the first prevents pusing errors to the stack
+ *              while the second only prevents printing the stack. This
+ *              function makes no distinction between the two.
+ *
+ * Return:      true if errors are disabled, false otherwise
+ *
+ *-------------------------------------------------------------------------
+ */
+bool
+H5E_errors_disabled(void)
+{
+    H5E_stack_t *estack    = H5E__get_my_stack();
+    bool         ret_value = false;
+
+    FUNC_ENTER_NOAPI_NOINIT_NOERR
+
+    assert(estack);
+
+    /* Check if error stack is paused */
+    if (estack->paused)
+        HGOTO_DONE(true);
+
+        /* Check if there's no error printing function */
+#ifndef H5_NO_DEPRECATED_SYMBOLS
+    if (estack->auto_op.vers == 1) {
+        if (!estack->auto_op.func1)
+            HGOTO_DONE(true);
+    }
+    else
+#endif /* H5_NO_DEPRECATED_SYMBOLS */
+        if (!estack->auto_op.func2)
+            HGOTO_DONE(true);
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value);
+} /* end H5E_errors_disabled() */

@@ -31,6 +31,8 @@ tools, and services at [The HDF Group's website](https://www.hdfgroup.org/).
 
 - **Running on HPC?** Check out [README_HPC.md](docs/README_HPC.md) for parallel HDF5 configuration.
 
+- **On Linux?** Install prebuilt packages for openSUSE, Fedora, RHEL-compatible distributions, Debian and Ubuntu from our package repositories. See [INSTALL_Linux_Packages.md](docs/INSTALL_Linux_Packages.md).
+
 ## Table of Contents
 
 - [What is HDF5?](#what-is-hdf5)
@@ -88,26 +90,41 @@ conversation. Please read the [quickstart guide](https://forum.hdfgroup.org/t/qu
 
 ## Release Schedule
 
-![HDF5 release schedule][u2]
-
 HDF5 does not follow a regular release schedule. Instead, updates are based on the
 introduction of new features and the resolution of bugs. However, we aim to have at
-least one annual release for each maintenance branch.
+least one annual release for each maintenance branch. The chart at the end of this
+section shows **past HDF5 releases that have reached end of life (EOL)**.
 
 ### Release Progress
 
-[![Critical Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-blocker-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
+[![Latest Release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-latest-hdf5.json)](https://github.com/HDFGroup/hdf5/releases)
 
-[![High Priority](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-mustdo-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24)
+The table below tracks the next scheduled major, minor, and patch release.
 
-The badges above show the current progress of **critical** and **high priority** issues with colors that reflect completion status:
+| Major | Minor | Patch |
+|:---:|:---:|:---:|
+| [![Major release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) | [![Minor release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) | [![Patch release](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-version-hdf5.json)](https://github.com/HDFGroup/hdf5/milestones) |
+| [![Major Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Critical](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-critical-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch High](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-high-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Medium](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-medium-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+| [![Major Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-major-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Minor Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-minor-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) | [![Patch Low](https://img.shields.io/endpoint?url=https://gist.githubusercontent.com/HDFGroup-Bot/0ad2eabb63b28eb90d69f5e5b2c1496f/raw/release-patch-low-hdf5.json)](https://github.com/orgs/HDFGroup/projects/39/views/24) |
+
+Each column follows the lowest open `HDF5 X.Y.Z` [milestone](https://github.com/HDFGroup/hdf5/milestones) of
+its kind that is newer than the latest release (`X.0.0` major, `X.Y.0` minor, otherwise patch). The top badge
+shows its version and due date; a column reads **not scheduled** when no such milestone is open. The badges
+below it count the **critical**, **high**, **medium**, and **low priority** issues in that milestone that
+are done, with colors that reflect completion status:
 
 - 🟢 **Green (90%+)**: Readying for Deployment - most issues completed
 - 🟡 **Yellow (60-89%)**: Nearing Completion - on track for release
 - 🟠 **Orange (40-59%)**: In Development - attention needed
 - 🔴 **Red (<40%)**: Initial Phase - significant issues remain
 
-Click the badges to view the detailed project board with current release items.
+Click a priority badge to view the project board with current release items.
+
+### EOL Releases
+
+![HDF5 release schedule][u2]
 
 ## Downloads and Source Code
 
@@ -117,6 +134,7 @@ Click the badges to view the detailed project board with current release items.
 - **Latest Release**: https://github.com/HDFGroup/hdf5/releases
 - **Previous Releases**: https://support.hdfgroup.org/archive/support/ftp/HDF5/releases/index.html
 - **Development Code**: https://github.com/HDFGroup/hdf5.git
+- **Linux Package Repositories**: [docs/INSTALL_Linux_Packages.md](docs/INSTALL_Linux_Packages.md)
 
 ### HPC Testing Results
 
@@ -161,6 +179,10 @@ If you use HDF5 in your research, please cite it. This repository includes a [`C
 [![HDF-EOS5 build status](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/hdfeos5.yml?branch=develop&label=HDF-EOS5)](https://github.com/HDFGroup/hdf5/actions/workflows/hdfeos5.yml?query=branch%3Adevelop)
 [![netCDF build status](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/netcdf.yml?branch=develop&label=netCDF)](https://github.com/HDFGroup/hdf5/actions/workflows/netcdf.yml?query=branch%3Adevelop)
 [![h5py build status](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/h5py.yml?branch=develop&label=h5py)](https://github.com/HDFGroup/hdf5/actions/workflows/h5py.yml?query=branch%3Adevelop)
+
+### HDF5 filter plugins testing
+
+[![HDF5 plugins testing](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5_plugins/main.yml?branch=master&label=HDF5%20filter%20plugins)](https://github.com/HDFGroup/hdf5_plugins/actions/workflows/main.yml?query=branch%3Amaster)
 
 ### VOL and VFD Testing
 

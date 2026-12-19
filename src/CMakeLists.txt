@@ -705,6 +705,7 @@ set (H5PL_SOURCES
     ${HDF5_SRC_DIR}/H5PLint.c
     ${HDF5_SRC_DIR}/H5PLpath.c
     ${HDF5_SRC_DIR}/H5PLplugin_cache.c
+    ${HDF5_SRC_DIR}/H5PLsig.c
 )
 
 set (H5PL_PUBLIC_HDRS
@@ -716,6 +717,7 @@ IDE_GENERATED_PROPERTIES ("H5PL" "${H5PL_HDRS}" "${H5PL_SOURCES}" )
 set (H5PL_PRIVATE_HDRS
     ${HDF5_SRC_DIR}/H5PLpkg.h
     ${HDF5_SRC_DIR}/H5PLprivate.h
+    ${HDF5_SRC_DIR}/H5PLsig.h
 )
 
 
@@ -898,6 +900,7 @@ set (H5TS_SOURCES
 )
 set (H5TS_PUBLIC_HDRS
     ${HDF5_SRC_DIR}/H5TSdevelop.h
+    ${HDF5_SRC_DIR}/H5TSpublic.h
 )
 IDE_GENERATED_PROPERTIES ("H5TS" "${H5TS_HDRS}" "${H5TS_SOURCES}" )
 
@@ -1212,7 +1215,8 @@ endif ()
 #-----------------------------------------------------------------------------
 # Generate the H5build_settings.c file
 #-----------------------------------------------------------------------------
-configure_file (${HDF5_SOURCE_DIR}/src/H5build_settings.cmake.c.in ${HDF5_SRC_BINARY_DIR}/H5build_settings.c @ONLY)
+H5_SET_LANG_SETTINGS ()
+configure_file (${HDF5_SOURCE_DIR}/src/H5build_settings.cmake.c.in ${HDF5_SRC_BINARY_DIR}/H5build_settings.c ESCAPE_QUOTES @ONLY)
 
 if (BUILD_SHARED_LIBS)
   file (MAKE_DIRECTORY "${HDF5_SRC_BINARY_DIR}/shared")
@@ -1253,8 +1257,9 @@ if (BUILD_STATIC_LIBS)
   target_compile_options(${HDF5_LIB_TARGET} PRIVATE "${HDF5_CMAKE_C_FLAGS}")
   target_compile_definitions(${HDF5_LIB_TARGET}
       PUBLIC
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1289,8 +1294,9 @@ if (BUILD_SHARED_LIBS)
   target_compile_definitions(${HDF5_LIBSH_TARGET}
       PUBLIC
           "H5_BUILT_AS_DYNAMIC_LIB"
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1425,17 +1431,18 @@ set (_PKG_CONFIG_LIBS_PRIVATE "${pkg_config_lib_list}")
 
 configure_file (
     ${HDF_CONFIG_DIR}/libhdf5.pc.in
-    ${HDF5_BINARY_DIR}/CMakeFiles/${HDF5_LIB_CORENAME}.pc
+    ${HDF5_BINARY_DIR}/CMakeFiles/${_PKG_CONFIG_LIBNAME}.pc
     @ONLY
 )
 install (
-    FILES ${HDF5_BINARY_DIR}/CMakeFiles/${HDF5_LIB_CORENAME}.pc
+    FILES ${HDF5_BINARY_DIR}/CMakeFiles/${_PKG_CONFIG_LIBNAME}.pc
     DESTINATION ${HDF5_INSTALL_LIB_DIR}/pkgconfig
     COMPONENT libraries
 )
 
 if (H5_HAVE_PKGCONFIG)
   set (_PKG_CONFIG_COMPILER ${HDF5_H5CC_C_COMPILER})
+  set (_PKG_CONFIG_COMPILER_ENV HDF5_CC)
   configure_file (
       ${HDF_CONFIG_DIR}/libh5cc.in
       ${HDF5_BINARY_DIR}/CMakeFiles/h5cc
@@ -1449,6 +1456,7 @@ if (H5_HAVE_PKGCONFIG)
   )
   if (HDF5_ENABLE_PARALLEL)
     #legacy requires a different name
+    set (_PKG_CONFIG_COMPILER_ENV HDF5_PCC)
     configure_file (
         ${HDF_CONFIG_DIR}/libh5cc.in
         ${HDF5_BINARY_DIR}/CMakeFiles/h5pcc

@@ -48,7 +48,7 @@
 #define @H5_FC_FUNC_@
 
 /* Define if Fortran C_BOOL is different from default LOGICAL */
-#define H5_FORTRAN_C_BOOL_IS_UNIQUE @H5_FORTRAN_C_BOOL_IS_UNIQUE@
+#cmakedefine H5_FORTRAN_C_BOOL_IS_UNIQUE
 
 /* Define if we have Fortran intrinsic C_SIZEOF */
 #cmakedefine H5_FORTRAN_HAVE_C_SIZEOF @H5_FORTRAN_HAVE_C_SIZEOF@
@@ -255,6 +255,9 @@
 /* Define to 1 if the compiler supports the pthread_barrier_*() routines */
 #cmakedefine H5_HAVE_PTHREAD_BARRIER @H5_HAVE_PTHREAD_BARRIER@
 
+/* Define to 1 if the pthread cancellation APIs are available. */
+#cmakedefine H5_HAVE_PTHREAD_CANCELLATION @H5_HAVE_PTHREAD_CANCELLATION@
+
 /* Define to 1 if you have the <pwd.h> header file. */
 #cmakedefine H5_HAVE_PWD_H @H5_HAVE_PWD_H@
 
@@ -264,6 +267,9 @@
 /* Define whether the Read-Only S3 virtual file driver (VFD) should be
    compiled */
 #cmakedefine H5_HAVE_ROS3_VFD @H5_HAVE_ROS3_VFD@
+
+/* Define to 1 if the RtlDllShutdownInProgress function is available */
+#cmakedefine H5_HAVE_RTLDLLSHUTDOWNINPROGRESS @H5_HAVE_RTLDLLSHUTDOWNINPROGRESS@
 
 /* Define if struct stat has the st_blocks field */
 #cmakedefine H5_HAVE_STAT_ST_BLOCKS @H5_HAVE_STAT_ST_BLOCKS@
@@ -310,21 +316,20 @@
 /* Define to 1 if you have the <szlib.h> header file. */
 #cmakedefine H5_HAVE_SZLIB_H @H5_HAVE_SZLIB_H@
 
+#if defined(_WIN32) && !defined(H5_BUILT_AS_DYNAMIC_LIB)
+/* Thread support is not supported on WIN32 platforms with static linking:
+ * per-thread library state can't be released when a thread exits without
+ * DllMain */
+/* #undef H5_HAVE_THREADS */
+/* #undef H5_HAVE_THREADSAFE */
+/* #undef H5_HAVE_CONCURRENCY */
+#else
 /* Define if we have thread support */
 # cmakedefine H5_HAVE_THREADS @H5_HAVE_THREADS@
 
-#if defined(_WIN32) && !defined(H5_BUILT_AS_DYNAMIC_LIB)
-/* Not supported on WIN32 platforms with static linking */
-/* #undef H5_HAVE_THREADSAFE */
-#else
 /* Define if we have thread safe support */
 # cmakedefine H5_HAVE_THREADSAFE @H5_HAVE_THREADSAFE@
-#endif
 
-#if defined(_WIN32) && !defined(H5_BUILT_AS_DYNAMIC_LIB)
-/* Not supported on WIN32 platforms with static linking */
-/* #undef H5_HAVE_CONCURRENCY */
-#else
 /* Define if we have multi-threaded concurrency support */
 # cmakedefine H5_HAVE_CONCURRENCY @H5_HAVE_CONCURRENCY@
 #endif
@@ -653,7 +658,7 @@
 # endif
 #endif
 
-#cmakedefine WORDS_BIGENDIAN @H5_WORDS_BIGENDIANR@
+#cmakedefine WORDS_BIGENDIAN @H5_WORDS_BIGENDIAN@
 
 /* Number of bits in a file offset, on hosts where this is settable. */
 #cmakedefine H5__FILE_OFFSET_BITS
@@ -666,5 +671,8 @@
 
 /* Define to `long' if <sys/types.h> does not define. */
 #cmakedefine H5_ssize_t
+
+/* Define if plugin digital signature verification is required */
+#cmakedefine H5_REQUIRE_DIGITAL_SIGNATURE @H5_REQUIRE_DIGITAL_SIGNATURE@
 
 #endif

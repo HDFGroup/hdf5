@@ -8,12 +8,6 @@ cmake_minimum_required (VERSION 3.26)
 project (HDF5_F90_SRC C Fortran)
 
 #-----------------------------------------------------------------------------
-if (H5_NO_DEPRECATED_SYMBOLS)
-  set (CMAKE_NO_DEPRECATED_SYMBOLS 1)
-else ()
-  set (CMAKE_NO_DEPRECATED_SYMBOLS 0)
-endif ()
-
 # configure def file for shared libs on windows
 if (WIN32)
   if (BUILD_SHARED_LIBS)
@@ -34,64 +28,8 @@ if (WIN32)
   endif ()
 endif ()
 
-if (H5_HAVE_MPI_F08) # MPI-3 module mpi_f08 supported
-  set (CMAKE_H5_HAVE_MPI_F08 1)
-else ()
+if (NOT H5_HAVE_MPI_F08) # MPI-3 module mpi_f08 supported
   set (H5_NOMPI_F08 ";")
-  set (CMAKE_H5_HAVE_MPI_F08 0)
-endif ()
-
-if (H5_HAVE_DARWIN) # Used in testing
-  set (CMAKE_H5_HAVE_DARWIN 1)
-else ()
-  set (CMAKE_H5_HAVE_DARWIN 0)
-endif ()
-
-# configure for Fortran preprocessor
-
-# Define Parallel variable for passing to H5config_f.inc.cmake
-set (CMAKE_H5_HAVE_PARALLEL 0)
-set (CMAKE_H5_HAVE_SUBFILING_VFD 0)
-if (H5_HAVE_PARALLEL)
-  set (CMAKE_H5_HAVE_PARALLEL 1)
-  if (H5_HAVE_SUBFILING_VFD)
-    set (CMAKE_H5_HAVE_SUBFILING_VFD 1)
-  endif ()
-endif ()
-
-set (CMAKE_H5_HAVE_FLOAT128 0)
-if (H5_HAVE_FLOAT128)
-  set (CMAKE_H5_HAVE_FLOAT128 1)
-endif ()
-
-set (CMAKE_H5_FORTRAN_HAVE_STORAGE_SIZE 0)
-if (H5_FORTRAN_HAVE_STORAGE_SIZE)
-  set (CMAKE_H5_FORTRAN_HAVE_STORAGE_SIZE 1)
-endif ()
-
-set (CMAKE_H5_FORTRAN_HAVE_SIZEOF 0)
-if (H5_FORTRAN_HAVE_SIZEOF)
-  set (CMAKE_H5_FORTRAN_HAVE_SIZEOF 1)
-endif ()
-
-set (CMAKE_H5_FORTRAN_HAVE_C_SIZEOF 0)
-if (H5_FORTRAN_HAVE_C_SIZEOF)
-  set (CMAKE_H5_FORTRAN_HAVE_C_SIZEOF 1)
-endif ()
-
-set (CMAKE_H5_HAVE_ISO_FORTRAN_ENV 0)
-if (H5_HAVE_ISO_FORTRAN_ENV)
-  set (CMAKE_H5_HAVE_ISO_FORTRAN_ENV 1)
-endif ()
-
-set (CMAKE_H5_FORTRAN_HAVE_CHAR_ALLOC 0)
-if (H5_FORTRAN_HAVE_CHAR_ALLOC)
-  set (CMAKE_H5_FORTRAN_HAVE_CHAR_ALLOC 1)
-endif ()
-
-set (CMAKE_H5_MPI_LOGICAL_KIND 0)
-if (H5_MPI_LOGICAL_KIND)
-  set (CMAKE_H5_MPI_LOGICAL_KIND 1)
 endif ()
 
 configure_file (${HDF5_F90_SRC_SOURCE_DIR}/H5config_f.inc.cmake ${HDF5_F90_BINARY_DIR}/H5config_f.inc @ONLY)
@@ -668,17 +606,18 @@ set (_PKG_CONFIG_REQUIRES_PRIVATE "${HDF5_LIB_NAME} = ${HDF5_PACKAGE_VERSION}")
 
 configure_file (
     ${HDF_CONFIG_DIR}/libhdf5.fpc.in
-    ${HDF5_BINARY_DIR}/CMakeFiles/${HDF5_F90_LIB_CORENAME}.pc
+    ${HDF5_BINARY_DIR}/CMakeFiles/${_PKG_CONFIG_LIBNAME}.pc
     @ONLY
 )
 install (
-    FILES ${HDF5_BINARY_DIR}/CMakeFiles/${HDF5_F90_LIB_CORENAME}.pc
+    FILES ${HDF5_BINARY_DIR}/CMakeFiles/${_PKG_CONFIG_LIBNAME}.pc
     DESTINATION ${HDF5_INSTALL_LIB_DIR}/pkgconfig
     COMPONENT fortlibraries
 )
 
 if (H5_HAVE_PKGCONFIG)
   set (_PKG_CONFIG_COMPILER ${HDF5_H5CC_Fortran_COMPILER})
+  set (_PKG_CONFIG_COMPILER_ENV HDF5_FC)
   configure_file (
       ${HDF_CONFIG_DIR}/libh5cc.in
       ${HDF5_BINARY_DIR}/CMakeFiles/h5fc
@@ -691,6 +630,7 @@ if (H5_HAVE_PKGCONFIG)
       COMPONENT fortlibraries
   )
   if (HDF5_ENABLE_PARALLEL AND MPI_Fortran_FOUND)
+    set (_PKG_CONFIG_COMPILER_ENV HDF5_PFC)
     configure_file (
         ${HDF_CONFIG_DIR}/libh5cc.in
         ${HDF5_BINARY_DIR}/CMakeFiles/h5pfc

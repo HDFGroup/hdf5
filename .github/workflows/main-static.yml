@@ -36,23 +36,11 @@ jobs:
   # A workflow that builds the library and runs all the tests
   Static_build_and_test:
     strategy:
-      # The current matrix has one dimensions:
-      #
-      # * config name
-      #
-      # Most configuration information is added via the 'include' mechanism,
-      # which will append the key-value pairs in the configuration where the
-      # names match.
+      # Each 'include' entry is one configuration, and so one job. Its name
+      # and settings are listed only there.
       matrix:
-        name:
-          - "Windows Static MSVC"
-          - "Ubuntu Static gcc"
-          - "MacOS Static Clang"
-
-        # This is where we list the bulk of the options for each configuration.
         # The key-value pair values are usually appropriate for being CMake
         # configure values, so be aware of that.
-
         include:
 
           - name: "Windows Static MSVC"
@@ -71,7 +59,7 @@ jobs:
             mirror_vfd: OFF
             direct_vfd: OFF
             ros3_vfd: OFF
-            generator: "-G \"Visual Studio 17 2022\" -A x64"
+            generator: "-G \"Visual Studio 18 2026\" -A x64"
             run_tests: true
 
           - name: "Ubuntu Static gcc"
@@ -123,7 +111,7 @@ jobs:
     steps:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Doxygen
         uses: ./.github/actions/setup-doxygen
@@ -141,12 +129,8 @@ jobs:
 
       # CMake gets libaec from fetchcontent
 
-      - name: Install Dependencies (macOS)
-        run: brew install ninja curl
-        if: ${{ matrix.ostype == 'macos' }}
-
       - name: Install CMake
-        uses: lukka/get-cmake@ea83089aa35e08e459464341fe24ad024ee2466f # latest
+        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest

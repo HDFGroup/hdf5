@@ -115,7 +115,13 @@ endforeach ()
 # --------------------------------------------------------------------
 set (HDF5_REFERENCE_TEST_FILES
     aggr.h5
+    bad_chunk_ndims.h5
     bad_compound.h5
+    bad_fill_value.h5
+    bad_fletcher32.h5
+    bad_nbit_decompress.h5
+    bad_nbit_params.h5
+    bad_nbit_parms_walk.h5
     bad_offset.h5
     be_data.h5
     be_extlink1.h5
@@ -144,6 +150,7 @@ set (HDF5_REFERENCE_TEST_FILES
     h5fc_ext2_sf.h5
     h5fc_ext3_isf.h5
     h5fc_ext_none.h5
+    heap_corrupt_prfx.h5
     le_data.h5
     le_extlink1.h5
     le_extlink2.h5
@@ -429,6 +436,7 @@ endforeach ()
 
 set_tests_properties (H5TESTXPR-fheap PROPERTIES TIMEOUT ${CTEST_VERY_LONG_TIMEOUT})
 set_tests_properties (H5TEST-big PROPERTIES TIMEOUT ${CTEST_VERY_LONG_TIMEOUT})
+set_tests_properties (H5TEST-vds PROPERTIES TIMEOUT ${CTEST_VERY_LONG_TIMEOUT})
 set_tests_properties (H5TESTXPR-btree2 PROPERTIES TIMEOUT ${CTEST_VERY_LONG_TIMEOUT})
 
 
@@ -664,7 +672,7 @@ endif ()
 add_test (NAME H5TEST-tcheck_version-release COMMAND $<TARGET_FILE:tcheck_version> "-tr")
 set_tests_properties (H5TEST-tcheck_version-release PROPERTIES
     WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
-) 
+)
 if ("H5TEST-tcheck_version-release" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
   set_tests_properties (H5TEST-tcheck_version-release PROPERTIES DISABLED true)
 endif ()
@@ -705,8 +713,9 @@ if (HDF5_ENABLE_ROS3_VFD_DOCKER_PROXY)
           -D "TEST_PORT=${h5test_s3tests_port}"
           -D "TEST_ARGS:STRING=s3proxy-local-fs"
           -D "TEST_BUCKET:STRING=hdf5ros3"
-          -D "TEST_FILES:STRING=t8.shakespeare.txt;Poe_Raven.txt;charsets.h5"
-          -D "TEST_ACLS:STRING=skip;anon;anon"
+          -D "TEST_FILES:STRING=t8.shakespeare.txt;Poe_Raven.txt;charsets.h5;charsets.h5"
+          -D "TEST_ACLS:STRING=skip;anon;anon;skip"
+          -D "TEST_KEYS:STRING=t8.shakespeare.txt;Poe_Raven.txt;charsets.h5;src=h5test/fmt=hive+style@cloud/charsets.h5"
           -D "TEST_EXPECT=0"
           -D "TEST_ENV_VAR:STRING=AWS_SHARED_CREDENTIALS_FILE"
           -D "TEST_ENV_VALUE:STRING=${CMAKE_BINARY_DIR}/credentials"
@@ -745,6 +754,23 @@ if (HDF5_ENABLE_ROS3_VFD_DOCKER_PROXY)
     set_tests_properties (H5TEST_S3TESTS-${h5_test} PROPERTIES
         FIXTURES_REQUIRED s3_proxy
         ENVIRONMENT "${h5test_s3tests_env}"
+        WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
+    )
+    if ("H5TEST_S3TESTS-${h5_test}" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
+      set_tests_properties (H5TEST_S3TESTS-${h5_test} PROPERTIES DISABLED true)
+    endif ()
+  endforeach ()
+else ()
+  # Without the s3proxy fixture, there is no server for the networked S3 tests
+  # and these tests skip themselves. Since the test programs also contain checks
+  # that perform no I/O and need no credentials, they are still worth running in
+  # an ordinary build.
+  #
+  # Run directly rather than through runTest.cmake: there is no output to
+  # capture or compare against a reference here.
+  foreach (h5_test ${H5_S3TESTS})
+    add_test (NAME H5TEST_S3TESTS-${h5_test} COMMAND $<TARGET_FILE:${h5_test}>)
+    set_tests_properties (H5TEST_S3TESTS-${h5_test} PROPERTIES
         WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
     )
     if ("H5TEST_S3TESTS-${h5_test}" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
@@ -1002,12 +1028,30 @@ if (BUILD_SHARED_LIBS)
   endif ()
 
   add_test (NAME H5PLUGIN-filter_plugin COMMAND $<TARGET_FILE:filter_plugin>)
+  set (H5PLUGIN_FILTER_ENV "HDF5_PLUGIN_PATH=${CMAKE_BINARY_DIR}/filter_plugin_dir1${CMAKE_SEP}${CMAKE_BINARY_DIR}/filter_plugin_dir2${CMAKE_SEP};HDF5_VOL_CONNECTOR=;srcdir=${HDF5_TEST_BINARY_DIR}")
+  if (HDF5_REQUIRE_SIGNED_PLUGINS)
+    list (APPEND H5PLUGIN_FILTER_ENV "HDF5_PLUGIN_KEYSTORE=${CMAKE_BINARY_DIR}/test_keystore")
+  endif ()
   set_tests_properties (H5PLUGIN-filter_plugin PROPERTIES
-      ENVIRONMENT "HDF5_PLUGIN_PATH=${CMAKE_BINARY_DIR}/filter_plugin_dir1${CMAKE_SEP}${CMAKE_BINARY_DIR}/filter_plugin_dir2${CMAKE_SEP};HDF5_VOL_CONNECTOR=;srcdir=${HDF5_TEST_BINARY_DIR}"
+      ENVIRONMENT "${H5PLUGIN_FILTER_ENV}"
       WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}
   )
   if ("H5PLUGIN-filter_plugin" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
     set_tests_properties (H5PLUGIN-filter_plugin PROPERTIES DISABLED true)
+  endif ()
+
+  # Add plugin signature verification test (only when signature verification is enabled)
+  if (HDF5_REQUIRE_SIGNED_PLUGINS)
+    add_test (NAME H5PLUGIN-signature-verification COMMAND $<TARGET_FILE:test_plugin_signature>)
+    set_tests_properties (H5PLUGIN-signature-verification PROPERTIES
+        ENVIRONMENT "srcdir=${HDF5_TEST_BINARY_DIR};HDF5_TEST_PRIVATE_KEY=${CMAKE_BINARY_DIR}/private.pem;HDF5_PLUGIN_KEYSTORE=${CMAKE_BINARY_DIR}/test_keystore"
+        ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:${CMAKE_TEST_OUTPUT_DIRECTORY}"
+        WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}
+        LABELS "H5PLUGIN"
+    )
+    if ("H5PLUGIN-signature-verification" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
+      set_tests_properties (H5PLUGIN-signature-verification PROPERTIES DISABLED true)
+    endif ()
   endif ()
 endif ()
 
@@ -1102,8 +1146,12 @@ if (BUILD_SHARED_LIBS)
   endif ()
 
   add_test (NAME H5PLUGIN-vol_plugin COMMAND $<TARGET_FILE:vol_plugin>)
+  set (H5PLUGIN_VOL_ENV "HDF5_PLUGIN_PATH=${CMAKE_BINARY_DIR}/null_vol_plugin_dir;srcdir=${HDF5_TEST_BINARY_DIR};HDF5_VOL_CONNECTOR=")
+  if (HDF5_REQUIRE_SIGNED_PLUGINS)
+    list (APPEND H5PLUGIN_VOL_ENV "HDF5_PLUGIN_KEYSTORE=${CMAKE_BINARY_DIR}/test_keystore")
+  endif ()
   set_tests_properties (H5PLUGIN-vol_plugin PROPERTIES
-      ENVIRONMENT "HDF5_PLUGIN_PATH=${CMAKE_BINARY_DIR}/null_vol_plugin_dir;srcdir=${HDF5_TEST_BINARY_DIR};HDF5_VOL_CONNECTOR="
+      ENVIRONMENT "${H5PLUGIN_VOL_ENV}"
       WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}
   )
   if ("H5PLUGIN-vol_plugin" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
@@ -1142,6 +1190,9 @@ endmacro ()
 
 # generator executables
 set (H5_GENERATORS
+    gen_bad_chunk
+    gen_bad_fill
+    gen_bad_filters
     gen_bad_offset
     gen_bad_ohdr
     gen_bogus

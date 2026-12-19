@@ -1,0 +1,35 @@
+name: Review Checklist Tests
+
+on:
+  push:
+    paths:
+      - .github/scripts/review-checklist.js
+      - .github/scripts/review-checklist.test.js
+      - .github/scripts/mark-stale.js
+      - .github/scripts/draft-pr-policy.js
+      - .github/scripts/stale-label.js
+      - .github/scripts/stale-policy.test.js
+  pull_request:
+    branches: [develop]
+    paths:
+      - .github/scripts/review-checklist.js
+      - .github/scripts/review-checklist.test.js
+      - .github/scripts/mark-stale.js
+      - .github/scripts/draft-pr-policy.js
+      - .github/scripts/stale-label.js
+      - .github/scripts/stale-policy.test.js
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    if: github.repository == 'HDFGroup/hdf5' && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # Prevents tokens from being written to Git config files
+
+      - run: node .github/scripts/review-checklist.test.js
+      - run: node .github/scripts/stale-policy.test.js

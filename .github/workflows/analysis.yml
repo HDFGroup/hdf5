@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Get Actions
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         sparse-checkout: .github/actions
 
@@ -43,7 +43,7 @@ jobs:
     - name: Install Dependencies (Linux_coverage)
       run: |
         sudo apt update
-        sudo apt-get install ninja-build graphviz curl build-essential
+        sudo apt-get install ninja-build curl build-essential
         sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
         sudo apt-get install lcov -q -y
 
@@ -62,7 +62,7 @@ jobs:
 
     # Get files created by release script
     - name: Get tgz-tarball (Linux_coverage)
-      uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: tgz-tarball
         path: ${{ github.workspace }}
@@ -85,7 +85,7 @@ jobs:
         ls ${{ runner.workspace }}/hdf5
 
     - name: Create options file (Linux_coverage)
-      uses: "DamianReeves/write-file-action@1d019960841941be46b139298996df6f139cc7a4" # master
+      uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
       with:
         path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
         write-mode: overwrite
@@ -122,7 +122,7 @@ jobs:
 
     # Save log files created by CTest script
     - name: Save log (Linux_coverage)
-      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: clang-coverage-log
         path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -135,7 +135,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Get Actions
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions
 
@@ -145,7 +145,7 @@ jobs:
       - name: Install Dependencies (Linux_Leak)
         run: |
           sudo apt update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: Set file base name (Linux_Leak)
         id: set-file-base
@@ -162,7 +162,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux_Leak)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tgz-tarball
           path: ${{ github.workspace }}
@@ -185,7 +185,7 @@ jobs:
           ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (Linux_Leak)
-        uses: "DamianReeves/write-file-action@1d019960841941be46b139298996df6f139cc7a4" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -225,7 +225,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (Linux_Leak)
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: leak-ubuntu-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -238,7 +238,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Get Actions
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions
 
@@ -248,7 +248,7 @@ jobs:
       - name: Install Dependencies (Linux_Address)
         run: |
           sudo apt update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: Set file base name (Linux_Address)
         id: set-file-base
@@ -265,7 +265,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux_Address)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tgz-tarball
           path: ${{ github.workspace }}
@@ -288,7 +288,7 @@ jobs:
           ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (Linux_Address)
-        uses: "DamianReeves/write-file-action@1d019960841941be46b139298996df6f139cc7a4" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -328,7 +328,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (Linux_Address)
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: address-ubuntu-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log
@@ -341,7 +341,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Get Actions
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions
 
@@ -351,7 +351,7 @@ jobs:
       - name: Install Dependencies (Linux_UndefinedBehavior)
         run: |
           sudo apt update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: Set file base name (Linux_UndefinedBehavior)
         id: set-file-base
@@ -368,7 +368,7 @@ jobs:
 
       # Get files created by release script
       - name: Get tgz-tarball (Linux_UndefinedBehavior)
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tgz-tarball
           path: ${{ github.workspace }}
@@ -391,7 +391,7 @@ jobs:
           ls ${{ runner.workspace }}/hdf5
 
       - name: Create options file (Linux_UndefinedBehavior)
-        uses: "DamianReeves/write-file-action@1d019960841941be46b139298996df6f139cc7a4" # master
+        uses: DamianReeves/write-file-action@7d5624061f5b9d729a2acb90d4d8ea9f2f6e3ddf # master
         with:
           path: ${{ runner.workspace }}/hdf5/HDF5options.cmake
           write-mode: overwrite
@@ -432,7 +432,7 @@ jobs:
 
       # Save log files created by CTest script
       - name: Save log (Linux_UndefinedBehavior)
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: undefined-ubuntu-log
           path: ${{ runner.workspace }}/hdf5/hdf5.log

@@ -58,10 +58,12 @@ jobs:
       inputs.java_implementation == 'jni'
     steps:
       - name: Checkout HDF5 repository (contains HDF5Examples)
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Java 21 for JNI
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -88,7 +90,7 @@ jobs:
                       <repositories>
                           <repository>
                               <id>github-hdfgroup-hdf5</id>
-                              <url>${{ inputs.repository_url }}</url>
+                              <url>$REPOSITORY_URL</url>
                               <snapshots><enabled>true</enabled></snapshots>
                               <releases><enabled>true</enabled></releases>
                           </repository>
@@ -103,18 +105,24 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
 
       - name: Verify JNI artifact exists and download
+        env:
+          ARTIFACT_VERSION: ${{ inputs.version }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
         run: |
           echo "::group::Download JNI artifact"
           # Clear cached SNAPSHOT to force fresh download
-          rm -rf ~/.m2/repository/org/hdfgroup/hdf5-java-jni/${{ inputs.version }}
+          rm -rf ~/.m2/repository/org/hdfgroup/hdf5-java-jni/"$ARTIFACT_VERSION"
 
           # Determine platform classifier
           PLATFORM_CLASSIFIER="linux-x86_64"
           ARTIFACT_ID="hdf5-java-jni"
-          VERSION="${{ inputs.version }}"
-          REPO_URL="${{ inputs.repository_url }}"
+          VERSION="$ARTIFACT_VERSION"
+          REPO_URL="$REPOSITORY_URL"
 
           echo "Downloading: org.hdfgroup:${ARTIFACT_ID}:${VERSION} with classifier ${PLATFORM_CLASSIFIER}"
 
@@ -249,14 +257,13 @@ jobs:
 
           echo "✅ Artifact installed successfully"
           echo "::endgroup::"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
 
       - name: Verify JAR contents (JNI)
+        env:
+          ARTIFACT_VERSION: ${{ inputs.version }}
         run: |
           echo "::group::Verify JAR contents"
-          JAR_PATH=$(find ~/.m2/repository/org/hdfgroup/hdf5-java-jni/${{ inputs.version }} -name "*.jar" ! -name "*sources*" ! -name "*javadoc*" | head -1)
+          JAR_PATH=$(find ~/.m2/repository/org/hdfgroup/hdf5-java-jni/"$ARTIFACT_VERSION" -name "*.jar" ! -name "*sources*" ! -name "*javadoc*" | head -1)
 
           if [ -z "$JAR_PATH" ]; then
             echo "::error::Could not find downloaded JAR file"
@@ -280,32 +287,36 @@ jobs:
           echo "::endgroup::"
 
       - name: Download HDF5 installation from workflow
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hdf5-install-linux-x86_64-jni
           path: ${{ runner.workspace }}/hdf5-install
 
       - name: Verify HDF5 installation
+        env:
+          RUNNER_WORKSPACE: ${{ runner.workspace }}
         run: |
           echo "HDF5 installation contents:"
-          ls -la "${{ runner.workspace }}/hdf5-install"
-          if [ -d "${{ runner.workspace }}/hdf5-install/lib" ]; then
+          ls -la "$RUNNER_WORKSPACE/hdf5-install"
+          if [ -d "$RUNNER_WORKSPACE/hdf5-install/lib" ]; then
             echo "Libraries:"
-            ls -la "${{ runner.workspace }}/hdf5-install/lib" | grep -E '\.so' || echo "No shared libraries found"
+            ls -la "$RUNNER_WORKSPACE/hdf5-install/lib" | grep -E '\.so' || echo "No shared libraries found"
           fi
 
       - name: Test JNI examples
-        run: |
-          cd HDF5Examples/JAVA
-          ./test-maven-jni.sh "${{ inputs.version }}" "${{ inputs.repository_url }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
           HDF5_HOME: ${{ runner.workspace }}/hdf5-install
+          ARTIFACT_VERSION: ${{ inputs.version }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+        run: |
+          cd HDF5Examples/JAVA
+          ./test-maven-jni.sh "$ARTIFACT_VERSION" "$REPOSITORY_URL"
 
       - name: Upload test artifacts (JNI)
         if: always()
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: jni-test-results-${{ inputs.version }}
           path: |
@@ -319,15 +330,21 @@ jobs:
       inputs.java_implementation == 'ffm'
     steps:
       - name: Checkout HDF5 repository (contains HDF5Examples)
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Java 25 for FFM
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '25'
           distribution: 'oracle'
 
       - name: Configure Maven settings for GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
         run: |
           mkdir -p ~/.m2
           cat > ~/.m2/settings.xml <<EOF
@@ -349,7 +366,7 @@ jobs:
                       <repositories>
                           <repository>
                               <id>github-hdfgroup-hdf5</id>
-                              <url>${{ inputs.repository_url }}</url>
+                              <url>$REPOSITORY_URL</url>
                               <snapshots><enabled>true</enabled></snapshots>
                               <releases><enabled>true</enabled></releases>
                           </repository>
@@ -361,21 +378,23 @@ jobs:
               </activeProfiles>
           </settings>
           EOF
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
 
       - name: Verify FFM artifact exists and download
+        env:
+          ARTIFACT_VERSION: ${{ inputs.version }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
         run: |
           echo "::group::Download FFM artifact"
           # Clear cached SNAPSHOT to force fresh download
-          rm -rf ~/.m2/repository/org/hdfgroup/hdf5-java-ffm/${{ inputs.version }}
+          rm -rf ~/.m2/repository/org/hdfgroup/hdf5-java-ffm/"$ARTIFACT_VERSION"
 
           # Determine platform classifier
           PLATFORM_CLASSIFIER="linux-x86_64"
           ARTIFACT_ID="hdf5-java-ffm"
-          VERSION="${{ inputs.version }}"
-          REPO_URL="${{ inputs.repository_url }}"
+          VERSION="$ARTIFACT_VERSION"
+          REPO_URL="$REPOSITORY_URL"
 
           echo "Downloading: org.hdfgroup:${ARTIFACT_ID}:${VERSION} with classifier ${PLATFORM_CLASSIFIER}"
 
@@ -510,14 +529,13 @@ jobs:
 
           echo "✅ Artifact installed successfully"
           echo "::endgroup::"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_ACTOR: ${{ github.actor }}
 
       - name: Verify JAR contents (FFM)
+        env:
+          ARTIFACT_VERSION: ${{ inputs.version }}
         run: |
           echo "::group::Verify JAR contents"
-          JAR_PATH=$(find ~/.m2/repository/org/hdfgroup/hdf5-java-ffm/${{ inputs.version }} -name "*.jar" ! -name "*sources*" ! -name "*javadoc*" | head -1)
+          JAR_PATH=$(find ~/.m2/repository/org/hdfgroup/hdf5-java-ffm/"$ARTIFACT_VERSION" -name "*.jar" ! -name "*sources*" ! -name "*javadoc*" | head -1)
 
           if [ -z "$JAR_PATH" ]; then
             echo "::error::Could not find downloaded JAR file"
@@ -541,32 +559,36 @@ jobs:
           echo "::endgroup::"
 
       - name: Download HDF5 installation from workflow
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v6
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: hdf5-install-linux-x86_64-ffm
           path: ${{ runner.workspace }}/hdf5-install
 
       - name: Verify HDF5 installation
+        env:
+          RUNNER_WORKSPACE: ${{ runner.workspace }}
         run: |
           echo "HDF5 installation contents:"
-          ls -la "${{ runner.workspace }}/hdf5-install"
-          if [ -d "${{ runner.workspace }}/hdf5-install/lib" ]; then
+          ls -la "$RUNNER_WORKSPACE/hdf5-install"
+          if [ -d "$RUNNER_WORKSPACE/hdf5-install/lib" ]; then
             echo "Libraries:"
-            ls -la "${{ runner.workspace }}/hdf5-install/lib" | grep -E '\.so' || echo "No shared libraries found"
+            ls -la "$RUNNER_WORKSPACE/hdf5-install/lib" | grep -E '\.so' || echo "No shared libraries found"
           fi
 
       - name: Test FFM examples
-        run: |
-          cd HDF5Examples/JAVA
-          ./test-maven-ffm.sh "${{ inputs.version }}" "${{ inputs.repository_url }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_ACTOR: ${{ github.actor }}
           HDF5_HOME: ${{ runner.workspace }}/hdf5-install
+          ARTIFACT_VERSION: ${{ inputs.version }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
+        run: |
+          cd HDF5Examples/JAVA
+          ./test-maven-ffm.sh "$ARTIFACT_VERSION" "$REPOSITORY_URL"
 
       - name: Upload test artifacts (FFM)
         if: always()
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ffm-test-results-${{ inputs.version }}
           path: |
@@ -579,11 +601,14 @@ jobs:
     if: always()
     steps:
       - name: Check test results
+        env:
+          ARTIFACT_VERSION: ${{ inputs.version }}
+          REPOSITORY_URL: ${{ inputs.repository_url }}
         run: |
           echo "## Maven Package Test Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "**Version:** ${{ inputs.version }}" >> $GITHUB_STEP_SUMMARY
-          echo "**Repository:** ${{ inputs.repository_url }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Version:** $ARTIFACT_VERSION" >> $GITHUB_STEP_SUMMARY
+          echo "**Repository:** $REPOSITORY_URL" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
 
           JNI_RESULT="${{ needs.test-jni-package.result }}"

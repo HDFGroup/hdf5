@@ -14,8 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - name: Checkout Spack
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
+        persist-credentials: false
         repository: spack/spack
         path: ./spack
 
@@ -23,10 +24,10 @@ jobs:
       run: |
         . ./spack/share/spack/setup-env.sh
         ./spack/bin/spack spec py-h5py@master+mpi
-         sed -i 's/hdf5@1.10.6:1.14/hdf5@1.10.6:/g' \
+         sed -i 's/hdf5@1.10.7:1.14/hdf5@1.10.7:/g' \
         /home/runner/.spack/package_repos/*/repos/spack_repo/builtin/packages/py_h5py/package.py
-        ./spack/bin/spack spec py-h5py@master+mpi ^hdf5@develop-2.0
-        ./spack/bin/spack install py-h5py@master+mpi ^hdf5@develop-2.0
+        ./spack/bin/spack spec py-h5py@master+mpi ^hdf5@develop-2
+        ./spack/bin/spack install py-h5py@master+mpi ^hdf5@develop-2
         ./spack/bin/spack install py-pytest
         ./spack/bin/spack install py-pytest-mpi
         spack load py-h5py

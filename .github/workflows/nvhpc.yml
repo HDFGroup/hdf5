@@ -20,16 +20,25 @@ jobs:
     name: "nvhpc ${{ inputs.build_mode }}"
     runs-on: ubuntu-latest
     env:
-      CUDAVERDOT: "13.1"
-      NVERDOT: "26.3"
-      NVERDASH: "26-3"
+      NVERDOT: "26.11"
+      NVERDASH: "26-11"
+      # CI stabilization: GitHub-hosted runners have no real InfiniBand, and the
+      # Open MPI bundled with NVIDIA HPC-X sometimes has UCX select a
+      # non-functional verbs interface (e.g. ud_verbs/mana_0), causing
+      # intermittent "Failed to create UCP worker" / MPI_Init unreachable (-12)
+      # failures. Force ob1 + tcp/shared-memory transports and skip UCX.
+      OMPI_MCA_pml: ob1
+      OMPI_MCA_btl: self,tcp,sm
+      OMPI_MCA_mtl: ^ucx
+      UCX_TLS: tcp,self,sm
+      OMPI_MCA_btl_tcp_if_exclude: lo,docker0
 
     steps:
       - name: Get Sources
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Free Disk Space (Ubuntu)
-        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
         with:
           android: true
           dotnet: true
@@ -42,7 +51,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz
+          sudo apt-get install ninja-build
           sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
           sudo apt install -y libaec-dev zlib1g-dev wget curl bzip2 flex bison cmake libzip-dev openssl build-essential
 
@@ -59,7 +68,9 @@ jobs:
           echo "OMPI_FC=/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/compilers/bin/nvfortran" >> $GITHUB_ENV
           echo "CC=/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/comm_libs/hpcx/bin/mpicc" >> $GITHUB_ENV
           echo "FC=/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/comm_libs/hpcx/bin/mpifort" >> $GITHUB_ENV
-          echo "LD_LIBRARY_PATH=/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/cuda/${{ env.CUDAVERDOT }}/lib64:/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/compilers/lib" >> $GITHUB_ENV
+          # Use the CUDA version bundled with this NVHPC release
+          CUDADIR=$(ls -d /opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/cuda/[0-9]*.[0-9]* | sort -V | tail -1)
+          echo "LD_LIBRARY_PATH=${CUDADIR}/lib64:/opt/nvidia/hpc_sdk/Linux_x86_64/${{ env.NVERDOT }}/compilers/lib" >> $GITHUB_ENV
           echo "DESTDIR=/tmp" >> $GITHUB_ENV
 
       - name: Configure
@@ -76,6 +87,9 @@ jobs:
           -DHDF5_BUILD_CPP_LIB:BOOL=OFF \
           -DHDF5_BUILD_FORTRAN:BOOL=ON \
           -DHDF5_BUILD_JAVA:BOOL=OFF \
+          -DCMAKE_C_FLAGS="-tp=x86-64-v3" \
+          -DCMAKE_Fortran_FLAGS="-tp=x86-64-v3" \
+          -DCMAKE_CXX_FLAGS="-tp=x86-64-v3" \
           -DMPIEXEC_MAX_NUMPROCS:STRING="2" \
           -DMPIEXEC_PREFLAGS:STRING="--mca;opal_warn_on_missing_libcuda;0" \
           $GITHUB_WORKSPACE

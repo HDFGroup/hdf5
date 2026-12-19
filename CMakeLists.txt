@@ -30,32 +30,10 @@
 cmake_minimum_required (VERSION 3.26)
 project (HDF5 C)
 
-if (POLICY CMP0074)
-  # find_package() uses <PackageName>_ROOT variables.
-  cmake_policy (SET CMP0074 NEW)
-endif ()
-
 if (POLICY CMP0144)
-  # <PACKAGENAME> is the upper-cased package name.
+  # CMake >= 3.27 <PACKAGENAME> is the upper-cased package name.
   cmake_policy (SET CMP0144 NEW)
 endif ()
-
-if (POLICY CMP0083)
-  # To control generation of Position Independent Executable (PIE) or not,
-  # some flags are required at link time.
-  cmake_policy (SET CMP0083 NEW)
-endif ()
-
-if (POLICY CMP0127)
-  # to evaluate each condition as if(<condition>), where <condition> is re-parsed
-  # as if literally written in a call to if().
-  cmake_policy (SET CMP0127 NEW)
-endif ()
-
-# Avoid warning about DOWNLOAD_EXTRACT_TIMESTAMP in CMake 3.24:
-if (CMAKE_VERSION VERSION_GREATER_EQUAL "3.24.0")
-    cmake_policy(SET CMP0135 NEW)
-endif()
 
 #-----------------------------------------------------------------------------
 # Instructions for use : Normal Build
@@ -325,9 +303,11 @@ set (HDF5_JAVA_SRCJNI_PATH         ${HDF5_SOURCE_DIR}/java/src-jni)
 set (HDF5_JAVA_SRCJNI_JNI_SRC_DIR  ${HDF5_SOURCE_DIR}/java/src-jni/jni)
 set (HDF5_JAVA_LIB_DIR             ${HDF5_SOURCE_DIR}/java/lib)
 set (HDF5_JAVA_JSRC_DIR            ${HDF5_SOURCE_DIR}/java/jsrc)
-set (HDF5_JAVA_LOGGING_JAR         ${HDF5_SOURCE_DIR}/java/lib/slf4j-api-2.0.16.jar)
-set (HDF5_JAVA_LOGGING_NOP_JAR     ${HDF5_SOURCE_DIR}/java/lib/ext/slf4j-nop-2.0.16.jar)
-set (HDF5_JAVA_LOGGING_SIMPLE_JAR  ${HDF5_SOURCE_DIR}/java/lib/ext/slf4j-simple-2.0.16.jar)
+set (HDF5_JAVA_LOGGING_JAR         ${HDF5_SOURCE_DIR}/java/lib/slf4j-api-2.0.16.jar CACHE FILEPATH "Path to SLF4J API jar")
+set (HDF5_JAVA_LOGGING_NOP_JAR     ${HDF5_SOURCE_DIR}/java/lib/ext/slf4j-nop-2.0.16.jar CACHE FILEPATH "Path to SLF4J NOP binding jar")
+set (HDF5_JAVA_LOGGING_SIMPLE_JAR  ${HDF5_SOURCE_DIR}/java/lib/ext/slf4j-simple-2.0.16.jar CACHE FILEPATH "Path to SLF4J simple binding jar")
+set (HDF5_JAVA_JUNIT_JAR           ${HDF5_JAVA_LIB_DIR}/org.junit.jar CACHE FILEPATH "Path to JUnit jar")
+set (HDF5_JAVA_HAMCREST_JAR        ${HDF5_JAVA_LIB_DIR}/org.hamcrest.jar CACHE FILEPATH "Path to Hamcrest jar")
 set (HDF5_DOCS_DIR                 ${HDF5_SOURCE_DIR}/docs)
 set (HDF5_DOXYGEN_DIR              ${HDF5_DOCS_DIR}/doxygen)
 
@@ -453,6 +433,21 @@ else ()
   set (HDF5_PACKAGE_VERSION_STRING "${HDF5_PACKAGE_VERSION}")
   set (HDF5_RELEASE_VERSION_STRING "${HDF5_PACKAGE_VERSION}")
 endif ()
+# Jar names without .jar. Maven deployment requires the versioned defaults.
+set (HDF5_JARHDF5_JAR_BASENAME "${HDF5_JAVA_HDF5_LIB_TARGET}-${HDF5_PACKAGE_VERSION}")
+set (HDF5_JAVAHDF5_JAR_BASENAME "${HDF5_JAVA_JSRC_LIB_TARGET}-${HDF5_PACKAGE_VERSION}")
+if (HDF5_ENABLE_MAVEN_DEPLOY)
+  if (NOT HDF5_JAVA_JARHDF5_NAME STREQUAL "" OR NOT HDF5_JAVA_JAVAHDF5_NAME STREQUAL "")
+    message (NOTICE "HDF5_JAVA_JARHDF5_NAME and HDF5_JAVA_JAVAHDF5_NAME are ignored: Maven deployment requires versioned jar names")
+  endif ()
+else ()
+  if (NOT HDF5_JAVA_JARHDF5_NAME STREQUAL "")
+    set (HDF5_JARHDF5_JAR_BASENAME "${HDF5_JAVA_JARHDF5_NAME}")
+  endif ()
+  if (NOT HDF5_JAVA_JAVAHDF5_NAME STREQUAL "")
+    set (HDF5_JAVAHDF5_JAR_BASENAME "${HDF5_JAVA_JAVAHDF5_NAME}")
+  endif ()
+endif ()
 set (HDF5_LIB_PACKAGE_SOVERSION "${H5_LIB_SOVERS_MAJOR}.${H5_LIB_SOVERS_RELEASE}.${H5_LIB_SOVERS_MINOR}")
 set (HDF5_LIB_PACKAGE_SOVERSION_MAJOR "${H5_LIB_SOVERS_MAJOR}")
 if (H5_TOOLS_SOVERS_EXISTS)
@@ -531,6 +526,25 @@ endif()
 include (${HDF_CONFIG_DIR}/HDFMacros.cmake)
 
 HDF_DIR_PATHS(${HDF5_PACKAGE_NAME})
+
+# The compiler wrappers (h5cc, h5fc, h5c++) locate the install prefix relative
+# to their own directory, which is not always one level below the prefix
+# (e.g. HDF5_INSTALL_BIN_DIR=lib64/mpich/bin)
+if (IS_ABSOLUTE "${HDF5_INSTALL_BIN_DIR}")
+  set (_h5_wrapper_bin_dir "${HDF5_INSTALL_BIN_DIR}")
+else ()
+  set (_h5_wrapper_bin_dir "${CMAKE_INSTALL_PREFIX}/${HDF5_INSTALL_BIN_DIR}")
+endif ()
+file (RELATIVE_PATH H5_WRAPPER_BIN_TO_PREFIX "${_h5_wrapper_bin_dir}" "${CMAKE_INSTALL_PREFIX}")
+if (NOT H5_WRAPPER_BIN_TO_PREFIX)
+  set (H5_WRAPPER_BIN_TO_PREFIX ".")
+endif ()
+if (IS_ABSOLUTE "${HDF5_INSTALL_LIB_DIR}")
+  set (H5_WRAPPER_LIB_DIR "${HDF5_INSTALL_LIB_DIR}")
+else ()
+  set (H5_WRAPPER_LIB_DIR "\$prefix/${HDF5_INSTALL_LIB_DIR}")
+endif ()
+unset (_h5_wrapper_bin_dir)
 
 include (${HDF_CONFIG_DIR}/HDF5Macros.cmake)
 
@@ -765,6 +779,88 @@ if (HDF5_ENABLE_HDFS)
 endif ()
 
 #-----------------------------------------------------------------------------
+# Option to Require Digitally Signed plugins
+#-----------------------------------------------------------------------------
+option (HDF5_REQUIRE_SIGNED_PLUGINS "Require digitally signed plugins" OFF)
+
+cmake_dependent_option (HDF5_LOCK_PLUGIN_KEYSTORE "Disable HDF5_PLUGIN_KEYSTORE environment variable override (security hardening)" OFF "HDF5_REQUIRE_SIGNED_PLUGINS" OFF)
+mark_as_advanced(HDF5_LOCK_PLUGIN_KEYSTORE)
+
+if (HDF5_REQUIRE_SIGNED_PLUGINS)
+  # KeyStore directory for multiple trusted public keys
+  set(HDF5_PLUGIN_KEYSTORE_DIR "" CACHE PATH
+      "Directory containing trusted public keys (.pem files) for plugin verification")
+  # Find OpenSSL for RSA signature verification
+  find_package(OpenSSL REQUIRED)
+  if (NOT OPENSSL_FOUND)
+    message(FATAL_ERROR "OpenSSL is required for HDF5_REQUIRE_SIGNED_PLUGINS but was not found")
+  endif ()
+
+  # Check minimum OpenSSL version
+  # The signature verification implementation uses modern EVP API (EVP_DigestVerifyInit,
+  # EVP_DigestVerifyUpdate, EVP_DigestVerifyFinal) which requires OpenSSL 1.1.0+
+  if (OPENSSL_VERSION VERSION_LESS "1.1.0")
+    message(FATAL_ERROR
+      "OpenSSL 1.1.0 or later is required for HDF5_REQUIRE_SIGNED_PLUGINS\n"
+      "  Found: OpenSSL ${OPENSSL_VERSION}\n"
+      "  Required: OpenSSL 1.1.0 or later\n"
+      "\n"
+      "The signature verification implementation uses modern EVP API which is not\n"
+      "available in OpenSSL 1.0.2 and earlier versions.\n"
+      "\n"
+      "Solutions:\n"
+      "  1. Upgrade to OpenSSL 3.0 or later (recommended)\n"
+      "     - OpenSSL 3.0 is LTS (supported until 2026-09-07)\n"
+      "     - OpenSSL 3.4+ is also supported\n"
+      "  2. Use LibreSSL 2.7.0 or later (compatible alternative)\n"
+      "  3. Disable signed plugins: -DHDF5_REQUIRE_SIGNED_PLUGINS=OFF\n"
+      "\n"
+      "Note: OpenSSL 1.0.2 reached end-of-life in December 2019\n"
+      "      CentOS 7 users should install openssl11 package")
+  endif ()
+
+  # Informational message for OpenSSL 3.0+ (APIs are compatible, not deprecated)
+  if (OPENSSL_VERSION VERSION_GREATER_EQUAL "3.0.0")
+    message(STATUS "OpenSSL 3.0+ detected - all EVP_* APIs are compatible (not deprecated)")
+  endif ()
+
+  # KeyStore directory is optional at build time; the HDF5_PLUGIN_KEYSTORE
+  # environment variable can be used at runtime instead.  Require a compile-time
+  # directory only when the environment variable override is locked out.
+  if (HDF5_LOCK_PLUGIN_KEYSTORE AND NOT HDF5_PLUGIN_KEYSTORE_DIR)
+    message(FATAL_ERROR
+      "HDF5_LOCK_PLUGIN_KEYSTORE=ON requires a compile-time KeyStore directory:\n"
+      "  -DHDF5_PLUGIN_KEYSTORE_DIR=/etc/hdf5/trusted_keys")
+  endif ()
+
+  # Configure KeyStore directory if provided.
+  # Note: the path is embedded as a string literal in the library binary.
+  # Use the HDF5_PLUGIN_KEYSTORE environment variable instead if the path
+  # should not be visible in the binary.
+  if (HDF5_PLUGIN_KEYSTORE_DIR)
+    add_compile_definitions(H5PL_KEYSTORE_DIR="${HDF5_PLUGIN_KEYSTORE_DIR}")
+  else ()
+    message(NOTICE "No compile-time KeyStore directory configured; "
+      "set HDF5_PLUGIN_KEYSTORE environment variable at runtime.")
+  endif ()
+
+  # Enable digital signature verification (goes into H5pubconf.h)
+  set(H5_REQUIRE_DIGITAL_SIGNATURE 1)
+
+  # Security: Disable environment variable override if requested
+  if (HDF5_LOCK_PLUGIN_KEYSTORE)
+    add_compile_definitions(H5PL_DISABLE_ENV_KEYSTORE)
+    message(VERBOSE "HDF5_PLUGIN_KEYSTORE environment variable override: DISABLED (security hardening)")
+  endif ()
+
+  # Add OpenSSL to link libraries for the HDF5 library
+  # Only libcrypto is needed (EVP, PEM, BIO, ERR APIs); libssl (TLS) is not used
+  list(APPEND LINK_LIBS OpenSSL::Crypto)
+
+  message(VERBOSE "Digital signature verification enabled (OpenSSL ${OPENSSL_VERSION})")
+endif ()
+
+#-----------------------------------------------------------------------------
 # Option to Enable MPI Parallel
 #-----------------------------------------------------------------------------
 if (HDF5_ENABLE_PARALLEL)
@@ -819,38 +915,92 @@ if (H5_HAVE_PARALLEL)
 endif ()
 
 # Determine if a threading package is available on this system
-set (THREADS_PREFER_PTHREAD_FLAG ON)
-find_package (Threads)
-if (Threads_FOUND)
-  set (H5_HAVE_THREADS 1)
-  set (CMAKE_REQUIRED_LIBRARIES ${CMAKE_THREAD_LIBS_INIT})
+set (H5_HAVE_PTHREAD_CANCELLATION 0)
+if (HDF5_ENABLE_THREADS)
+  set (THREADS_PREFER_PTHREAD_FLAG ON)
+  find_package (Threads)
+  if (Threads_FOUND)
+    set (H5_HAVE_THREADS 1)
+    set (CMAKE_REQUIRED_LIBRARIES ${CMAKE_THREAD_LIBS_INIT})
 
-  # Determine which threading package to use
-  # Comment out check for C11 threads for now, since it conflicts with the
-  # current --std=c99 compile flags at configuration time.  When we switch to
-  # --std=c11, this can be uncommented.
-  #CHECK_INCLUDE_FILE("threads.h" HAVE_THREADS_H)
-  if (WIN32)
-    # When Win32 is available, we use those threads
-    set (H5_HAVE_WIN_THREADS 1)
-  elseif (HAVE_THREADS_H)
-    # When C11 threads are available, those are the top choice
-    set (H5_HAVE_C11_THREADS 1)
-  elseif (CMAKE_USE_PTHREADS_INIT)
-    set (H5_HAVE_PTHREAD_H 1)
+    # Determine which threading package to use
+    # Comment out check for C11 threads for now, since it conflicts with the
+    # current --std=c99 compile flags at configuration time.  When we switch to
+    # --std=c11, this can be uncommented.
+    #CHECK_INCLUDE_FILE("threads.h" HAVE_THREADS_H)
+    if (WIN32)
+      # When Win32 is available, we use those threads
+      set (H5_HAVE_WIN_THREADS 1)
+    elseif (HAVE_THREADS_H)
+      # When C11 threads are available, those are the top choice
+      set (H5_HAVE_C11_THREADS 1)
+    elseif (CMAKE_USE_PTHREADS_INIT)
+      set (H5_HAVE_PTHREAD_H 1)
+
+      # Check for usable pthread cancellation APIs without running a target executable.
+      include (CheckCSourceCompiles)
+      block ()
+        cmake_push_check_state (RESET)
+        set (CMAKE_REQUIRED_LIBRARIES Threads::Threads)
+        set (CMAKE_TRY_COMPILE_TARGET_TYPE EXECUTABLE)
+        check_c_source_compiles ([=[
+          #include <pthread.h>
+
+          static void cleanup(void *arg) { (void)arg; }
+
+          int main(void)
+          {
+              int (*cancel)(pthread_t) = pthread_cancel;
+              int (*setcancelstate)(int, int *) = pthread_setcancelstate;
+              int oldstate = 0;
+              int ret = setcancelstate(PTHREAD_CANCEL_DISABLE, &oldstate);
+              pthread_cleanup_push(cleanup, 0);
+              ret |= cancel(pthread_self());
+              pthread_cleanup_pop(0);
+              ret |= setcancelstate(oldstate, 0);
+              return ret;
+          }
+        ]=] H5_PTHREAD_CANCELLATION_WORKS)
+        cmake_pop_check_state ()
+      endblock ()
+      if (H5_PTHREAD_CANCELLATION_WORKS)
+        set (H5_HAVE_PTHREAD_CANCELLATION 1)
+      endif ()
+    else ()
+      message (FATAL_ERROR " **** thread support requires C11 threads, Win32 threads or Pthreads **** ")
+    endif ()
+    set (HDF5_THREADS_ENABLED ON) # Used to init hdf5-config.cmake
+    list (APPEND LINK_LIBS Threads::Threads)
+
+    # Check for compiler support for atomic variables
+    CHECK_INCLUDE_FILE("stdatomic.h" HAVE_STDATOMIC_H)
+    if (HAVE_STDATOMIC_H)
+      set (H5_HAVE_STDATOMIC_H 1)
+    endif()
   else ()
-    message (FATAL_ERROR " **** thread support requires C11 threads, Win32 threads or Pthreads **** ")
+    set (HDF5_THREADS_ENABLED OFF) # Used to init hdf5-config.cmake
+    set (HDF5_ENABLE_THREADS OFF)
+    message (NOTICE "HDF5_ENABLE_THREADS set to ON but no threading package found. HDF5 will be built without threading support.")
   endif ()
-  set (HDF5_THREADS_ENABLED ON) # Used to init hdf5-config.cmake
-  list (APPEND LINK_LIBS Threads::Threads)
-
-  # Check for compiler support for atomic variables
-  CHECK_INCLUDE_FILE("stdatomic.h" HAVE_STDATOMIC_H)
-  if (HAVE_STDATOMIC_H)
-    set (H5_HAVE_STDATOMIC_H 1)
-  endif()
 else ()
   set (HDF5_THREADS_ENABLED OFF) # Used to init hdf5-config.cmake
+endif ()
+
+# Static libraries on Windows are built without thread support (see
+# H5pubconf.h), so thread support is reported for each type of library
+if (HDF5_THREADS_ENABLED AND WIN32)
+  set (HDF5_STATIC_THREADS_ENABLED OFF) # Used to init hdf5-config.cmake
+else ()
+  set (HDF5_STATIC_THREADS_ENABLED ${HDF5_THREADS_ENABLED})
+endif ()
+if (HDF5_THREADS_ENABLED AND NOT HDF5_STATIC_THREADS_ENABLED AND BUILD_STATIC_LIBS)
+  if (BUILD_SHARED_LIBS)
+    set (HDF5_THREADS_SETTING "ON (shared library only)") # Used in libhdf5.settings
+  else ()
+    set (HDF5_THREADS_SETTING OFF)
+  endif ()
+else ()
+  set (HDF5_THREADS_SETTING ${HDF5_THREADS_ENABLED})
 endif ()
 
 # Determine whether to build the HDF5 Subfiling VFD
@@ -1008,7 +1158,7 @@ if (HDF5_ENABLE_THREADSAFE)
 
   # Check for threading package
   if (NOT Threads_FOUND)
-    message (FATAL_ERROR " **** thread-safety option requires a threading package and none was found **** ")
+    message (FATAL_ERROR " **** thread-safety option requires a threading package and none was found, or HDF5_ENABLE_THREADS was disabled **** ")
   endif ()
 
   set (H5_HAVE_THREADSAFE 1)
@@ -1055,7 +1205,7 @@ if (HDF5_ENABLE_CONCURRENCY)
 
   # Check for threading package
   if (NOT Threads_FOUND)
-    message (FATAL_ERROR " **** multi-threaded concurrency option requires a threading package and none was found **** ")
+    message (FATAL_ERROR " **** multi-threaded concurrency option requires a threading package and none was found, or HDF5_ENABLE_THREADS was disabled **** ")
   endif ()
 
   # Multi-threaded concurrency and threadsafe options are mutually exclusive
@@ -1097,6 +1247,33 @@ if (HDF5_BUILD_JAVA)
   else ()
     find_package (Java)
     message (VERBOSE "Java version is ${Java_VERSION_STRING}")
+
+    # Pin the Java language toolchain to the JDK that find_package(Java) just
+    # probed. FindJava searches JAVA_HOME via HINTS, which outrank $PATH, but
+    # the toolchain enabled by project(... Java) in java/ searches
+    # $ENV{JAVA_HOME}/bin only as a low-priority PATHS entry, below $PATH. The
+    # two can therefore land on different JDKs - on macOS the toolchain picks
+    # the /usr/bin stubs, which re-resolve through JAVA_HOME on every
+    # invocation, so javac and java can differ and the resulting class files
+    # fail to load. Java_VERSION_STRING also gates the FFM/JNI choice in
+    # java/CMakeLists.txt, so it must describe the JDK that actually builds.
+    #
+    # Each variable is filled in independently. The guard in
+    # CMakeDetermineJavaCompiler.cmake is if(NOT CMAKE_Java_COMPILER) and it
+    # closes only after the runtime and archive lookups, so a caller passing
+    # just -DCMAKE_Java_COMPILER= suppresses the other two entirely and leaves
+    # CMAKE_Java_RUNTIME empty. Filling them one at a time keeps an explicit
+    # override working while still completing the toolchain.
+    if (NOT CMAKE_Java_COMPILER AND Java_JAVAC_EXECUTABLE)
+      set (CMAKE_Java_COMPILER "${Java_JAVAC_EXECUTABLE}")
+    endif ()
+    if (NOT CMAKE_Java_RUNTIME AND Java_JAVA_EXECUTABLE)
+      set (CMAKE_Java_RUNTIME "${Java_JAVA_EXECUTABLE}")
+    endif ()
+    if (NOT CMAKE_Java_ARCHIVE AND Java_JAR_EXECUTABLE)
+      set (CMAKE_Java_ARCHIVE "${Java_JAR_EXECUTABLE}")
+    endif ()
+    message (VERBOSE "Java toolchain: ${CMAKE_Java_COMPILER} / ${CMAKE_Java_RUNTIME} / ${CMAKE_Java_ARCHIVE}")
   endif ()
 endif ()
 
@@ -1157,6 +1334,42 @@ if (HDF5_BUILD_DOC AND EXISTS "${HDF5_DOXYGEN_DIR}" AND IS_DIRECTORY "${HDF5_DOX
     message (WARNING "Doxygen needs to be installed to generate the doxygen documentation")
   endif ()
 endif ()
+
+#-----------------------------------------------------------------------------
+# Set LINK_LIBS_SETTINGS: linker-flag-formatted version of LINK_LIBS +
+# LINK_COMP_LIBS for libhdf5.settings and H5build_settings.c. Set before src,
+# where H5build_settings.c is generated.
+#-----------------------------------------------------------------------------
+include (${HDF_CONFIG_DIR}/HDF5Pkgconfig.cmake)
+
+set (LINK_LIBS_SETTINGS "")
+foreach (_lib IN LISTS LINK_LIBS LINK_COMP_LIBS)
+  unset (_lib_flags)
+  unset (_lib_cflags)
+  unset (_lib_skipped)
+  extract_lib_pkgconfig_info ("${_lib}" _lib_flags _lib_cflags _lib_skipped)
+  if (NOT _lib_skipped AND _lib_flags)
+    if (MSVC)
+      foreach (_flag IN LISTS _lib_flags)
+        if (_flag MATCHES "^-l")
+          string (REGEX REPLACE "^-l" "" _clean_flag "${_flag}")
+          list (APPEND LINK_LIBS_SETTINGS "${_clean_flag}")
+        elseif (IS_ABSOLUTE "${_flag}")
+          cmake_path (GET _flag STEM _clean_flag)
+          list (APPEND LINK_LIBS_SETTINGS "${_clean_flag}")
+        elseif (NOT _flag MATCHES "^-L")
+          # Append as-is if it's not a library path (-L)
+          list (APPEND LINK_LIBS_SETTINGS "${_flag}")
+        endif ()
+      endforeach ()
+    else ()
+      # Standard behavior for non-MSVC platforms (use pkg-config formatted flags).
+      list (APPEND LINK_LIBS_SETTINGS ${_lib_flags})
+    endif ()
+  endif ()
+endforeach ()
+list (REMOVE_DUPLICATES LINK_LIBS_SETTINGS)
+list (JOIN LINK_LIBS_SETTINGS " " LINK_LIBS_SETTINGS)
 
 #-----------------------------------------------------------------------------
 # Add the HDF5 Library Target to the build
@@ -1418,40 +1631,6 @@ if (NOT TARGET doxygen)
 endif ()
 
 #-----------------------------------------------------------------------------
-# Set LINK_LIBS_SETTINGS: linker-flag-formatted version of LINK_LIBS +
-# LINK_COMP_LIBS for the libhdf5.settings file.
-#-----------------------------------------------------------------------------
-include (${HDF_CONFIG_DIR}/HDF5Pkgconfig.cmake)
-
-set (LINK_LIBS_SETTINGS "")
-foreach (_lib IN LISTS LINK_LIBS LINK_COMP_LIBS)
-  unset (_lib_flags)
-  unset (_lib_cflags)
-  unset (_lib_skipped)
-  extract_lib_pkgconfig_info ("${_lib}" _lib_flags _lib_cflags _lib_skipped)
-  if (NOT _lib_skipped AND _lib_flags)
-    if (MSVC)
-      foreach (_flag IN LISTS _lib_flags)
-        if (_flag MATCHES "^-l")
-          string (REGEX REPLACE "^-l" "" _clean_flag "${_flag}")
-          list (APPEND LINK_LIBS_SETTINGS "${_clean_flag}")
-        elseif (IS_ABSOLUTE "${_flag}")
-          cmake_path (GET _flag STEM _clean_flag)
-          list (APPEND LINK_LIBS_SETTINGS "${_clean_flag}")
-        elseif (NOT _flag MATCHES "^-L")
-          # Append as-is if it's not a library path (-L)
-          list (APPEND LINK_LIBS_SETTINGS "${_flag}")
-        endif ()
-      endforeach ()
-    else ()
-      # Standard behavior for non-MSVC platforms (use pkg-config formatted flags).
-      list (APPEND LINK_LIBS_SETTINGS ${_lib_flags})
-    endif ()
-  endif ()
-endforeach ()
-list (REMOVE_DUPLICATES LINK_LIBS_SETTINGS)
-
-#-----------------------------------------------------------------------------
 # Installation
 #-----------------------------------------------------------------------------
 include (CMakeInstallation.cmake)
@@ -1460,4 +1639,3 @@ include (CMakeInstallation.cmake)
 # Hide some miscellaneous CMake variables from the default GUI
 #-----------------------------------------------------------------------------
 mark_as_advanced (FETCHCONTENT_BASE_DIR FETCHCONTENT_FULLY_DISCONNECTED FETCHCONTENT_QUIET FETCHCONTENT_UPDATES_DISCONNECTED)
-

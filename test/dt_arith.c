@@ -812,7 +812,7 @@ test_particular_fp_integer(void)
 
     /* Print errors */
     if (dst_s != s_fill_val) {
-        H5__Float16 x;
+        H5__Float16 x = (H5__Float16)0;
         short       y;
 
         if (0 == fails_this_test++)
@@ -977,6 +977,95 @@ error:
     reset_hdf5(); /*print statistics*/
 
     return MAX((int)fails_this_test, 1);
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    neg_frac_except
+ *
+ * Purpose:     Gets called from test_soft_fp_int_neg_frac() for data type
+ *              conversion exceptions.  Counts range exceptions and leaves
+ *              the conversion to the library.
+ *
+ * Return:      H5T_CONV_UNHANDLED
+ *
+ *-------------------------------------------------------------------------
+ */
+static H5T_conv_ret_t
+neg_frac_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t H5_ATTR_UNUSED dst_id,
+                void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf, void *user_data)
+{
+    if (except_type == H5T_CONV_EXCEPT_RANGE_HI || except_type == H5T_CONV_EXCEPT_RANGE_LOW)
+        (*(unsigned *)user_data)++;
+
+    return H5T_CONV_UNHANDLED;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_soft_fp_int_neg_frac
+ *
+ * Purpose:     Tests software conversions from float to int when the
+ *              source is negative with a magnitude below 1/2.  The result
+ *              should be 0, not INT_MIN, and no range exception should be
+ *              raised.  Must run after hardware conversions are disabled.
+ *
+ * Return:      Success:        0
+ *
+ *              Failure:        1
+ *-------------------------------------------------------------------------
+ */
+static int
+test_soft_fp_int_neg_frac(void)
+{
+    const float   src[] = {-0.25F, -0.375F, -1.0e-30F, -FLT_MIN};
+    int           dst[NELMTS(src)];
+    unsigned char buf[NELMTS(src) * MAX(sizeof(float), sizeof(int))];
+    unsigned      nrange  = 0;
+    hid_t         dxpl_id = H5I_INVALID_HID;
+
+    TESTING("soft negative fraction float -> int conversions");
+
+    if ((dxpl_id = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+    if (H5Pset_type_conv_cb(dxpl_id, neg_frac_except, &nrange) < 0)
+        TEST_ERROR;
+
+    /* Convert without and then with an exception handler */
+    for (int with_cb = 0; with_cb < 2; with_cb++) {
+        memset(buf, 0, sizeof(buf));
+        memcpy(buf, src, sizeof(src));
+        if (H5Tconvert(H5T_NATIVE_FLOAT, H5T_NATIVE_INT, NELMTS(src), buf, NULL,
+                       with_cb ? dxpl_id : H5P_DEFAULT) < 0)
+            TEST_ERROR;
+        memcpy(dst, buf, sizeof(dst));
+
+        for (size_t i = 0; i < NELMTS(src); i++)
+            if (dst[i] != 0) {
+                H5_FAILED();
+                printf("    %g was converted to %d instead of 0\n", (double)src[i], dst[i]);
+                goto error;
+            }
+    }
+
+    if (nrange != 0) {
+        H5_FAILED();
+        printf("    %u range exception(s) raised for in-range values\n", nrange);
+        goto error;
+    }
+
+    if (H5Pclose(dxpl_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dxpl_id);
+    }
+    H5E_END_TRY
+
+    return 1;
 }
 
 /*-------------------------------------------------------------------------
@@ -5972,7 +6061,12 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            aligned = (signed char)f16;
+            if (f16 > (H5__Float16)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (f16 < (H5__Float16)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)f16;
             break;
 #else
             H5_FAILED();
@@ -5984,50 +6078,74 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (signed char)f;
+            if (f > (float)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (f < (float)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (signed char)d;
+            if (d > (double)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (d < (double)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (signed char)ld;
+            if (ld > (long double)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (ld < (long double)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (signed char)fc;
-#else
-            aligned = (signed char)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (real < (float)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (signed char)dc;
-#else
-            aligned = (signed char)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (real < (double)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (signed char)ldc;
-#else
-            aligned = (signed char)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(SCHAR_MAX))
+                aligned = SCHAR_MAX;
+            else if (real < (long double)(SCHAR_MIN))
+                aligned = SCHAR_MIN;
+            else
+                aligned = (signed char)real;
             break;
         }
 #else
@@ -6087,7 +6205,12 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            aligned = (unsigned char)f16;
+            if (f16 > (H5__Float16)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (f16 < (H5__Float16)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)f16;
             break;
 #else
             H5_FAILED();
@@ -6099,50 +6222,74 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (unsigned char)f;
+            if (f > (float)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (f < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (unsigned char)d;
+            if (d > (double)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (d < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (unsigned char)ld;
+            if (ld > (long double)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (ld < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned char)fc;
-#else
-            aligned = (unsigned char)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (real < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned char)dc;
-#else
-            aligned = (unsigned char)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (real < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned char)ldc;
-#else
-            aligned = (unsigned char)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(UCHAR_MAX))
+                aligned = UCHAR_MAX;
+            else if (real < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned char)real;
             break;
         }
 #else
@@ -6202,7 +6349,12 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            aligned = (short)f16;
+            if (f16 > (H5__Float16)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (f16 < (H5__Float16)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)f16;
             break;
 #else
             H5_FAILED();
@@ -6214,50 +6366,74 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (short)f;
+            if (f > (float)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (f < (float)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (short)d;
+            if (d > (double)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (d < (double)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (short)ld;
+            if (ld > (long double)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (ld < (long double)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (short)fc;
-#else
-            aligned = (short)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (real < (float)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (short)dc;
-#else
-            aligned = (short)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (real < (double)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (short)ldc;
-#else
-            aligned = (short)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(SHRT_MAX))
+                aligned = SHRT_MAX;
+            else if (real < (long double)(SHRT_MIN))
+                aligned = SHRT_MIN;
+            else
+                aligned = (short)real;
             break;
         }
 #else
@@ -6317,6 +6493,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (unsigned short)f16;
             break;
 #else
@@ -6329,50 +6506,74 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (unsigned short)f;
+            if (f > (float)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (f < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (unsigned short)d;
+            if (d > (double)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (d < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (unsigned short)ld;
+            if (ld > (long double)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (ld < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned short)fc;
-#else
-            aligned = (unsigned short)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (real < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned short)dc;
-#else
-            aligned = (unsigned short)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (real < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned short)ldc;
-#else
-            aligned = (unsigned short)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(USHRT_MAX))
+                aligned = USHRT_MAX;
+            else if (real < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned short)real;
             break;
         }
 #else
@@ -6432,6 +6633,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (int)f16;
             break;
 #else
@@ -6444,50 +6646,74 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (int)f;
+            if (f > (float)(INT_MAX))
+                aligned = INT_MAX;
+            else if (f < (float)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (int)d;
+            if (d > (double)(INT_MAX))
+                aligned = INT_MAX;
+            else if (d < (double)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (int)ld;
+            if (ld > (long double)(INT_MAX))
+                aligned = INT_MAX;
+            else if (ld < (long double)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (int)fc;
-#else
-            aligned = (int)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(INT_MAX))
+                aligned = INT_MAX;
+            else if (real < (float)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (int)dc;
-#else
-            aligned = (int)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(INT_MAX))
+                aligned = INT_MAX;
+            else if (real < (double)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (int)ldc;
-#else
-            aligned = (int)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(INT_MAX))
+                aligned = INT_MAX;
+            else if (real < (long double)(INT_MIN))
+                aligned = INT_MIN;
+            else
+                aligned = (int)real;
             break;
         }
 #else
@@ -6547,6 +6773,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (unsigned int)f16;
             break;
 #else
@@ -6559,50 +6786,74 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (unsigned int)f;
+            if (f > (float)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (f < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (unsigned int)d;
+            if (d > (double)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (d < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (unsigned int)ld;
+            if (ld > (long double)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (ld < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned int)fc;
-#else
-            aligned = (unsigned int)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (real < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned int)dc;
-#else
-            aligned = (unsigned int)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (real < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned int)ldc;
-#else
-            aligned = (unsigned int)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(UINT_MAX))
+                aligned = UINT_MAX;
+            else if (real < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned int)real;
             break;
         }
 #else
@@ -6662,6 +6913,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (long)f16;
             break;
 #else
@@ -6674,50 +6926,74 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (long)f;
+            if (f > (float)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (f < (float)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (long)d;
+            if (d > (double)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (d < (double)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (long)ld;
+            if (ld > (long double)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (ld < (long double)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long)fc;
-#else
-            aligned = (long)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (real < (float)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long)dc;
-#else
-            aligned = (long)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (real < (double)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long)ldc;
-#else
-            aligned = (long)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(LONG_MAX))
+                aligned = LONG_MAX;
+            else if (real < (long double)(LONG_MIN))
+                aligned = LONG_MIN;
+            else
+                aligned = (long)real;
             break;
         }
 #else
@@ -6777,6 +7053,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (unsigned long)f16;
             break;
 #else
@@ -6789,50 +7066,74 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (unsigned long)f;
+            if (f > (float)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (f < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (unsigned long)d;
+            if (d > (double)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (d < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (unsigned long)ld;
+            if (ld > (long double)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (ld < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long)fc;
-#else
-            aligned = (unsigned long)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (real < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long)dc;
-#else
-            aligned = (unsigned long)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (real < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long)ldc;
-#else
-            aligned = (unsigned long)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(ULONG_MAX))
+                aligned = ULONG_MAX;
+            else if (real < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long)real;
             break;
         }
 #else
@@ -6892,6 +7193,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (long long)f16;
             break;
 #else
@@ -6904,50 +7206,74 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (long long)f;
+            if (f > (float)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (f < (float)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (long long)d;
+            if (d > (double)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (d < (double)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (long long)ld;
+            if (ld > (long double)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (ld < (long double)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long long)fc;
-#else
-            aligned = (long long)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (real < (float)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long long)dc;
-#else
-            aligned = (long long)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (real < (double)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (long long)ldc;
-#else
-            aligned = (long long)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(LLONG_MAX))
+                aligned = LLONG_MAX;
+            else if (real < (long double)(LLONG_MIN))
+                aligned = LLONG_MIN;
+            else
+                aligned = (long long)real;
             break;
         }
 #else
@@ -7007,6 +7333,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
+            /* No overflow/underflow checking needed here */
             aligned = (unsigned long long)f16;
             break;
 #else
@@ -7019,50 +7346,74 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            aligned = (unsigned long long)f;
+            if (f > (float)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (f < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)f;
             break;
         }
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            aligned = (unsigned long long)d;
+            if (d > (double)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (d < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)d;
             break;
         }
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            aligned = (unsigned long long)ld;
+            if (ld > (long double)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (ld < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)ld;
             break;
         }
 #ifdef H5_HAVE_COMPLEX_NUMBERS
         case FLT_COMPLEX: {
             H5_float_complex fc;
+            float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long long)fc;
-#else
-            aligned = (unsigned long long)crealf(fc);
-#endif
+            real = crealf(fc);
+            if (real > (float)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (real < (float)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)real;
             break;
         }
         case DBL_COMPLEX: {
             H5_double_complex dc;
+            double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long long)dc;
-#else
-            aligned = (unsigned long long)creal(dc);
-#endif
+            real = creal(dc);
+            if (real > (double)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (real < (double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)real;
             break;
         }
         case LDBL_COMPLEX: {
             H5_ldouble_complex ldc;
+            long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
-#ifdef H5_HAVE_C99_COMPLEX_NUMBERS
-            aligned = (unsigned long long)ldc;
-#else
-            aligned = (unsigned long long)creall(ldc);
-#endif
+            real = creall(ldc);
+            if (real > (long double)(ULLONG_MAX))
+                aligned = ULLONG_MAX;
+            else if (real < (long double)0)
+                aligned = 0;
+            else
+                aligned = (unsigned long long)real;
             break;
         }
 #else
@@ -8890,6 +9241,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
             }
 #else
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
 #ifdef H5_HAVE_COMPLEX_NUMBERS
             case FLT_COMPLEX: {
@@ -8915,6 +9267,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
             case DBL_COMPLEX:
             case LDBL_COMPLEX:
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
             case OTHER:
             default:
@@ -9026,6 +9379,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
             }
 #else
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
 #ifdef H5_HAVE_COMPLEX_NUMBERS
             case FLT_COMPLEX: {
@@ -9051,6 +9405,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
             case DBL_COMPLEX:
             case LDBL_COMPLEX:
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
             case OTHER:
             default:
@@ -9119,6 +9474,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
                 break;
 #else
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
 #ifdef H5_HAVE_COMPLEX_NUMBERS
             case FLT_COMPLEX:
@@ -9138,6 +9494,7 @@ test_conv_int_fp(const char *name, int run_test, hid_t src, hid_t dst)
             case DBL_COMPLEX:
             case LDBL_COMPLEX:
                 assert(0 && "Should not reach this point!");
+                break;
 #endif
             case OTHER:
             default:
@@ -9220,7 +9577,7 @@ static bool
 overflows(unsigned char *origin_bits, hid_t src_id, size_t dst_num_bits)
 {
     bool          ret_value = false;
-    hsize_t       expt;
+    hsize_t       biased_expt, expt;
     size_t        mant_digits = 0, expt_digits = 0, bias = 0;
     size_t        epos, mpos;
     size_t        src_prec = 0; /*source type precision in bits*/
@@ -9259,8 +9616,13 @@ overflows(unsigned char *origin_bits, hid_t src_id, size_t dst_num_bits)
         goto done;
     }
 
-    /* get exponent */
-    expt = H5T__bit_get_d(bits, mant_digits, expt_digits) - bias;
+    /* get exponent.  A biased exponent below the bias means a magnitude
+     * below 1, which can't overflow.  Subtracting the bias from it would
+     * wrap around and report an overflow for every such value. */
+    biased_expt = H5T__bit_get_d(bits, mant_digits, expt_digits);
+    if (biased_expt < bias)
+        goto done;
+    expt = biased_expt - bias;
 
     if (expt >= (dst_num_bits - 1)) {
         ret_value = true;
@@ -10556,6 +10918,7 @@ main(void)
 
     /* Test software float-integer conversion functions */
     nerrors += (unsigned long)run_fp_int_conv("soft");
+    nerrors += (unsigned long)test_soft_fp_int_neg_frac();
 
     /* Test software integer-float conversion functions */
     nerrors += (unsigned long)run_int_fp_conv("soft");

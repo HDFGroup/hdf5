@@ -20,10 +20,7 @@ jobs:
       # Let jobs run to completion even if one fails
       fail-fast: false
       matrix:
-        os_name: ["Ubuntu"]
-#        os_name: ["Ubuntu", "MacOS"]
-        mpi_lib: ["OpenMPI"]
-#        mpi_lib: ["OpenMPI", "MPICH"]
+        # Each 'include' entry is one job. Uncomment entries to add jobs.
         include:
           - os_name: "Ubuntu"
             os: ubuntu-latest
@@ -68,7 +65,7 @@ jobs:
         if: ${{ matrix.os == 'ubuntu-latest' && matrix.mpi_lib == 'MPICH' }}
 
       - name: Checkout HDF5
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Configure HDF5 with Subfiling VFD
         shell: bash

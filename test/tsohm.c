@@ -785,9 +785,10 @@ getsize_testsize1(const char *filename, hid_t fcpl_id, hid_t fapl_id, bool test_
 static void
 test_sohm_size1(void)
 {
-    hid_t file    = H5I_INVALID_HID;
-    hid_t fcpl_id = H5I_INVALID_HID;
-    hid_t fapl_id = H5I_INVALID_HID;
+    H5F_libver_t low_bound = H5F_LIBVER_ERROR;
+    hid_t        file      = H5I_INVALID_HID;
+    hid_t        fcpl_id   = H5I_INVALID_HID;
+    hid_t        fapl_id   = H5I_INVALID_HID;
 
     unsigned       use_shared = 0;
     unsigned       use_btree  = 0;
@@ -826,6 +827,8 @@ test_sohm_size1(void)
     CHECK_I(fapl_id, "H5Pcreate");
     ret = H5Pset_fclose_degree(fapl_id, H5F_CLOSE_SEMI);
     CHECK_I(ret, "H5Pset_fclose_degree");
+    ret = H5Pget_libver_bounds(fapl_id, &low_bound, NULL);
+    CHECK_I(ret, "H5Pget_libver_bounds");
 
     /* ----------------------------------------
      * Run operations, accumulating file sizes to compare later.
@@ -938,18 +941,18 @@ test_sohm_size1(void)
     if (sohm_btree_empty_filesize <= norm_empty_filesize)
         VERIFY(sohm_btree_empty_filesize, 1, "h5_get_file_size");
 
-    /* When full, the sohm btree file should be smaller than the normal file.
-     * The sohm list file should be at least as small, since it doesn't need
-     * the overhead of a B-tree.
+    /* For a libver bounds low < 1.8, when full, the sohm btree file should
+     * be smaller than the normal file. The sohm list file should be at least
+     * as small, since it doesn't need the overhead of a B-tree.
      */
-    if (sohm_btree_final_filesize >= norm_final_filesize)
+    if ((low_bound < H5F_LIBVER_V18) && (sohm_btree_final_filesize >= norm_final_filesize))
         VERIFY(sohm_btree_final_filesize, 1, "h5_get_file_size");
     if (sohm_final_filesize > sohm_btree_final_filesize)
         VERIFY(sohm_final_filesize, 1, "h5_get_file_size");
 
     /* Comparative sizes shouldn't change even if we open and close the file
      */
-    if (sohm_btree_final_filesize2 >= norm_final_filesize2)
+    if ((low_bound < H5F_LIBVER_V18) && (sohm_btree_final_filesize2 >= norm_final_filesize2))
         VERIFY(sohm_btree_final_filesize2, 1, "h5_get_file_size");
     if (sohm_final_filesize2 > sohm_btree_final_filesize2)
         VERIFY(sohm_final_filesize2, 1, "h5_get_file_size");
@@ -2096,7 +2099,8 @@ size2_verify(void)
 static void
 test_sohm_size2(int close_reopen)
 {
-    hid_t fcpl_id = H5I_INVALID_HID;
+    H5F_libver_t default_low_bound = H5F_LIBVER_ERROR;
+    hid_t        fcpl_id           = H5I_INVALID_HID;
     /* Sizes for file with no shared messages at all */
     size2_helper_struct norm_sizes;
     /* Sizes for files with all messages in one index */
@@ -2114,6 +2118,9 @@ test_sohm_size2(int close_reopen)
         MESSAGE(5, ("Testing that shared object header messages save space\n"));
     else
         MESSAGE(5, ("Testing that shared messages save space when file is closed and reopened\n"));
+
+    ret = H5Pget_libver_bounds(H5P_FILE_ACCESS_DEFAULT, &default_low_bound, NULL);
+    CHECK_I(ret, "H5Pget_libver_bounds");
 
     /* Create an fcpl with SOHMs disabled */
     fcpl_id = H5Pcreate(H5P_FILE_CREATE);
@@ -2281,11 +2288,12 @@ test_sohm_size2(int close_reopen)
         VERIFY(list_index_med.empty_size, btree_index.empty_size, "h5_get_file_size");
     if (list_index_med.empty_size != list_index_small.empty_size)
         VERIFY(list_index_med.empty_size, list_index_small.empty_size, "h5_get_file_size");
-    /* The files with indexes shouldn't be that much bigger than an
-     * empty file.
+    /* For a libver bounds low < 1.8, the files with indexes shouldn't be that
+     * much bigger than an empty file.
      */
-    if (list_index_med.empty_size > (h5_stat_size_t)((float)norm_sizes.empty_size * OVERHEAD_ALLOWED))
-        VERIFY(0, 1, "h5_get_file_size");
+    if (default_low_bound < H5F_LIBVER_V18)
+        if (list_index_med.empty_size > (h5_stat_size_t)((float)norm_sizes.empty_size * OVERHEAD_ALLOWED))
+            VERIFY(0, 1, "h5_get_file_size");
 
     /* Once one dataset has been created (with one of every kind of message),
      * the normal file should still be smallest.  The very small list
@@ -2507,19 +2515,21 @@ test_sohm_size2(int close_reopen)
         (btree_index.first_dset - btree_index.empty_size))
         VERIFY(0, 1, "h5_get_file_size");
 
-    /* Once that initial overhead is out of the way and the lists/btrees
-     * have been created, files with more than one index should grow at
-     * the same rate or slightly faster than files with just one index
-     * and one heap.
+    /* For a libver bounds low < 1.8, once that initial overhead is out of
+     * the way and the lists/btrees have been created, files with more than
+     * one index should grow at the same rate or slightly faster than files
+     * with just one index and one heap.
      */
-    if ((mult_index_med.dsets1 - mult_index_med.second_dset) !=
-        (list_index_med.dsets1 - list_index_med.second_dset))
-        VERIFY((mult_index_med.dsets1 - mult_index_med.second_dset),
-               (list_index_med.dsets1 - list_index_med.second_dset), "h5_get_file_size");
-    if ((mult_index_btree.dsets1 - mult_index_btree.second_dset) !=
-        (btree_index.dsets1 - btree_index.second_dset))
-        VERIFY((mult_index_btree.dsets1 - mult_index_btree.second_dset),
-               (btree_index.dsets1 - btree_index.second_dset), "h5_get_file_size");
+    if (default_low_bound < H5F_LIBVER_V18) {
+        if ((mult_index_med.dsets1 - mult_index_med.second_dset) !=
+            (list_index_med.dsets1 - list_index_med.second_dset))
+            VERIFY((mult_index_med.dsets1 - mult_index_med.second_dset),
+                   (list_index_med.dsets1 - list_index_med.second_dset), "h5_get_file_size");
+        if ((mult_index_btree.dsets1 - mult_index_btree.second_dset) !=
+            (btree_index.dsets1 - btree_index.second_dset))
+            VERIFY((mult_index_btree.dsets1 - mult_index_btree.second_dset),
+                   (btree_index.dsets1 - btree_index.second_dset), "h5_get_file_size");
+    }
 
     if ((mult_index_med.dsets2 - mult_index_med.dsets1) >
         (h5_stat_size_t)((float)(list_index_med.dsets2 - list_index_med.dsets1) * OVERHEAD_ALLOWED))
@@ -3702,6 +3712,175 @@ test_sohm_external_dtype(void)
     free(orig);
 } /* test_sohm_external_dtype */
 
+/*-------------------------------------------------------------------------
+ * Function:    test_sohm_reject_bad_count
+ *
+ * Purpose:     A shared-message list index holds at most list_max messages
+ *              on disk before it is promoted to a B-tree, and both the list
+ *              image buffer and the in-memory message array are sized for
+ *              list_max entries. Corrupt the on-disk message count so it
+ *              exceeds list_max and verify the list load rejects the file
+ *              instead of sizing a read or indexing the array past its end.
+ *
+ *-------------------------------------------------------------------------
+ */
+static void
+test_sohm_reject_bad_count(void)
+{
+    hid_t    fcpl_id   = H5I_INVALID_HID;
+    hid_t    fid       = H5I_INVALID_HID;
+    hid_t    sid       = H5I_INVALID_HID;
+    hid_t    did       = H5I_INVALID_HID;
+    hsize_t  dims[1]   = {4};
+    FILE    *fp        = NULL;
+    uint8_t *buf       = NULL;
+    long     fsize     = 0;
+    long     table_off = -1;
+    unsigned list_max  = 100;
+    uint32_t chksum;
+    size_t   pos;
+    int      i;
+    herr_t   ret;
+
+    /* On-disk shared-message table layout for a file with a single index and
+     * 8-byte addresses: a 4-byte "SMTB" signature, one index record, then a
+     * 4-byte checksum. Within the record the 16-bit message count follows the
+     * (version, index type, message types, minimum size) prefix and the 16-bit
+     * list and B-tree cutoffs.
+     */
+    const size_t rec_size     = 1 + 1 + 2 + 4 + 3 * 2 + 8 + 8;                     /* 30 */
+    const size_t table_body   = (size_t)H5_SIZEOF_MAGIC + rec_size;                /* 34 */
+    const size_t num_msgs_off = (size_t)H5_SIZEOF_MAGIC + (1 + 1 + 2 + 4 + 2 + 2); /* 16 */
+
+    MESSAGE(5, ("Testing rejection of an out-of-range SOHM list message count\n"));
+
+    /* Create a file whose single shared-message index is a list that can hold
+     * up to list_max messages before converting to a B-tree.
+     */
+    fcpl_id = H5Pcreate(H5P_FILE_CREATE);
+    CHECK_I(fcpl_id, "H5Pcreate");
+    ret = H5Pset_shared_mesg_nindexes(fcpl_id, 1);
+    CHECK_I(ret, "H5Pset_shared_mesg_nindexes");
+    ret = H5Pset_shared_mesg_index(fcpl_id, 0, H5O_SHMESG_SDSPACE_FLAG | H5O_SHMESG_DTYPE_FLAG, 1);
+    CHECK_I(ret, "H5Pset_shared_mesg_index");
+    ret = H5Pset_shared_mesg_phase_change(fcpl_id, list_max, 0);
+    CHECK_I(ret, "H5Pset_shared_mesg_phase_change");
+
+    fid = H5Fcreate(FILENAME, H5F_ACC_TRUNC, fcpl_id, H5P_DEFAULT);
+    CHECK_I(fid, "H5Fcreate");
+
+    /* Several datasets sharing one dataspace and datatype leave the index a
+     * list holding a couple of messages, well under list_max.
+     */
+    sid = H5Screate_simple(1, dims, NULL);
+    CHECK_I(sid, "H5Screate_simple");
+    for (i = 0; i < 5; i++) {
+        char name[16];
+
+        snprintf(name, sizeof(name), "dset%d", i);
+        did = H5Dcreate2(fid, name, H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        CHECK_I(did, "H5Dcreate2");
+        ret = H5Dclose(did);
+        CHECK_I(ret, "H5Dclose");
+    }
+    ret = H5Sclose(sid);
+    CHECK_I(ret, "H5Sclose");
+    ret = H5Fclose(fid);
+    CHECK_I(ret, "H5Fclose");
+
+    /* Read the whole file so the shared-message table can be located and edited. */
+    fp = fopen(FILENAME, "rb");
+    CHECK_PTR(fp, "fopen");
+    if (fp) {
+        if (fseek(fp, 0, SEEK_END) != 0)
+            TestErrPrintf("fseek failed at line %d\n", __LINE__);
+        fsize = ftell(fp);
+        if (fsize <= (long)(table_body + 4))
+            TestErrPrintf("unexpected file size %ld at line %d\n", fsize, __LINE__);
+        rewind(fp);
+
+        buf = (uint8_t *)malloc((size_t)fsize);
+        CHECK_PTR(buf, "malloc");
+        if (buf && fread(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+            TestErrPrintf("fread failed at line %d\n", __LINE__);
+        if (fclose(fp) != 0)
+            TestErrPrintf("fclose failed at line %d\n", __LINE__);
+        fp = NULL;
+    }
+
+    /* Find the shared-message table by signature, confirming the match with the
+     * stored checksum so the correct bytes are edited.
+     */
+    for (pos = 0; buf && (pos + table_body + 4) <= (size_t)fsize; pos++) {
+        if (memcmp(buf + pos, H5SM_TABLE_MAGIC, (size_t)H5_SIZEOF_MAGIC) != 0)
+            continue;
+
+        chksum = (uint32_t)buf[pos + table_body] | ((uint32_t)buf[pos + table_body + 1] << 8) |
+                 ((uint32_t)buf[pos + table_body + 2] << 16) | ((uint32_t)buf[pos + table_body + 3] << 24);
+        if (chksum == H5_checksum_metadata(buf + pos, table_body, 0)) {
+            table_off = (long)pos;
+            break;
+        }
+    }
+    if (table_off < 0)
+        TestErrPrintf("could not locate the shared-message table in %s\n", FILENAME);
+
+    if (buf && table_off >= 0) {
+        unsigned bad_count = list_max + 200; /* well past the list_max cutoff */
+        size_t   base      = (size_t)table_off;
+
+        /* Overwrite the 16-bit message count and repair the table checksum so
+         * the table loads and the corruption is only caught at the list.
+         */
+        buf[base + num_msgs_off]     = (uint8_t)(bad_count & 0xff);
+        buf[base + num_msgs_off + 1] = (uint8_t)((bad_count >> 8) & 0xff);
+
+        chksum                     = H5_checksum_metadata(buf + base, table_body, 0);
+        buf[base + table_body]     = (uint8_t)(chksum & 0xff);
+        buf[base + table_body + 1] = (uint8_t)((chksum >> 8) & 0xff);
+        buf[base + table_body + 2] = (uint8_t)((chksum >> 16) & 0xff);
+        buf[base + table_body + 3] = (uint8_t)((chksum >> 24) & 0xff);
+
+        fp = fopen(FILENAME, "r+b");
+        CHECK_PTR(fp, "fopen");
+        if (fp) {
+            if (fwrite(buf, 1, (size_t)fsize, fp) != (size_t)fsize)
+                TestErrPrintf("fwrite failed at line %d\n", __LINE__);
+            if (fclose(fp) != 0)
+                TestErrPrintf("fclose failed at line %d\n", __LINE__);
+            fp = NULL;
+        }
+
+        /* Reopen and share a new message, which protects the list and drives
+         * the vulnerable decode. The load should reject the file cleanly.
+         */
+        fid = H5Fopen(FILENAME, H5F_ACC_RDWR, H5P_DEFAULT);
+        CHECK_I(fid, "H5Fopen");
+        sid = H5Screate_simple(1, dims, NULL);
+        CHECK_I(sid, "H5Screate_simple");
+
+        H5E_BEGIN_TRY
+        {
+            did = H5Dcreate2(fid, "trigger", H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+
+        if (did >= 0) {
+            TestErrPrintf("dataset creation succeeded on a corrupted SOHM list at line %d\n", __LINE__);
+            H5Dclose(did);
+        }
+
+        ret = H5Sclose(sid);
+        CHECK_I(ret, "H5Sclose");
+        ret = H5Fclose(fid);
+        CHECK_I(ret, "H5Fclose");
+    }
+
+    free(buf);
+    ret = H5Pclose(fcpl_id);
+    CHECK_I(ret, "H5Pclose");
+} /* test_sohm_reject_bad_count */
+
 /****************************************************************
 **
 **  test_sohm(): Main Shared Object Header Message testing routine.
@@ -3755,6 +3934,10 @@ test_sohm(void H5_ATTR_UNUSED *params)
 
     test_sohm_extend_dset();    /* Test extending shared datasets */
     test_sohm_external_dtype(); /* Test using datatype in another file */
+
+    /* Editing the on-disk table in place needs the single-file sec2 layout */
+    if (default_driver)
+        test_sohm_reject_bad_count(); /* Test rejecting a bad SOHM list message count */
 } /* test_sohm */
 
 /*-------------------------------------------------------------------------
