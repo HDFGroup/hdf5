@@ -15944,6 +15944,118 @@ error:
  *
  *-------------------------------------------------------------------------
  */
+typedef struct {
+    hid_t fid;
+    hid_t gid;
+} hf_reg_cb_ctx_t;
+
+static herr_t
+hf_reg_attr_iter_cb(hid_t H5_ATTR_UNUSED loc, const char H5_ATTR_UNUSED *name,
+                    const H5A_info_t H5_ATTR_UNUSED *info, void *op_data)
+{
+    hf_reg_cb_ctx_t *ctx  = (hf_reg_cb_ctx_t *)op_data;
+    hsize_t          d[1] = {4};
+    int              v[4] = {1, 2, 3, 4};
+    hid_t            sid, aid;
+
+    if ((sid = H5Screate_simple(1, d, NULL)) < 0)
+        return -1;
+    if ((aid = H5Acreate2(ctx->gid, "a2", H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT)) < 0) {
+        H5Sclose(sid);
+        return -1;
+    }
+    if (H5Awrite(aid, H5T_NATIVE_INT, v) < 0 || H5Aclose(aid) < 0 || H5Sclose(sid) < 0)
+        return -1;
+    if (H5Adelete(ctx->gid, "a2") < 0 || H5Fflush(ctx->fid, H5F_SCOPE_LOCAL) < 0)
+        return -1;
+    return 1;
+}
+
+static unsigned
+test_fheap_space_close_dirty(void)
+{
+    const char     *fname   = "fheap_reg_fs_dirty.h5";
+    hid_t           fid     = H5I_INVALID_HID, gcpl = H5I_INVALID_HID, gid = H5I_INVALID_HID;
+    hid_t           bs      = H5I_INVALID_HID, aid = H5I_INVALID_HID, sid = H5I_INVALID_HID;
+    hsize_t         bigd[1] = {20000}, d256[1] = {256}, idx = 0;
+    int            *bigv = NULL;
+    int             junk[256];
+    hf_reg_cb_ctx_t ctx;
+    int             i;
+
+    TESTING("H5HF__space_close marks fractal heap header dirty after deleting empty FSM");
+
+    HDremove(fname);
+    if ((fid = H5Fcreate(fname, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0 ||
+        (gcpl = H5Pcreate(H5P_GROUP_CREATE)) < 0 || H5Pset_attr_phase_change(gcpl, 0, 0) < 0 ||
+        (gid = H5Gcreate2(fid, "g", H5P_DEFAULT, gcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+
+    if ((bs = H5Screate_simple(1, bigd, NULL)) < 0 || NULL == (bigv = (int *)calloc(20000, sizeof(int))))
+        TEST_ERROR;
+    if ((aid = H5Acreate2(gid, "a1", H5T_NATIVE_INT, bs, H5P_DEFAULT, H5P_DEFAULT)) < 0 ||
+        H5Awrite(aid, H5T_NATIVE_INT, bigv) < 0 || H5Aclose(aid) < 0 || H5Sclose(bs) < 0)
+        TEST_ERROR;
+    free(bigv);
+    bigv = NULL;
+    aid = bs = H5I_INVALID_HID;
+
+    ctx.fid = fid;
+    ctx.gid = gid;
+    if (H5Aiterate2(gid, H5_INDEX_NAME, H5_ITER_NATIVE, &idx, hf_reg_attr_iter_cb, &ctx) < 0)
+        TEST_ERROR;
+
+    /* Overwrite freed fs_addr block with new datasets */
+    memset(junk, 0x5A, sizeof(junk));
+    if ((sid = H5Screate_simple(1, d256, NULL)) < 0)
+        TEST_ERROR;
+    for (i = 0; i < 8; i++) {
+        char  nm[16];
+        hid_t ds;
+        snprintf(nm, sizeof(nm), "d%d", i);
+        if ((ds = H5Dcreate2(fid, nm, H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0 ||
+            H5Dwrite(ds, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, junk) < 0 || H5Dclose(ds) < 0)
+            TEST_ERROR;
+    }
+    if (H5Sclose(sid) < 0 || H5Gclose(gid) < 0 || H5Pclose(gcpl) < 0 || H5Fclose(fid) < 0)
+        TEST_ERROR;
+    sid = gid = gcpl = fid = H5I_INVALID_HID;
+
+    /* Reopen and add a new attribute; fails if on-disk hdr->fs_addr was not cleared */
+    if ((fid = H5Fopen(fname, H5F_ACC_RDWR, H5P_DEFAULT)) < 0 ||
+        (gid = H5Gopen2(fid, "g", H5P_DEFAULT)) < 0 || (sid = H5Screate(H5S_SCALAR)) < 0)
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        aid = H5Acreate2(gid, "a3", H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT);
+    }
+    H5E_END_TRY
+    if (aid < 0)
+        FAIL_PUTS_ERROR("reopen H5Acreate2 failed due to stale fractal heap fs_addr");
+
+    if (H5Aclose(aid) < 0 || H5Sclose(sid) < 0 || H5Gclose(gid) < 0 || H5Fclose(fid) < 0)
+        TEST_ERROR;
+    HDremove(fname);
+
+    PASSED();
+    return 0;
+
+error:
+    free(bigv);
+    H5E_BEGIN_TRY
+    {
+        H5Aclose(aid);
+        H5Sclose(bs);
+        H5Sclose(sid);
+        H5Gclose(gid);
+        H5Pclose(gcpl);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+    HDremove(fname);
+    return 1;
+}
+
 int
 main(void)
 {
@@ -15971,6 +16083,7 @@ main(void)
 
     /* Reset library */
     h5_test_init();
+    nerrors += test_fheap_space_close_dirty();
 
     def_fapl = h5_fileaccess();
 
