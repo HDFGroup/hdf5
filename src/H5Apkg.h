@@ -61,6 +61,9 @@
  */
 #define H5O_ATTR_VERSION_LATEST H5O_ATTR_VERSION_3
 
+/* Initial capacity of an attribute table built incrementally (see H5A__attr_table_extend()) */
+#define H5A_ATTR_TABLE_INIT_SIZE 16
+
 /****************************/
 /* Package Private Typedefs */
 /****************************/
