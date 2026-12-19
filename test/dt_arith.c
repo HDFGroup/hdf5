@@ -10833,6 +10833,54 @@ run_fp_int_conv(const char *name)
     return nerrors;
 }
 
+#ifdef H5_HAVE__FLOAT16
+static H5T_conv_ret_t
+uint_to_f16_conv_cb(H5T_conv_except_t H5_ATTR_UNUSED except_type, hid_t H5_ATTR_UNUSED src_id,
+                    hid_t H5_ATTR_UNUSED dst_id, void H5_ATTR_UNUSED *src_buf, void H5_ATTR_UNUSED *dst_buf,
+                    void H5_ATTR_UNUSED *user_data)
+{
+    return H5T_CONV_UNHANDLED;
+}
+
+static unsigned long
+test_uint_to_float16_conv_cb(void)
+{
+    unsigned int   vals[5]          = {0, 1, 42, 1000, 65504};
+    const uint16_t expected_bits[5] = {0x0000U, 0x3c00U, 0x5140U, 0x63d0U, 0x7bffU};
+    uint8_t        buf[sizeof(vals)];
+    hid_t          dxpl_id = H5I_INVALID_HID;
+
+    TESTING("unsigned integer to _Float16 conversion with exception callback");
+
+    if ((dxpl_id = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+    if (H5Pset_type_conv_cb(dxpl_id, uint_to_f16_conv_cb, NULL) < 0)
+        TEST_ERROR;
+    memcpy(buf, vals, sizeof(vals));
+    if (H5Tconvert(H5T_NATIVE_UINT, H5T_NATIVE_FLOAT16, 5, buf, NULL, dxpl_id) < 0)
+        TEST_ERROR;
+    for (int i = 0; i < 5; i++) {
+        uint16_t got_bits = 0;
+        memcpy(&got_bits, buf + (size_t)i * sizeof(got_bits), sizeof(got_bits));
+        if (got_bits != expected_bits[i])
+            TEST_ERROR;
+    }
+    if (H5Pclose(dxpl_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dxpl_id);
+    }
+    H5E_END_TRY
+    return 1;
+}
+#endif
+
 /*-------------------------------------------------------------------------
  * Function:    main
  *
@@ -10897,6 +10945,9 @@ main(void)
 
     /* Test a few special values for hardware float-integer conversions */
     nerrors += (unsigned long)test_particular_fp_integer();
+#ifdef H5_HAVE__FLOAT16
+    nerrors += test_uint_to_float16_conv_cb();
+#endif
 
     /*----------------------------------------------------------------------
      * Software tests
