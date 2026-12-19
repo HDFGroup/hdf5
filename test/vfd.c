@@ -60,6 +60,7 @@ static const char *FILENAME[] = {"sec2_file",            /*0*/
                                  "splitter.log",         /*13*/
                                  "ctl_file",             /*14*/
                                  "ctl_splitter_wo_file", /*15*/
+                                 "multi_bad_map_file",   /*16*/
                                  NULL};
 
 #define LOG_FILENAME "log_vfd_out.log"
@@ -1882,6 +1883,145 @@ error:
 
     return FAIL;
 } /* end test_multi_compat() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_multi_bad_memb_map
+ *
+ * Purpose:     Tests that a multi file whose driver information block maps a
+ *              file memory type outside the range of the type map is
+ *              rejected.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_multi_bad_memb_map(void)
+{
+    hid_t       file = H5I_INVALID_HID, fapl = H5I_INVALID_HID;
+    H5FD_mem_t  mt, memb_map[H5FD_MEM_NTYPES];
+    hid_t       memb_fapl[H5FD_MEM_NTYPES];
+    haddr_t     memb_addr[H5FD_MEM_NTYPES];
+    const char *memb_name[H5FD_MEM_NTYPES];
+    char        sv[H5FD_MEM_NTYPES][32];
+    char        filename[1024];
+    char        sf_name[1024];
+    FILE       *fp           = NULL;
+    haddr_t     drvinfo_addr = 0;
+    uint8_t     sblock[56];
+    uint8_t     drvinfo[16];
+    int         i;
+
+    TESTING("MULTI file driver with an out of range member mapping");
+
+    if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        TEST_ERROR;
+
+    /* Version 0 superblocks keep the driver information block outside of the
+     * superblock extension, where it carries no checksum and can be modified
+     * in place
+     */
+    if (H5Pset_libver_bounds(fapl, H5F_LIBVER_EARLIEST, H5F_LIBVER_LATEST) < 0)
+        TEST_ERROR;
+
+    memset(memb_map, 0, sizeof(memb_map));
+    memset(memb_fapl, 0, sizeof(memb_fapl));
+    memset(memb_name, 0, sizeof(memb_name));
+    memset(memb_addr, 0, sizeof(memb_addr));
+    memset(sv, 0, sizeof(sv));
+
+    for (mt = H5FD_MEM_DEFAULT; mt < H5FD_MEM_NTYPES; mt++) {
+        memb_fapl[mt] = H5P_DEFAULT;
+        memb_map[mt]  = H5FD_MEM_SUPER;
+    }
+    memb_map[H5FD_MEM_DRAW] = H5FD_MEM_DRAW;
+
+    snprintf(sv[H5FD_MEM_SUPER], sizeof(sv[H5FD_MEM_SUPER]), "%%s-%c.h5", 's');
+    memb_name[H5FD_MEM_SUPER] = sv[H5FD_MEM_SUPER];
+    memb_addr[H5FD_MEM_SUPER] = 0;
+
+    snprintf(sv[H5FD_MEM_DRAW], sizeof(sv[H5FD_MEM_DRAW]), "%%s-%c.h5", 'r');
+    memb_name[H5FD_MEM_DRAW] = sv[H5FD_MEM_DRAW];
+    memb_addr[H5FD_MEM_DRAW] = HADDR_MAX / 2;
+
+    if (H5Pset_fapl_multi(fapl, memb_map, memb_fapl, memb_name, memb_addr, true) < 0)
+        TEST_ERROR;
+
+    if (NULL == h5_fixname(FILENAME[16], fapl, filename, sizeof(filename)))
+        TEST_ERROR;
+    if (NULL == h5_fixname_superblock(FILENAME[16], fapl, sf_name, sizeof(sf_name)))
+        TEST_ERROR;
+
+    if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    file = H5I_INVALID_HID;
+
+    /* Point the first of the six member mapping bytes in the driver
+     * information block at a file memory type that does not exist
+     */
+    if (NULL == (fp = fopen(sf_name, "rb+")))
+        TEST_ERROR;
+    if (fread(sblock, 1, sizeof(sblock), fp) != sizeof(sblock))
+        TEST_ERROR;
+    if (sblock[8] != 0)
+        FAIL_PUTS_ERROR("file does not have a version 0 superblock");
+    if (sblock[13] != 8)
+        FAIL_PUTS_ERROR("file does not have 8 byte addresses");
+
+    /* Driver information block address, the last of the four addresses that
+     * follow the 24 byte superblock prefix
+     */
+    for (i = 7; i >= 0; i--)
+        drvinfo_addr = (drvinfo_addr << 8) | sblock[48 + i];
+
+    if (fseek(fp, (long)drvinfo_addr, SEEK_SET) != 0)
+        TEST_ERROR;
+    if (fread(drvinfo, 1, sizeof(drvinfo), fp) != sizeof(drvinfo))
+        TEST_ERROR;
+    if (memcmp(drvinfo + 8, "NCSAmult", 8) != 0)
+        FAIL_PUTS_ERROR("file does not have a multi driver information block");
+
+    if (fseek(fp, (long)(drvinfo_addr + sizeof(drvinfo)), SEEK_SET) != 0)
+        TEST_ERROR;
+    if (fputc(H5FD_MEM_NTYPES, fp) == EOF)
+        TEST_ERROR;
+    if (fclose(fp) != 0)
+        TEST_ERROR;
+    fp = NULL;
+
+    H5E_BEGIN_TRY
+    {
+        file = H5Fopen(filename, H5F_ACC_RDONLY, fapl);
+    }
+    H5E_END_TRY
+
+    if (file >= 0)
+        FAIL_PUTS_ERROR("should not have been able to open a multi file with an out of range member mapping");
+
+    h5_delete_test_file(FILENAME[16], fapl);
+
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    if (fp)
+        fclose(fp);
+
+    H5E_BEGIN_TRY
+    {
+        H5Fclose(file);
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+
+    return FAIL;
+} /* end test_multi_bad_memb_map() */
 
 /*-------------------------------------------------------------------------
  * Function:    test_log
@@ -5907,6 +6047,7 @@ main(void)
     nerrors += test_family_member_fapl() < 0 ? 1 : 0;
     nerrors += test_multi() < 0 ? 1 : 0;
     nerrors += test_multi_compat() < 0 ? 1 : 0;
+    nerrors += test_multi_bad_memb_map() < 0 ? 1 : 0;
     nerrors += test_log() < 0 ? 1 : 0;
     nerrors += test_stdio() < 0 ? 1 : 0;
     nerrors += test_windows() < 0 ? 1 : 0;
