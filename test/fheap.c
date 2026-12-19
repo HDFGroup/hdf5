@@ -15974,9 +15974,9 @@ hf_reg_attr_iter_cb(hid_t H5_ATTR_UNUSED loc, const char H5_ATTR_UNUSED *name,
 static unsigned
 test_fheap_space_close_dirty(void)
 {
-    const char     *fname   = "fheap_reg_fs_dirty.h5";
-    hid_t           fid     = H5I_INVALID_HID, gcpl = H5I_INVALID_HID, gid = H5I_INVALID_HID;
-    hid_t           bs      = H5I_INVALID_HID, aid = H5I_INVALID_HID, sid = H5I_INVALID_HID;
+    const char     *fname = "fheap_reg_fs_dirty.h5";
+    hid_t           fid = H5I_INVALID_HID, gcpl = H5I_INVALID_HID, gid = H5I_INVALID_HID;
+    hid_t           bs = H5I_INVALID_HID, aid = H5I_INVALID_HID, sid = H5I_INVALID_HID;
     hsize_t         bigd[1] = {20000}, d256[1] = {256}, idx = 0;
     int            *bigv = NULL;
     int             junk[256];
