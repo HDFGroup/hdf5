@@ -482,6 +482,8 @@ H5HF__space_close(H5HF_hdr_t *hdr)
             if (H5FS_delete(hdr->f, hdr->fs_addr) < 0)
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTDELETE, FAIL, "can't delete free space info");
             hdr->fs_addr = HADDR_UNDEF;
+            if (H5HF__hdr_dirty(hdr) < 0)
+                HGOTO_ERROR(H5E_HEAP, H5E_CANTDIRTY, FAIL, "can't mark heap header as dirty");
         } /* end if */
     }     /* end if */
 
