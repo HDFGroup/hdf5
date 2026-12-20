@@ -46,6 +46,7 @@ jobs:
 
       - name: Setup Doxygen
         uses: ./.github/actions/setup-doxygen
+        if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       - name: Install CMake
         uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
@@ -178,6 +179,7 @@ jobs:
 
       - name: Setup Doxygen
         uses: ./.github/actions/setup-doxygen
+        if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       - name: Install Dependencies (Linux)
         run: |
@@ -287,6 +289,7 @@ jobs:
 
       - name: Setup Doxygen
         uses: ./.github/actions/setup-doxygen
+        if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       - name: Install CMake
         uses: lukka/get-cmake@fffaaafeea488556c2c12dad60690008bc1caacb # latest
