@@ -97,45 +97,9 @@ H5HF__huge_bt2_create(H5HF_hdr_t *hdr)
      */
     assert(hdr);
 
-    /* Compute the size of 'raw' records on disk */
-    /* (Note: the size for huge IDs could be set to 'huge_id_size', instead
-     *  of 'sizeof_size', but that would make the v2 B-tree callback routines
-     *  depend on the heap header, which makes the v2 B-tree flush routines
-     *  difficult to write.  "Waste" an extra byte or for small heaps (where
-     *  the 'huge_id_size' is < 'sizeof_size' in order to make this easier -QAK)
-     */
-    if (hdr->huge_ids_direct) {
-        if (hdr->filter_len > 0) {
-            bt2_cparam.rrec_size =
-                (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
-                           + (unsigned)hdr->sizeof_size   /* Length of object */
-                           + (unsigned)4                  /* Filter mask for filtered object */
-                           + (unsigned)hdr->sizeof_size); /* Size of de-filtered object in memory */
-            bt2_cparam.cls = H5HF_HUGE_BT2_FILT_DIR;
-        } /* end if */
-        else {
-            bt2_cparam.rrec_size = (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
-                                              + (unsigned)hdr->sizeof_size); /* Length of object */
-            bt2_cparam.cls       = H5HF_HUGE_BT2_DIR;
-        } /* end else */
-    }     /* end if */
-    else {
-        if (hdr->filter_len > 0) {
-            bt2_cparam.rrec_size =
-                (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of filtered object */
-                           + (unsigned)hdr->sizeof_size   /* Length of filtered object */
-                           + (unsigned)4                  /* Filter mask for filtered object */
-                           + (unsigned)hdr->sizeof_size   /* Size of de-filtered object in memory */
-                           + (unsigned)hdr->sizeof_size); /* Unique ID for object */
-            bt2_cparam.cls = H5HF_HUGE_BT2_FILT_INDIR;
-        } /* end if */
-        else {
-            bt2_cparam.rrec_size = (uint32_t)((unsigned)hdr->sizeof_addr     /* Address of object */
-                                              + (unsigned)hdr->sizeof_size   /* Length of object */
-                                              + (unsigned)hdr->sizeof_size); /* Unique ID for object */
-            bt2_cparam.cls       = H5HF_HUGE_BT2_INDIR;
-        } /* end else */
-    }     /* end else */
+    /* Compute v2 b-tree class and the size of 'raw' records on disk */
+    H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cparam.cls, &bt2_cparam.rrec_size);
+
     bt2_cparam.node_size     = (size_t)H5HF_HUGE_BT2_NODE_SIZE;
     bt2_cparam.split_percent = H5HF_HUGE_BT2_SPLIT_PERC;
     bt2_cparam.merge_percent = H5HF_HUGE_BT2_MERGE_PERC;
@@ -302,8 +266,12 @@ H5HF__huge_insert(H5HF_hdr_t *hdr, size_t obj_size, void *obj, void *_id)
     else {
         /* Check if v2 B-tree is open yet */
         if (NULL == hdr->huge_bt2) {
+            const H5B2_class_t *bt2_cls;
+
+            H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
             /* Open existing v2 B-tree */
-            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for tracking 'huge' heap objects");
         } /* end if */
@@ -497,8 +465,12 @@ H5HF__huge_get_obj_len(H5HF_hdr_t *hdr, const uint8_t *id, size_t *obj_len_p)
 
         /* Check if v2 B-tree is open yet */
         if (NULL == hdr->huge_bt2) {
+            const H5B2_class_t *bt2_cls;
+
+            H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
             /* Open existing v2 B-tree */
-            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for tracking 'huge' heap objects");
         } /* end if */
@@ -583,8 +555,12 @@ H5HF__huge_get_obj_off(H5HF_hdr_t *hdr, const uint8_t *id, hsize_t *obj_off_p)
 
         /* Check if v2 B-tree is open yet */
         if (NULL == hdr->huge_bt2) {
+            const H5B2_class_t *bt2_cls;
+
+            H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
             /* Open existing v2 B-tree */
-            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for tracking 'huge' heap objects");
         } /* end if */
@@ -679,8 +655,12 @@ H5HF__huge_op_real(H5HF_hdr_t *hdr, const uint8_t *id, bool is_read, H5HF_operat
 
         /* Check if v2 B-tree is open yet */
         if (NULL == hdr->huge_bt2) {
+            const H5B2_class_t *bt2_cls;
+
+            H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
             /* Open existing v2 B-tree */
-            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for tracking 'huge' heap objects");
         } /* end if */
@@ -831,8 +811,12 @@ H5HF__huge_write(H5HF_hdr_t *hdr, const uint8_t *id, const void *obj)
 
         /* Check if v2 B-tree is open yet */
         if (NULL == hdr->huge_bt2) {
+            const H5B2_class_t *bt2_cls;
+
+            H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
             /* Open existing v2 B-tree */
-            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+            if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
                 HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                             "unable to open v2 B-tree for tracking 'huge' heap objects");
         }
@@ -948,8 +932,12 @@ H5HF__huge_remove(H5HF_hdr_t *hdr, const uint8_t *id)
 
     /* Check if v2 B-tree is open yet */
     if (NULL == hdr->huge_bt2) {
+        const H5B2_class_t *bt2_cls;
+
+        H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
         /* Open existing v2 B-tree */
-        if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, hdr->huge_bt2_addr, hdr->f)))
+        if (NULL == (hdr->huge_bt2 = H5B2_open(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f)))
             HGOTO_ERROR(H5E_HEAP, H5E_CANTOPENOBJ, FAIL,
                         "unable to open v2 B-tree for tracking 'huge' heap objects");
     } /* end if */
@@ -1062,12 +1050,15 @@ H5HF__huge_term(H5HF_hdr_t *hdr)
      *  v2 B-tree that tracks them, if so
      */
     if (H5_addr_defined(hdr->huge_bt2_addr) && hdr->huge_nobjs == 0) {
+        const H5B2_class_t *bt2_cls;
+
         /* Sanity check */
         assert(hdr->huge_size == 0);
 
+        H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
         /* Delete the v2 B-tree */
-        /* (any v2 B-tree class will work here) */
-        if (H5B2_delete(hdr->f, hdr->huge_bt2_addr, hdr->f, NULL, NULL) < 0)
+        if (H5B2_delete(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f, NULL, NULL) < 0)
             HGOTO_ERROR(H5E_HEAP, H5E_CANTDELETE, FAIL, "can't delete v2 B-tree");
 
         /* Reset the information about 'huge' objects in the file */
@@ -1098,6 +1089,7 @@ herr_t
 H5HF__huge_delete(H5HF_hdr_t *hdr)
 {
     H5HF_huge_remove_ud_t udata;               /* User callback data for v2 B-tree remove call */
+    const H5B2_class_t   *bt2_cls;             /* v2 B-tree class */
     H5B2_remove_t         op;                  /* Callback for v2 B-tree removal */
     herr_t                ret_value = SUCCEED; /* Return value */
 
@@ -1128,8 +1120,10 @@ H5HF__huge_delete(H5HF_hdr_t *hdr)
             op = H5HF__huge_bt2_indir_remove;
     } /* end else */
 
+    H5HF__huge_bt2_params_from_hdr(hdr, &bt2_cls, NULL);
+
     /* Delete the v2 B-tree */
-    if (H5B2_delete(hdr->f, hdr->huge_bt2_addr, hdr->f, op, &udata) < 0)
+    if (H5B2_delete(hdr->f, bt2_cls, hdr->huge_bt2_addr, hdr->f, op, &udata) < 0)
         HGOTO_ERROR(H5E_HEAP, H5E_CANTDELETE, FAIL, "can't delete v2 B-tree");
 
 done:

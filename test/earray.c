@@ -397,8 +397,11 @@ reopen_file(hid_t *file, H5F_t **f, hid_t fapl, H5EA_t **ea, haddr_t ea_addr,
     /* Check for closing & re-opening the array */
     /* (actually will close & re-open the file as well) */
     if (tparam->reopen_array) {
+        const H5EA_class_t *ea_cls = NULL;
+
         /* Close array, if given */
         if (ea && *ea) {
+            ea_cls = (*ea)->hdr->cparam.cls;
             if (H5EA_close(*ea) < 0)
                 FAIL_STACK_ERROR;
             *ea = NULL;
@@ -425,9 +428,11 @@ reopen_file(hid_t *file, H5F_t **f, hid_t fapl, H5EA_t **ea, haddr_t ea_addr,
             FAIL_STACK_ERROR;
 
         /* Re-open array, if given */
-        if (ea)
-            if (NULL == (*ea = H5EA_open(*f, ea_addr, NULL)))
+        if (ea) {
+            assert(ea_cls);
+            if (NULL == (*ea = H5EA_open(*f, ea_cls, ea_addr, NULL)))
                 FAIL_STACK_ERROR;
+        }
     } /* end if */
 
     /* Success */
@@ -524,14 +529,17 @@ error:
 static int
 finish(hid_t file, hid_t fapl, H5F_t *f, H5EA_t *ea, haddr_t ea_addr)
 {
-    h5_stat_size_t file_size; /* File size, after deleting array */
+    const H5EA_class_t *ea_cls;
+    h5_stat_size_t      file_size; /* File size, after deleting array */
+
+    ea_cls = ea->hdr->cparam.cls;
 
     /* Close the extensible array */
     if (H5EA_close(ea) < 0)
         FAIL_STACK_ERROR;
 
     /* Delete array */
-    if (H5EA_delete(f, ea_addr, NULL) < 0)
+    if (H5EA_delete(f, ea_cls, ea_addr, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Close the file */
@@ -835,7 +843,7 @@ test_reopen(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
         TEST_ERROR;
 
     /* Re-open the array */
-    if (NULL == (ea = H5EA_open(f, ea_addr, NULL)))
+    if (NULL == (ea = H5EA_open(f, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -898,7 +906,7 @@ test_open_twice(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
         TEST_ERROR;
 
     /* Open the array again, through the first file handle */
-    if (NULL == (ea2 = H5EA_open(f, ea_addr, NULL)))
+    if (NULL == (ea2 = H5EA_open(f, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -925,7 +933,7 @@ test_open_twice(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
         FAIL_STACK_ERROR;
 
     /* Open the extensible array through the second file handle */
-    if (NULL == (ea2 = H5EA_open(f2, ea_addr, NULL)))
+    if (NULL == (ea2 = H5EA_open(f2, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -1008,7 +1016,7 @@ test_open_twice_diff(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tpa
         TEST_ERROR;
 
     /* Open the array again, through the first file handle */
-    if (NULL == (ea2 = H5EA_open(f, ea_addr, NULL)))
+    if (NULL == (ea2 = H5EA_open(f, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -1068,7 +1076,7 @@ test_open_twice_diff(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tpa
         FAIL_STACK_ERROR;
 
     /* Open the extensible array through the second file handle */
-    if (NULL == (ea2 = H5EA_open(f2, ea_addr, NULL)))
+    if (NULL == (ea2 = H5EA_open(f2, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -1141,11 +1149,11 @@ test_delete_open(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
         TEST_ERROR;
 
     /* Open the array again */
-    if (NULL == (ea2 = H5EA_open(f, ea_addr, NULL)))
+    if (NULL == (ea2 = H5EA_open(f, cparam->cls, ea_addr, NULL)))
         FAIL_STACK_ERROR;
 
     /* Request that the array be deleted */
-    if (H5EA_delete(f, ea_addr, NULL) < 0)
+    if (H5EA_delete(f, cparam->cls, ea_addr, NULL) < 0)
         FAIL_STACK_ERROR;
 
     /* Verify the creation parameters */
@@ -1162,7 +1170,7 @@ test_delete_open(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
     /* Try re-opening the array again (should fail, as array will be deleted) */
     H5E_BEGIN_TRY
     {
-        ea2 = H5EA_open(f, ea_addr, NULL);
+        ea2 = H5EA_open(f, cparam->cls, ea_addr, NULL);
     }
     H5E_END_TRY
     if (ea2) {
@@ -1185,7 +1193,7 @@ test_delete_open(hid_t fapl, H5EA_create_t *cparam, earray_test_param_t *tparam)
     /* Try re-opening the array again (should fail, as array is now deleted) */
     H5E_BEGIN_TRY
     {
-        ea = H5EA_open(f, ea_addr, NULL);
+        ea = H5EA_open(f, cparam->cls, ea_addr, NULL);
     }
     H5E_END_TRY
     if (ea) {

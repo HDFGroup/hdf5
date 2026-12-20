@@ -66,7 +66,8 @@ typedef herr_t (*H5EA__unprotect_func_t)(void *thing, unsigned cache_flags);
 static herr_t  H5EA__lookup_elmt(const H5EA_t *ea, hsize_t idx, bool will_extend, unsigned thing_acc,
                                  void **thing, uint8_t **thing_elmt_buf, hsize_t *thing_elmt_idx,
                                  H5EA__unprotect_func_t *thing_unprot_func);
-static H5EA_t *H5EA__new(H5F_t *f, haddr_t ea_addr, bool from_open, void *ctx_udata);
+static H5EA_t *H5EA__new(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, bool from_open,
+                         void *ctx_udata);
 
 /*********************/
 /* Package Variables */
@@ -111,7 +112,7 @@ H5FL_BLK_DEFINE_STATIC(ea_native_elmt);
  *-------------------------------------------------------------------------
  */
 static H5EA_t *
-H5EA__new(H5F_t *f, haddr_t ea_addr, bool from_open, void *ctx_udata)
+H5EA__new(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, bool from_open, void *ctx_udata)
 {
     H5EA_t     *ea        = NULL; /* Pointer to new extensible array */
     H5EA_hdr_t *hdr       = NULL; /* The extensible array header information */
@@ -121,6 +122,7 @@ H5EA__new(H5F_t *f, haddr_t ea_addr, bool from_open, void *ctx_udata)
 
     /* Check arguments */
     assert(f);
+    assert(type);
     assert(H5_addr_defined(ea_addr));
 
     /* Allocate extensible array wrapper */
@@ -128,7 +130,7 @@ H5EA__new(H5F_t *f, haddr_t ea_addr, bool from_open, void *ctx_udata)
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTALLOC, NULL, "memory allocation failed for extensible array info");
 
     /* Lock the array header into memory */
-    if (NULL == (hdr = H5EA__hdr_protect(f, ea_addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
+    if (NULL == (hdr = H5EA__hdr_protect(f, type, ea_addr, ctx_udata, H5AC__READ_ONLY_FLAG)))
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTPROTECT, NULL, "unable to load extensible array header");
 
     /* Check for pending array deletion */
@@ -193,7 +195,7 @@ H5EA_create(H5F_t *f, const H5EA_create_t *cparam, void *ctx_udata)
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL, "can't create extensible array header");
 
     /* Allocate and initialize new extensible array wrapper */
-    if (NULL == (ea = H5EA__new(f, ea_addr, false, ctx_udata)))
+    if (NULL == (ea = H5EA__new(f, cparam->cls, ea_addr, false, ctx_udata)))
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL,
                     "allocation and/or initialization failed for extensible array wrapper");
 
@@ -219,7 +221,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5EA_t *
-H5EA_open(H5F_t *f, haddr_t ea_addr, void *ctx_udata)
+H5EA_open(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, void *ctx_udata)
 {
     H5EA_t *ea        = NULL; /* Pointer to new extensible array wrapper */
     H5EA_t *ret_value = NULL;
@@ -231,7 +233,7 @@ H5EA_open(H5F_t *f, haddr_t ea_addr, void *ctx_udata)
     assert(H5_addr_defined(ea_addr));
 
     /* Allocate and initialize new extensible array wrapper */
-    if (NULL == (ea = H5EA__new(f, ea_addr, true, ctx_udata)))
+    if (NULL == (ea = H5EA__new(f, type, ea_addr, true, ctx_udata)))
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTINIT, NULL,
                     "allocation and/or initialization failed for extensible array wrapper");
 
@@ -818,9 +820,10 @@ done:
 herr_t
 H5EA_close(H5EA_t *ea)
 {
-    bool    pending_delete = false;       /* Whether the array is pending deletion */
-    haddr_t ea_addr        = HADDR_UNDEF; /* Address of array (for deletion) */
-    herr_t  ret_value      = SUCCEED;
+    const H5EA_class_t *ea_cls         = NULL;        /* Extensible array class */
+    bool                pending_delete = false;       /* Whether the array is pending deletion */
+    haddr_t             ea_addr        = HADDR_UNDEF; /* Address of array (for deletion) */
+    herr_t              ret_value      = SUCCEED;
 
     FUNC_ENTER_NOAPI(FAIL)
 
@@ -843,6 +846,7 @@ H5EA_close(H5EA_t *ea)
                  *  header's ref count
                  */
                 pending_delete = true;
+                ea_cls         = ea->hdr->cparam.cls;
                 ea_addr        = ea->hdr->addr;
             } /* end if */
         }     /* end if */
@@ -869,7 +873,7 @@ H5EA_close(H5EA_t *ea)
 
             /* Lock the array header into memory */
             /* (OK to pass in NULL for callback context, since we know the header must be in the cache) */
-            if (NULL == (hdr = H5EA__hdr_protect(ea->f, ea_addr, NULL, H5AC__NO_FLAGS_SET)))
+            if (NULL == (hdr = H5EA__hdr_protect(ea->f, ea_cls, ea_addr, NULL, H5AC__NO_FLAGS_SET)))
                 HGOTO_ERROR(H5E_EARRAY, H5E_CANTLOAD, FAIL, "unable to load extensible array header");
 
             /* Set the shared array header's file context for this operation */
@@ -915,7 +919,7 @@ done:
  *-------------------------------------------------------------------------
  */
 herr_t
-H5EA_delete(H5F_t *f, haddr_t ea_addr, void *ctx_udata)
+H5EA_delete(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, void *ctx_udata)
 {
     H5EA_hdr_t *hdr       = NULL; /* The fractal heap header information */
     herr_t      ret_value = SUCCEED;
@@ -927,7 +931,7 @@ H5EA_delete(H5F_t *f, haddr_t ea_addr, void *ctx_udata)
     assert(H5_addr_defined(ea_addr));
 
     /* Lock the array header into memory */
-    if (NULL == (hdr = H5EA__hdr_protect(f, ea_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
+    if (NULL == (hdr = H5EA__hdr_protect(f, type, ea_addr, ctx_udata, H5AC__NO_FLAGS_SET)))
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTPROTECT, FAIL,
                     "unable to protect extensible array header, address = %llu", (unsigned long long)ea_addr);
 

@@ -333,9 +333,10 @@ struct H5EA_t {
 
 /* Info needed for loading header */
 typedef struct H5EA_hdr_cache_ud_t {
-    H5F_t  *f;         /* Pointer to file for extensible array */
-    haddr_t addr;      /* Address of header on disk */
-    void   *ctx_udata; /* User context for class */
+    H5F_t              *f;         /* Pointer to file for extensible array */
+    const H5EA_class_t *type;      /* Type of extensible array being loaded */
+    haddr_t             addr;      /* Address of header on disk */
+    void               *ctx_udata; /* User context for class */
 } H5EA_hdr_cache_ud_t;
 
 /* Info needed for loading super block */
@@ -397,7 +398,8 @@ H5_DLL herr_t      H5EA__hdr_decr(H5EA_hdr_t *hdr);
 H5_DLL herr_t      H5EA__hdr_fuse_incr(H5EA_hdr_t *hdr);
 H5_DLL size_t      H5EA__hdr_fuse_decr(H5EA_hdr_t *hdr);
 H5_DLL herr_t      H5EA__hdr_modified(H5EA_hdr_t *hdr);
-H5_DLL H5EA_hdr_t *H5EA__hdr_protect(H5F_t *f, haddr_t ea_addr, void *ctx_udata, unsigned flags);
+H5_DLL H5EA_hdr_t *H5EA__hdr_protect(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, void *ctx_udata,
+                                     unsigned flags);
 H5_DLL herr_t      H5EA__hdr_unprotect(H5EA_hdr_t *hdr, unsigned cache_flags);
 H5_DLL herr_t      H5EA__hdr_delete(H5EA_hdr_t *hdr);
 H5_DLL herr_t      H5EA__hdr_dest(H5EA_hdr_t *hdr);

@@ -101,7 +101,7 @@ H5FA__hdr_debug(H5F_t *f, haddr_t addr, FILE *stream, int indent, int fwidth, co
             HGOTO_ERROR(H5E_FARRAY, H5E_CANTGET, FAIL, "unable to create fixed array debugging context");
 
     /* Load the fixed array header */
-    if (NULL == (hdr = H5FA__hdr_protect(f, addr, dbg_ctx, H5AC__READ_ONLY_FLAG)))
+    if (NULL == (hdr = H5FA__hdr_protect(f, cls, addr, dbg_ctx, H5AC__READ_ONLY_FLAG)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTPROTECT, FAIL, "unable to load fixed array header");
 
     /* Print opening message */
@@ -172,7 +172,7 @@ H5FA__dblock_debug(H5F_t *f, haddr_t addr, FILE *stream, int indent, int fwidth,
             HGOTO_ERROR(H5E_FARRAY, H5E_CANTGET, FAIL, "unable to create fixed array debugging context");
 
     /* Load the fixed array header */
-    if (NULL == (hdr = H5FA__hdr_protect(f, hdr_addr, dbg_ctx, H5AC__READ_ONLY_FLAG)))
+    if (NULL == (hdr = H5FA__hdr_protect(f, cls, hdr_addr, dbg_ctx, H5AC__READ_ONLY_FLAG)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTPROTECT, FAIL, "unable to load fixed array header");
 
     /* Protect data block */

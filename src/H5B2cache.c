@@ -254,7 +254,7 @@ H5B2__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void 
 
     /* B-tree class */
     id = (H5B2_subid_t)*image++;
-    if (id >= H5B2_NUM_BTREE_ID)
+    if (id != udata->type->id || id >= H5B2_NUM_BTREE_ID)
         HGOTO_ERROR(H5E_BTREE, H5E_BADTYPE, NULL, "incorrect B-tree type");
 
     /* Node size (in bytes) */

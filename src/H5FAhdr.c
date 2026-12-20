@@ -399,7 +399,7 @@ done:
  *-------------------------------------------------------------------------
  */
 H5FA_hdr_t *
-H5FA__hdr_protect(H5F_t *f, haddr_t fa_addr, void *ctx_udata, unsigned flags)
+H5FA__hdr_protect(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, void *ctx_udata, unsigned flags)
 {
     H5FA_hdr_t         *hdr;   /* Fixed array header */
     H5FA_hdr_cache_ud_t udata; /* User data for cache callbacks */
@@ -416,6 +416,7 @@ H5FA__hdr_protect(H5F_t *f, haddr_t fa_addr, void *ctx_udata, unsigned flags)
 
     /* Set up user data for cache callbacks */
     udata.f         = f;
+    udata.type      = type;
     udata.addr      = fa_addr;
     udata.ctx_udata = ctx_udata;
 

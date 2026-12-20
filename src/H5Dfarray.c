@@ -887,6 +887,7 @@ static herr_t
 H5D__farray_idx_open(const H5D_chk_idx_info_t *idx_info)
 {
     H5D_farray_ctx_ud_t udata;               /* User data for fixed array open call */
+    const H5FA_class_t *fa_cls;              /* Type of fixed array */
     herr_t              ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -908,8 +909,9 @@ H5D__farray_idx_open(const H5D_chk_idx_info_t *idx_info)
     H5D_FARRAY_COMPUTE_CHUNK_SIZE_LEN(udata.chunk_size_len, idx_info);
 
     /* Open the fixed array for the chunk index */
+    fa_cls = (idx_info->pline->nused > 0) ? H5FA_CLS_FILT_CHUNK : H5FA_CLS_CHUNK;
     if (NULL == (idx_info->layout->storage.u.chunk.u.farray.fa =
-                     H5FA_open(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &udata)))
+                     H5FA_open(idx_info->f, fa_cls, idx_info->layout->storage.u.chunk.idx_addr, &udata)))
         HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "can't open fixed array");
 
     /* Check for SWMR writes to the file */
@@ -1453,6 +1455,7 @@ H5D__farray_idx_delete(const H5D_chk_idx_info_t *idx_info)
     /* Check if the index data structure has been allocated */
     if (H5_addr_defined(idx_info->layout->storage.u.chunk.idx_addr)) {
         H5D_farray_ctx_ud_t ctx_udata; /* User data for fixed array open call */
+        const H5FA_class_t *fa_cls;
 
         /* Iterate over the chunk addresses in the fixed array, deleting each chunk */
         if (H5D__farray_idx_iterate(idx_info, H5D__farray_idx_delete_cb, idx_info->f) < 0)
@@ -1469,7 +1472,8 @@ H5D__farray_idx_delete(const H5D_chk_idx_info_t *idx_info)
         H5D_FARRAY_COMPUTE_CHUNK_SIZE_LEN(ctx_udata.chunk_size_len, idx_info);
 
         /* Delete fixed array */
-        if (H5FA_delete(idx_info->f, idx_info->layout->storage.u.chunk.idx_addr, &ctx_udata) < 0)
+        fa_cls = (idx_info->pline->nused > 0) ? H5FA_CLS_FILT_CHUNK : H5FA_CLS_CHUNK;
+        if (H5FA_delete(idx_info->f, fa_cls, idx_info->layout->storage.u.chunk.idx_addr, &ctx_udata) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTDELETE, FAIL, "unable to delete chunk fixed array");
         idx_info->layout->storage.u.chunk.idx_addr = HADDR_UNDEF;
     } /* end if */
