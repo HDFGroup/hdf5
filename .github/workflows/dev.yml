@@ -34,9 +34,6 @@ jobs:
         with:
           sparse-checkout: .github/actions
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
            sudo apt-get update
@@ -113,9 +110,6 @@ jobs:
         with:
           sparse-checkout: .github/actions
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Dependencies (Windows)
         run: choco install ninja
 
@@ -191,9 +185,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Check Clang Version
         shell: bash
@@ -278,9 +269,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/actions
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Dependencies (Linux_clang)
         run: |
