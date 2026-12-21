@@ -1,0 +1,31 @@
+CMakeLists.txt
+  s_ebaae2d2637691::t_b67194e239fe20 1382-1386,1389-1393
+CMakePresets.json
+  s_ebaae2d2637691::t_d4f174eb337546 338
+config/cmake/cacheinit.cmake
+  s_ebaae2d2637691::t_2f8062ac7aa4be 31-33
+docs/INSTALL_CMake_options.md
+  s_ebaae2d2637691::t_a07cbf0654b6d7 157
+docs/doxygen/dox/cookbook/Presets.dox
+  s_ebaae2d2637691::t_28f1609c90895b 637
+fortran/CMakeLists.txt
+  s_ebaae2d2637691::t_f65921e972801f 35-36,53-56
+release_docs/CHANGELOG.md
+  s_ebaae2d2637691::t_4a2dc488dc9985 46-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9ec047e8059890d5a2548b0eb75c1c832206134a",
+  "prompts": {},
+  "sessions": {
+    "s_ebaae2d2637691": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06bdf192-d6fc-4a89-b54a-36fdacabbfb0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
