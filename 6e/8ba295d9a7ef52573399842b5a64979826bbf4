@@ -1,0 +1,21 @@
+config/HDF5Macros.cmake
+  s_1ba6d9d99154bd::t_ecad2c9c2f47d4 157-159,161-165
+release_docs/CHANGELOG.md
+  s_1ba6d9d99154bd::t_285f1b17990963 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6e8ba295d9a7ef52573399842b5a64979826bbf4",
+  "prompts": {},
+  "sessions": {
+    "s_1ba6d9d99154bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2cb0974-4a4d-47af-8711-167a2144d263",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
