@@ -1,0 +1,31 @@
+CMakeLists.txt
+  s_ebaae2d2637691::t_003d531f014c7a 1340,1497-1504
+config/HDF5Macros.cmake
+  s_ebaae2d2637691::t_2b7adf22d59057 147-149,154-158
+fortran/CMakeLists.txt
+  s_ebaae2d2637691::t_cbd3f3882af1da 7-13
+release_docs/CHANGELOG.md
+  s_ebaae2d2637691::t_e51ca410b6732d 214-219
+src/CMakeLists.txt
+  s_ebaae2d2637691::t_85881345db25e9 1215-1216
+src/H5build_settings.cmake.c.in
+  s_ebaae2d2637691::t_4d3286ecf8c693 67-68
+src/libhdf5.settings.in
+  s_ebaae2d2637691::t_b1e293a13cdff7 49-50
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "85a39adf79d19949221c69408abf0858a66b247e",
+  "prompts": {},
+  "sessions": {
+    "s_ebaae2d2637691": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06bdf192-d6fc-4a89-b54a-36fdacabbfb0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
