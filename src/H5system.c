@@ -1288,13 +1288,12 @@ H5_get_option(int argc, const char *const *argv, const char *opts, const struct 
                 optchar = l_opts[i].shortval;
 
                 if (l_opts[i].has_arg != no_arg) {
-                    if (H5_optarg == NULL) {
-                        if (l_opts[i].has_arg != optional_arg) {
-                            if (H5_optind < (argc - 1))
-                                if (argv[H5_optind + 1][0] != '-')
-                                    H5_optarg = argv[++H5_optind];
-                        }
-                        else if (l_opts[i].has_arg == require_arg) {
+                    if (H5_optarg == NULL && l_opts[i].has_arg == require_arg) {
+                        if (H5_optind < (argc - 1))
+                            if (argv[H5_optind + 1][0] != '-')
+                                H5_optarg = argv[++H5_optind];
+
+                        if (H5_optarg == NULL) {
                             if (H5_opterr)
                                 fprintf(stderr, "%s: option required for \"--%s\" flag\n", argv[0], arg);
 

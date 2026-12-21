@@ -550,6 +550,60 @@ test_h5_strndup(void)
 #endif /* H5_HAVE_WIN32_API */
 }
 
+static void
+test_h5_get_option(void)
+{
+    const struct h5_long_options l_opts[]      = {{"dataset", require_arg, 'd'},
+                                                  {"header", no_arg, 'H'},
+                                                  {"output", optional_arg, 'o'},
+                                                  {NULL, 0, '\0'}};
+    const char *const            s_opts        = "d:Ho*";
+    const char *const            missing[]     = {"prog", "--dataset", "--header"};
+    const char *const            missing_end[] = {"prog", "--dataset"};
+    const char *const            next_token[]  = {"prog", "--dataset", "dset1"};
+    const char *const            equals[]      = {"prog", "--dataset=dset1"};
+    const char *const            optional[]    = {"prog", "--output", "--header"};
+    int                          saved_opterr  = H5_opterr;
+    int                          opt;
+
+    MESSAGE(5, ("Testing H5_get_option\n"));
+
+    H5_opterr = 0;
+
+    /* A required long option followed by another option has no value */
+    H5_optind = 1;
+    opt       = H5_get_option(3, missing, s_opts, l_opts);
+    VERIFY(opt, '?', "H5_get_option for required long option followed by an option");
+    opt = H5_get_option(3, missing, s_opts, l_opts);
+    VERIFY(opt, 'H', "H5_get_option for option after a required long option with no value");
+
+    /* A required long option at the end of the arguments has no value */
+    H5_optind = 1;
+    opt       = H5_get_option(2, missing_end, s_opts, l_opts);
+    VERIFY(opt, '?', "H5_get_option for required long option at end of arguments");
+
+    /* A required long option takes its value from the next token */
+    H5_optind = 1;
+    opt       = H5_get_option(3, next_token, s_opts, l_opts);
+    VERIFY(opt, 'd', "H5_get_option for required long option with value in next token");
+    VERIFY_STR(H5_optarg, "dset1", "H5_get_option value from next token");
+
+    /* A required long option takes its value after '=' */
+    H5_optind = 1;
+    opt       = H5_get_option(2, equals, s_opts, l_opts);
+    VERIFY(opt, 'd', "H5_get_option for required long option with '=' value");
+    VERIFY_STR(H5_optarg, "dset1", "H5_get_option value after '='");
+
+    /* An optional long option may be given without a value */
+    H5_optind = 1;
+    opt       = H5_get_option(3, optional, s_opts, l_opts);
+    VERIFY(opt, 'o', "H5_get_option for optional long option with no value");
+    CHECK_PTR_NULL(H5_optarg, "H5_get_option value for optional long option with no value");
+
+    H5_optind = 1;
+    H5_opterr = saved_opterr;
+}
+
 void
 test_h5_system(void H5_ATTR_UNUSED *params)
 {
@@ -560,6 +614,7 @@ test_h5_system(void H5_ATTR_UNUSED *params)
     test_h5_strcasestr();
     test_HDstrcasestr();
     test_h5_strndup();
+    test_h5_get_option();
 }
 
 void
