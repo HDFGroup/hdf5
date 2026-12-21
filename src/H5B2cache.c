@@ -288,6 +288,29 @@ H5B2__cache_hdr_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void 
     if (H5B2__hdr_init(hdr, &cparam, udata->ctx_udata, depth) < 0)
         HGOTO_ERROR(H5E_BTREE, H5E_CANTINIT, NULL, "can't initialize B-tree header info");
 
+    /* The root record counts come from the file.  Every node load and every
+     * by-index lookup trusts them, so check them against the capacities that
+     * H5B2__hdr_init() derived from the node and record sizes.
+     */
+    if (!H5_addr_defined(hdr->root.addr)) {
+        if (hdr->root.node_nrec != 0 || hdr->root.all_nrec != 0)
+            HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "empty v2 B-tree has a non-zero record count");
+    }
+    else {
+        if (hdr->root.node_nrec > hdr->node_info[depth].max_nrec)
+            HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                        "v2 B-tree root node record count %u exceeds the node capacity %u",
+                        (unsigned)hdr->root.node_nrec, hdr->node_info[depth].max_nrec);
+        if (depth == 0) {
+            if (hdr->root.all_nrec != hdr->root.node_nrec)
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                            "v2 B-tree root leaf total record count does not match its node record count");
+        }
+        else if (hdr->root.all_nrec < hdr->root.node_nrec ||
+                 hdr->root.all_nrec > hdr->node_info[depth].cum_max_nrec)
+            HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "v2 B-tree root total record count is out of range");
+    }
+
     /* Set the B-tree header's address */
     hdr->addr = udata->addr;
 
@@ -550,7 +573,7 @@ H5B2__cache_int_get_initial_load_size(void *_udata, size_t *image_len)
  *-------------------------------------------------------------------------
  */
 static htri_t
-H5B2__cache_int_verify_chksum(const void *_image, size_t H5_ATTR_UNUSED len, void *_udata)
+H5B2__cache_int_verify_chksum(const void *_image, size_t len, void *_udata)
 {
     const uint8_t            *image = (const uint8_t *)_image;            /* Pointer into raw data buffer */
     H5B2_internal_cache_ud_t *udata = (H5B2_internal_cache_ud_t *)_udata; /* Pointer to user data */
@@ -565,9 +588,18 @@ H5B2__cache_int_verify_chksum(const void *_image, size_t H5_ATTR_UNUSED len, voi
     assert(image);
     assert(udata);
 
+    /* The depth and record count come from the parent node or the header and
+     * must be bounded before the count sizes the checksummed region, which
+     * would otherwise read past the node image.
+     */
+    if (udata->depth == 0 || udata->depth > udata->hdr->depth ||
+        udata->nrec > udata->hdr->node_info[udata->depth].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "invalid v2 B-tree internal node depth or record count");
+
     /* Internal node prefix header + records + child pointer triplets: size with checksum at the end */
-    chk_size = H5B2_INT_PREFIX_SIZE + (udata->nrec * udata->hdr->rrec_size) +
-               ((size_t)(udata->nrec + 1) * H5B2_INT_POINTER_SIZE(udata->hdr, udata->depth));
+    chk_size = H5B2_INT_NODE_SIZE(udata->hdr, udata->depth, udata->nrec);
+    if (chk_size > len)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree internal node is larger than its image");
 
     /* Get stored and computed checksums */
     if (H5F_get_checksums(image, chk_size, &stored_chksum, &computed_chksum) < 0)
@@ -591,8 +623,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5B2__cache_int_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void *_udata,
-                            bool H5_ATTR_UNUSED *dirty)
+H5B2__cache_int_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5B2_internal_cache_ud_t *udata    = (H5B2_internal_cache_ud_t *)_udata; /* Pointer to user data */
     H5B2_internal_t          *internal = NULL;                               /* Internal node read */
@@ -602,13 +633,23 @@ H5B2__cache_int_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void 
     uint32_t                  stored_chksum;                      /* Stored metadata checksum value */
     unsigned                  u;                                  /* Local index variable */
     H5B2_internal_t          *ret_value = NULL;                   /* Return value */
-    int                       node_nrec = 0;
+    uint64_t                  node_nrec = 0;
+    hsize_t                   tot_all_nrec; /* Records in this node and below */
 
     FUNC_ENTER_PACKAGE
 
     /* Check arguments */
     assert(image);
     assert(udata);
+
+    /* Repeat the checks of the verify_chksum callback: an entry restored
+     * from a cache image is deserialized without that callback.
+     */
+    if (udata->depth == 0 || udata->depth > udata->hdr->depth ||
+        udata->nrec > udata->hdr->node_info[udata->depth].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "invalid v2 B-tree internal node depth or record count");
+    if (H5B2_INT_NODE_SIZE(udata->hdr, udata->depth, udata->nrec) > len)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "v2 B-tree internal node is larger than its image");
 
     /* Allocate new internal node and reset cache info */
     if (NULL == (internal = H5FL_CALLOC(H5B2_internal_t)))
@@ -635,6 +676,13 @@ H5B2__cache_int_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void 
     /* B-tree type */
     if (*image++ != (uint8_t)udata->hdr->cls->id)
         HGOTO_ERROR(H5E_BTREE, H5E_BADTYPE, NULL, "incorrect B-tree type");
+
+    /* Reject a record count that exceeds the node capacity for this depth
+     * before it drives the decode loops below, which write into the int_native
+     * and node_ptrs arrays sized for node_info[depth].max_nrec.
+     */
+    if (udata->nrec > udata->hdr->node_info[udata->depth].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "number of records is greater than maximum");
 
     /* Allocate space for the native keys in memory */
     if (NULL ==
@@ -666,20 +714,37 @@ H5B2__cache_int_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void 
 
     /* Deserialize node pointers for internal node */
     int_node_ptr = internal->node_ptrs;
+    tot_all_nrec = internal->nrec;
     for (u = 0; u < (unsigned)(internal->nrec + 1); u++) {
         /* Decode node pointer */
         H5F_addr_decode(udata->f, (const uint8_t **)&image, &(int_node_ptr->addr));
         UINT64DECODE_VAR(image, node_nrec, udata->hdr->max_nrec_size);
-        H5_CHECKED_ASSIGN(int_node_ptr->node_nrec, uint16_t, node_nrec, int);
-        if (udata->depth > 1)
+        if (node_nrec > udata->hdr->node_info[udata->depth - 1].max_nrec)
+            HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                        "v2 B-tree child node record count exceeds the node capacity");
+        H5_CHECKED_ASSIGN(int_node_ptr->node_nrec, uint16_t, node_nrec, uint64_t);
+        if (udata->depth > 1) {
             UINT64DECODE_VAR(image, int_node_ptr->all_nrec,
                              udata->hdr->node_info[udata->depth - 1].cum_max_nrec_size);
+            if (int_node_ptr->all_nrec < int_node_ptr->node_nrec ||
+                int_node_ptr->all_nrec > udata->hdr->node_info[udata->depth - 1].cum_max_nrec)
+                HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                            "v2 B-tree child total record count is out of range");
+        }
         else
             int_node_ptr->all_nrec = int_node_ptr->node_nrec;
+        tot_all_nrec += int_node_ptr->all_nrec;
 
         /* Move to next node pointer */
         int_node_ptr++;
     } /* end for */
+
+    /* By-index lookups descend by these totals and index the leaf with what
+     * is left, so they must add up to the total the parent recorded.
+     */
+    if (udata->all_nrec != HSIZE_UNDEF && tot_all_nrec != udata->all_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "v2 B-tree internal node record totals do not match its parent");
 
     /* checksum verification already done in verify_chksum cb */
 
@@ -951,14 +1016,14 @@ H5B2__cache_leaf_get_initial_load_size(void *_udata, size_t *image_len)
  *-------------------------------------------------------------------------
  */
 static htri_t
-H5B2__cache_leaf_verify_chksum(const void *_image, size_t H5_ATTR_UNUSED len, void *_udata)
+H5B2__cache_leaf_verify_chksum(const void *_image, size_t len, void *_udata)
 {
-    const uint8_t            *image = (const uint8_t *)_image;            /* Pointer into raw data buffer */
-    H5B2_internal_cache_ud_t *udata = (H5B2_internal_cache_ud_t *)_udata; /* Pointer to user data */
-    size_t                    chk_size;         /* Exact size of the node with checksum at the end */
-    uint32_t                  stored_chksum;    /* Stored metadata checksum value */
-    uint32_t                  computed_chksum;  /* Computed metadata checksum value */
-    htri_t                    ret_value = true; /* Return value */
+    const uint8_t        *image = (const uint8_t *)_image;        /* Pointer into raw data buffer */
+    H5B2_leaf_cache_ud_t *udata = (H5B2_leaf_cache_ud_t *)_udata; /* Pointer to user data */
+    size_t                chk_size;         /* Exact size of the node with checksum at the end */
+    uint32_t              stored_chksum;    /* Stored metadata checksum value */
+    uint32_t              computed_chksum;  /* Computed metadata checksum value */
+    htri_t                ret_value = true; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -966,8 +1031,19 @@ H5B2__cache_leaf_verify_chksum(const void *_image, size_t H5_ATTR_UNUSED len, vo
     assert(image);
     assert(udata);
 
+    /* The record count comes from the parent node or the header, and a leaf
+     * cannot hold more records than the leaf node capacity; reject a corrupted
+     * count before it sizes the checksummed region, which would otherwise read
+     * past the node image.
+     */
+    if (udata->nrec > udata->hdr->node_info[0].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL,
+                    "v2 B-tree leaf node record count exceeds the node capacity");
+
     /* Leaf node prefix header + records: size with checksum at the end */
-    chk_size = H5B2_LEAF_PREFIX_SIZE + (udata->nrec * udata->hdr->rrec_size);
+    chk_size = H5B2_LEAF_NODE_SIZE(udata->hdr, udata->nrec);
+    if (chk_size > len)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, FAIL, "v2 B-tree leaf node is larger than its image");
 
     /* Get stored and computed checksums */
     if (H5F_get_checksums(image, chk_size, &stored_chksum, &computed_chksum) < 0)
@@ -991,8 +1067,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static void *
-H5B2__cache_leaf_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void *_udata,
-                             bool H5_ATTR_UNUSED *dirty)
+H5B2__cache_leaf_deserialize(const void *_image, size_t len, void *_udata, bool H5_ATTR_UNUSED *dirty)
 {
     H5B2_leaf_cache_ud_t *udata = (H5B2_leaf_cache_ud_t *)_udata;
     H5B2_leaf_t          *leaf  = NULL;                    /* Pointer to lead node loaded */
@@ -1007,6 +1082,15 @@ H5B2__cache_leaf_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void
     /* Check arguments */
     assert(image);
     assert(udata);
+
+    /* Repeat the checks of the verify_chksum callback: an entry restored
+     * from a cache image is deserialized without that callback.
+     */
+    if (udata->nrec > udata->hdr->node_info[0].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "v2 B-tree leaf node record count exceeds the node capacity");
+    if (H5B2_LEAF_NODE_SIZE(udata->hdr, udata->nrec) > len)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "v2 B-tree leaf node is larger than its image");
 
     /* Allocate new leaf node and reset cache info */
     if (NULL == (leaf = H5FL_CALLOC(H5B2_leaf_t)))
@@ -1033,6 +1117,13 @@ H5B2__cache_leaf_deserialize(const void *_image, size_t H5_ATTR_UNUSED len, void
     /* B-tree type */
     if (*image++ != (uint8_t)udata->hdr->cls->id)
         HGOTO_ERROR(H5E_BTREE, H5E_BADTYPE, NULL, "incorrect B-tree type");
+
+    /* Reject a record count that exceeds the leaf node capacity before it
+     * drives the decode loop below, which writes into the leaf_native array
+     * sized for node_info[0].max_nrec.
+     */
+    if (udata->nrec > udata->hdr->node_info[0].max_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL, "number of records is greater than maximum");
 
     /* Allocate space for the native keys in memory */
     if (NULL == (leaf->leaf_native = (uint8_t *)H5FL_FAC_MALLOC(udata->hdr->node_info[0].nat_rec_fac)))
