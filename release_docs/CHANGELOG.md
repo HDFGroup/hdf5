@@ -83,6 +83,20 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
+
+   `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
+   by the chunk dimension before validating that it was non-zero, and the existing validation
+   was only reached in the branch where the maximum dimension was not `H5S_UNLIMITED`. A
+   corrupted file that encoded a zero-sized chunk dimension therefore triggered an integer
+   division by zero (a floating point exception) while the dataset was being opened. The
+   dimension is now validated before the divisions, covering both the limited and unlimited
+   cases, so such a dataset is rejected with an error instead of crashing. One-dimensional
+   datasets were reachable because `H5D__chunk_init()` validates the chunk dimensions only
+   for datasets with more than one dimension.
+
+   See also GitHub issues #578 and #583.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
