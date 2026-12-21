@@ -31,11 +31,10 @@ import java.nio.file.attribute.UserPrincipal;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
+import java.util.Properties;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,7 +45,9 @@ import org.slf4j.helpers.NOPLoggerFactory;
  * Loads bundled HDF5 shared libraries from the {@code hdf5-native} and {@code hdf5-jni-native}
  * Maven JARs, which store them under {@code natives/hdf5/<platform>/} (for example
  * {@code natives/hdf5/linux_64/libhdf5.so}). The {@code hdf5} level keeps them apart from other
- * projects' native JARs that use the common {@code natives/<platform>/} layout.
+ * projects' native JARs that use the common {@code natives/<platform>/} layout. The file name of
+ * each library depends on how it was built, so each JAR lists its libraries in an index next to
+ * them ({@code hdf5-native.properties}, {@code hdf5-jni-native.properties}).
  * <p>
  * Each library is copied into a new temporary directory created for this JVM and loaded with
  * {@code System.load}; {@code java.library.path} is not consulted. A library that is bundled but
@@ -77,11 +78,12 @@ public final class Hdf5NativeLoader {
     /* Earlier extraction directories modified more recently than this may belong to a starting JVM */
     private static final long EARLIER_DIR_MIN_AGE_MS = 10 * 60 * 1000;
 
-    /* Names used by Windows zlib builds: z.dll (zlib's CMake build), zlib.dll, zlib1.dll */
-    private static final String[] ZLIB_NAMES =
-        IS_WINDOWS ? new String[] {"z", "zlib", "zlib1"} : new String[] {"z"};
-    /* libaec names its libsz compatibility library szip.dll for MSVC builds */
-    private static final String[] SZ_NAMES = IS_WINDOWS ? new String[] {"szip", "sz"} : new String[] {"sz"};
+    /*
+     * Indexes written by HDF5JavaNativeBundles.cmake, one per native JAR, with a
+     * <role>=<file name> line for each library the JAR holds
+     */
+    private static final String NATIVE_INDEX     = "hdf5-native.properties";
+    private static final String JNI_NATIVE_INDEX = "hdf5-jni-native.properties";
 
     private static boolean attemptedZlib     = false;
     private static boolean attemptedSzip     = false;
@@ -192,6 +194,33 @@ public final class Hdf5NativeLoader {
     }
 
     /*
+     * Name of the account this JVM runs as, asked from the operating system (DOMAIN\name on
+     * Windows). The user.name system property is not used: it can be set on the command line, as
+     * Maven builds do to fill in Built-By.
+     *
+     * @return the name, or null if the operating system does not report one
+     */
+    private static String currentUserName() { return ProcessHandle.current().info().user().orElse(null); }
+
+    /*
+     * Numeric id of the user this JVM runs as on a POSIX system, which also identifies a user
+     * without a name (no passwd entry, as in some containers).
+     *
+     * @return the id, or -1 if this Java runtime does not provide it
+     */
+    private static long currentPosixUid()
+    {
+        try {
+            Class<?> unix = Class.forName("com.sun.security.auth.module.UnixSystem");
+            return (Long)unix.getMethod("getUid").invoke(unix.getDeclaredConstructor().newInstance());
+        }
+        catch (ReflectiveOperationException | LinkageError | RuntimeException err) {
+            log.debug("No numeric user id from this Java runtime: {}", err.toString());
+            return -1;
+        }
+    }
+
+    /*
      * A user who can rename entries in the temporary directory could replace the extraction
      * directory between copying a library and loading it. Accept only a directory owned by the
      * current user or root that other users cannot write to, or that has the sticky bit set.
@@ -211,7 +240,8 @@ public final class Hdf5NativeLoader {
         int mode            = (Integer)attrs.get("mode");
         String owner        = Files.getOwner(parent).getName();
         String group        = ((UserPrincipal)attrs.get("group")).getName();
-        boolean ownedBySelf = uid == 0 || owner.equals(System.getProperty("user.name"));
+        long selfUid        = currentPosixUid();
+        boolean ownedBySelf = uid == 0 || (selfUid >= 0 ? uid == selfUid : owner.equals(currentUserName()));
         boolean sticky      = (mode & 01000) != 0;
         boolean worldWrite  = (mode & 0002) != 0;
         boolean groupWrite  = (mode & 0020) != 0 && !(uid != 0 && group.equals(owner));
@@ -226,8 +256,19 @@ public final class Hdf5NativeLoader {
     private static UserPrincipal currentWindowsUser() throws IOException
     {
         UserPrincipalLookupService lookup = FileSystems.getDefault().getUserPrincipalLookupService();
-        String user                       = System.getProperty("user.name");
-        String domain                     = System.getenv("USERDOMAIN");
+        String account                    = currentUserName();
+        if (account != null) {
+            try {
+                return lookup.lookupPrincipalByName(account);
+            }
+            catch (IOException err) {
+                log.debug("Could not look up {}: {}", account, err.getMessage());
+            }
+        }
+        String user   = System.getenv("USERNAME");
+        String domain = System.getenv("USERDOMAIN");
+        if (user == null || user.isEmpty())
+            throw new IOException("cannot determine the Windows account this JVM runs as");
         if (domain != null && !domain.isEmpty()) {
             try {
                 return lookup.lookupPrincipalByName(domain + "\\" + user);
@@ -285,16 +326,14 @@ public final class Hdf5NativeLoader {
      * Windows cannot delete a loaded DLL when the JVM exits, so earlier runs leave their extraction
      * directories behind. Called only when the temporary directory belongs to the current user.
      * Remove the directories with the same owner as this JVM's directory {@code current} that have
-     * not changed for EARLIER_DIR_MIN_AGE_MS, deleting only the library files this loader extracts;
-     * files still in use by a running JVM cannot be deleted and are left alone. Failures never stop
-     * the libraries from being loaded.
+     * not changed for EARLIER_DIR_MIN_AGE_MS, deleting only library files (*.dll), which is all
+     * this loader puts there; files still in use by a running JVM cannot be deleted and are left
+     * alone. Failures never stop the libraries from being loaded.
      */
     private static void removeEarlierExtractionDirectories(Path current)
     {
-        Set<String> libraryFiles = new HashSet<>();
-        for (String name : new String[] {"z", "zlib", "zlib1", "aec", "szip", "sz", "hdf5", "hdf5_java"})
-            libraryFiles.add(System.mapLibraryName(name).toLowerCase(Locale.ROOT));
-        long newest = System.currentTimeMillis() - EARLIER_DIR_MIN_AGE_MS;
+        String librarySuffix = System.mapLibraryName("").toLowerCase(Locale.ROOT);
+        long newest          = System.currentTimeMillis() - EARLIER_DIR_MIN_AGE_MS;
 
         try (DirectoryStream<Path> dirs =
                  Files.newDirectoryStream(current.getParent(), EXTRACT_DIR_PREFIX + "*")) {
@@ -310,7 +349,7 @@ public final class Hdf5NativeLoader {
                     try (DirectoryStream<Path> files = Files.newDirectoryStream(dir)) {
                         for (Path file : files) {
                             String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-                            if (libraryFiles.contains(name) &&
+                            if (name.endsWith(librarySuffix) &&
                                 Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS))
                                 Files.deleteIfExists(file);
                         }
@@ -327,69 +366,97 @@ public final class Hdf5NativeLoader {
         }
     }
 
+    private static URL bundledResource(String resource)
+    {
+        ClassLoader loader = Hdf5NativeLoader.class.getClassLoader();
+        return (loader != null) ? loader.getResource(resource) : ClassLoader.getSystemResource(resource);
+    }
+
     /**
-     * Load the first of {@code names} found in the bundled native Maven JARs
+     * Load the library that the index {@code index} of a native Maven JAR lists for {@code role}
      * ({@code natives/hdf5/<platform>/} on the classpath).
      * <p>
      * {@code System.loadLibrary} is not tried first, so in-tree CI with {@code java.library.path}
      * does not preload build-tree libs before {@code hdf5_java}.
      *
-     * @return the file that was loaded, or null if none of {@code names} is bundled or the bundled
-     *         library could not be loaded
+     * @return the file that was loaded, or null if the JAR is not on the classpath, it has no
+     *         library for {@code role}, or the library could not be loaded
      */
-    private static Path loadFirstBundled(String... names)
+    private static Path loadBundled(String index, String role)
     {
         String platform = platformDirectory();
         if (platform == null) {
             log.debug("No bundled native libraries for this platform");
             return null;
         }
-        ClassLoader loader = Hdf5NativeLoader.class.getClassLoader();
-        for (String name : names) {
-            String mapped   = System.mapLibraryName(name);
-            String resource = RESOURCE_ROOT + platform + "/" + mapped;
-            URL url =
-                (loader != null) ? loader.getResource(resource) : ClassLoader.getSystemResource(resource);
-            if (url == null)
-                continue; // not bundled under this name
-
-            Path lib;
-            try (InputStream in = url.openStream()) {
-                lib = extractionDirectory().resolve(mapped);
-                Files.copy(in, lib);
-                lib.toFile().deleteOnExit();
-            }
-            catch (IOException | RuntimeException | LinkageError err) {
-                warn("Bundled native library {} could not be extracted: {}", resource, err.toString());
-                return null;
-            }
-            try {
-                System.load(lib.toAbsolutePath().toString());
-                log.debug("Loaded bundled native library {}", lib);
-                return lib;
-            }
-            catch (IllegalCallerException err) {
-                warn("Bundled native library {} could not be loaded: native access is not enabled "
-                         + "(run with --enable-native-access=ALL-UNNAMED)",
-                     lib);
-                return null;
-            }
-            catch (LinkageError | RuntimeException err) {
-                String reason = err.getMessage();
-                // glibc's message when the file system is mounted noexec (common for /tmp)
-                if (reason != null && reason.contains("failed to map segment"))
-                    warn("Bundled native library {} could not be loaded: {}. The temporary directory "
-                             + "may be on a file system mounted noexec; set -Djava.io.tmpdir to a "
-                             + "directory from which programs can be executed",
-                         lib, reason);
-                else
-                    warn("Bundled native library {} could not be loaded: {}", lib, reason);
-                return null;
-            }
+        String directory = RESOURCE_ROOT + platform + "/";
+        URL indexUrl     = bundledResource(directory + index);
+        if (indexUrl == null) {
+            log.debug("No bundled native libraries: {}{} is not on the classpath", directory, index);
+            return null;
         }
-        log.debug("No bundled native library {} under {}{}/", String.join("/", names), RESOURCE_ROOT,
-                  platform);
-        return null;
+        String mapped;
+        try (InputStream in = indexUrl.openStream()) {
+            Properties libraries = new Properties();
+            libraries.load(in);
+            mapped = libraries.getProperty(role);
+        }
+        catch (IOException | RuntimeException err) {
+            warn("Index of bundled native libraries {} could not be read: {}", indexUrl, err.toString());
+            return null;
+        }
+        if (mapped == null) {
+            log.debug("No bundled native library {} in {}{}", role, directory, index);
+            return null;
+        }
+        // The name becomes a file in the extraction directory, so it must be a plain file name
+        if (mapped.isEmpty() || mapped.equals(".") || mapped.equals("..") || mapped.indexOf('/') >= 0 ||
+            mapped.indexOf('\\') >= 0) {
+            warn("Index of bundled native libraries {} has an invalid file name for {}: {}", indexUrl, role,
+                 mapped);
+            return null;
+        }
+        String resource = directory + mapped;
+        URL url         = bundledResource(resource);
+        if (url == null) {
+            warn("Bundled native library {} listed in {} is missing", resource, indexUrl);
+            return null;
+        }
+
+        Path lib;
+        try (InputStream in = url.openStream()) {
+            lib = extractionDirectory().resolve(mapped);
+            // Registered first, so a partly copied file is removed at exit too
+            lib.toFile().deleteOnExit();
+            Files.copy(in, lib);
+        }
+        catch (IOException | RuntimeException | LinkageError err) {
+            warn("Bundled native library {} could not be extracted: {}", resource, err.toString());
+            return null;
+        }
+        try {
+            System.load(lib.toAbsolutePath().toString());
+            log.debug("Loaded bundled native library {}", lib);
+            return lib;
+        }
+        catch (IllegalCallerException err) {
+            warn("Bundled native library {} could not be loaded: native access is not enabled "
+                     + "(run with --enable-native-access=ALL-UNNAMED)",
+                 lib);
+            return null;
+        }
+        catch (LinkageError | RuntimeException err) {
+            String reason = err.getMessage();
+            // glibc's message when the file system is mounted noexec (common for /tmp)
+            if (reason != null && reason.contains("failed to map segment"))
+                warn("Bundled native library {} could not be loaded: {}. The temporary directory "
+                         + "may be on a file system mounted noexec; set -Djava.io.tmpdir to a "
+                         + "directory from which programs can be executed",
+                     lib, reason);
+            else
+                warn("Bundled native library {} could not be loaded: {}", lib, reason);
+            return null;
+        }
     }
 
     /**
@@ -402,7 +469,7 @@ public final class Hdf5NativeLoader {
     {
         if (!attemptedZlib) {
             attemptedZlib = true;
-            loadedZlib    = !skipBundledLoad() && loadFirstBundled(ZLIB_NAMES) != null;
+            loadedZlib    = !skipBundledLoad() && loadBundled(NATIVE_INDEX, "zlib") != null;
         }
         return loadedZlib;
     }
@@ -421,8 +488,8 @@ public final class Hdf5NativeLoader {
     {
         if (!attemptedSzip) {
             attemptedSzip = true;
-            loadedSzip =
-                !skipBundledLoad() && loadFirstBundled("aec") != null && loadFirstBundled(SZ_NAMES) != null;
+            loadedSzip   = !skipBundledLoad() && loadBundled(NATIVE_INDEX, "aec") != null &&
+                         loadBundled(NATIVE_INDEX, "sz") != null;
         }
         return loadedSzip;
     }
@@ -441,7 +508,7 @@ public final class Hdf5NativeLoader {
     {
         if (!attemptedHdf5) {
             attemptedHdf5 = true;
-            hdf5Path      = skipBundledLoad() ? null : loadFirstBundled("hdf5");
+            hdf5Path      = skipBundledLoad() ? null : loadBundled(NATIVE_INDEX, "hdf5");
             loadedHdf5    = hdf5Path != null;
         }
         return loadedHdf5;
@@ -473,7 +540,8 @@ public final class Hdf5NativeLoader {
             attemptedHdf5Java = true;
             if (!loadedHdf5)
                 log.debug("Bundled hdf5_java not loaded: the bundled libhdf5 is not loaded");
-            loadedHdf5Java = !skipBundledLoad() && loadedHdf5 && loadFirstBundled("hdf5_java") != null;
+            loadedHdf5Java =
+                !skipBundledLoad() && loadedHdf5 && loadBundled(JNI_NATIVE_INDEX, "hdf5_java") != null;
         }
         return loadedHdf5Java;
     }

@@ -15,6 +15,6 @@ replacement.txt relies on:
   - LIBRARY_ARENA, declared by jextract in the same class;
   - hdf.hdf5lib.Hdf5NativeLoader.loadBundledDependenciesBeforeHdf5() and
     bundledHdf5Path(), called by name through reflection, so renaming either
-    method silently turns off bundled loading for FFM;
+    method turns off bundled loading for FFM, with a message on standard error;
   - the HDF5_FFM_NATIVE_LOOKUP comment, which CMake checks to skip a file that
     is already patched.
