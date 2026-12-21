@@ -4040,9 +4040,11 @@ done:
 herr_t
 H5D__refresh(H5D_t *dset, hid_t dset_id)
 {
-    H5D_virtual_held_file_t *head            = NULL;    /* Pointer to list of files held open */
-    bool                     virt_dsets_held = false;   /* Whether virtual datasets' files are held open */
-    herr_t                   ret_value       = SUCCEED; /* Return value */
+    H5D_virtual_held_file_t *head            = NULL;  /* Pointer to list of files held open */
+    bool                     virt_dsets_held = false; /* Whether virtual datasets' files are held open */
+    H5D_vds_view_t           virtual_view    = H5D_VDS_ERROR; /* Cached virtual view setting */
+    hsize_t                  printf_gap      = HSIZE_UNDEF;   /* Cached printf gap setting */
+    herr_t                   ret_value       = SUCCEED;       /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -4052,6 +4054,10 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
 
     /* If the layout is virtual... */
     if (dset->shared->layout.type == H5D_VIRTUAL) {
+        /* Cache virtual view and printf gap settings */
+        virtual_view = dset->shared->layout.storage.u.virt.view;
+        printf_gap   = dset->shared->layout.storage.u.virt.printf_gap;
+
         /* Hold open the source datasets' files */
         if (H5D__virtual_hold_source_dset_files(dset, &head) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTINC, FAIL, "unable to hold VDS source files open");
@@ -4065,6 +4071,15 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     /* Refresh dataset object */
     if ((H5O_refresh_metadata(&dset->oloc, dset_id)) < 0)
         HGOTO_ERROR(H5E_DATASET, H5E_CANTFLUSH, FAIL, "unable to refresh dataset");
+
+    /* If the layout is virtual, restore the cached settings */
+    if (dset->shared->layout.type == H5D_VIRTUAL) {
+        assert(virtual_view != H5D_VDS_ERROR);
+        assert(printf_gap != HSIZE_UNDEF);
+
+        dset->shared->layout.storage.u.virt.view       = virtual_view;
+        dset->shared->layout.storage.u.virt.printf_gap = printf_gap;
+    }
 
 done:
     /* Release hold on (source) virtual datasets' files */

@@ -83,6 +83,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
+
+Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
+with read-only access would reset the printf gap (H5Pset_virtual_printf_gap())
+and virtual view (H5Pset_virtual_view()) settings.
+
+Fixes GitHub issues #6993 and #6994
+
 ### Fixed validation and bounds-checking issues in v2 B-trees
 
    Opening malformed files crashed due to issues such as divide-by-zero, out-of-bounds
