@@ -32,7 +32,8 @@ endif ()
 # earlier releases is kept: each set in the static/ or shared/ subdirectory
 # of HDF5_INSTALL_MODULE_DIR (default mod, or include/mod with
 # HDF5_USE_GNU_DIRS), which the exported targets of that library type use,
-# and the set chosen by HDF5_INSTALL_MOD_FORTRAN in HDF5_INSTALL_INCLUDE_DIR.
+# and the set chosen by HDF5_INSTALL_MOD_FORTRAN in HDF5_INSTALL_INCLUDE_DIR,
+# unless it is NO.
 # Elsewhere the two sets are the same and the chosen one is installed in
 # HDF5_INSTALL_MODULE_DIR. These are set in the parent scope too, for
 # hl/fortran and hdf5-config.cmake.
@@ -49,6 +50,10 @@ if (CMAKE_Fortran_SIMULATE_ID STREQUAL "MSVC")
   set (HDF5_INSTALL_MODULE_SHARED_DIR ${_mod_dir}/shared)
   set (HDF5_INSTALL_MOD_FORTRAN_DIR ${HDF5_INSTALL_INCLUDE_DIR})
   unset (_mod_dir)
+  if (HDF5_INSTALL_MOD_FORTRAN_NO)
+    set (HDF5_INSTALL_MOD_FORTRAN "NO")
+    set (HDF5_INSTALL_MOD_FORTRAN "NO" PARENT_SCOPE)
+  endif ()
 else ()
   set (HDF5_INSTALL_MOD_SEPARATE OFF)
   set (HDF5_INSTALL_MODULE_STATIC_DIR ${HDF5_INSTALL_MODULE_DIR})

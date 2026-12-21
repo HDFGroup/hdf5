@@ -28,6 +28,9 @@ set (HDF5_BUILD_FORTRAN ON CACHE BOOL "Build FORTRAN support" FORCE)
 set (HDF5_BUILD_JAVA ON CACHE BOOL "Build JAVA support" FORCE)
 set (HDF5_ENABLE_JNI ON CACHE BOOL "Build JNI support" FORCE)
 
+set (HDF5_INSTALL_MOD_FORTRAN "NO" CACHE STRING "Library type whose Fortran modules are installed when both are built (SHARED STATIC NO)" FORCE)
+set_property (CACHE HDF5_INSTALL_MOD_FORTRAN PROPERTY STRINGS SHARED STATIC NO)
+
 set (MPIEXEC_MAX_NUMPROCS "4" CACHE STRING "Minimum number of processes for HDF parallel tests" FORCE)
 
 set (HDF5_ENABLE_ALL_WARNINGS ON CACHE BOOL "Enable all warnings" FORCE)

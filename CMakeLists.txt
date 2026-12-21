@@ -1379,14 +1379,18 @@ list (JOIN LINK_LIBS_SETTINGS " " LINK_LIBS_SETTINGS)
 if (HDF5_BUILD_FORTRAN)
   # One set of Fortran modules is installed, in HDF5_INSTALL_MODULE_DIR. When
   # both library types are built, the shared modules are installed unless
-  # HDF5_INSTALL_MOD_FORTRAN is STATIC. NO, the old "don't copy to include"
-  # value, is accepted and means the default. Intel Fortran on Windows keeps
-  # the earlier layout; see fortran/CMakeLists.txt.
-  set (HDF5_INSTALL_MOD_FORTRAN "SHARED" CACHE STRING "Library type whose Fortran modules are installed when both are built (SHARED STATIC)")
-  set_property (CACHE HDF5_INSTALL_MOD_FORTRAN PROPERTY STRINGS SHARED STATIC)
+  # HDF5_INSTALL_MOD_FORTRAN is STATIC. Intel Fortran on Windows keeps the
+  # earlier layout, where NO means "don't copy to include"; see
+  # fortran/CMakeLists.txt. Elsewhere NO means the default.
+  set (HDF5_INSTALL_MOD_FORTRAN "SHARED" CACHE STRING "Library type whose Fortran modules are installed when both are built (SHARED STATIC NO)")
+  set_property (CACHE HDF5_INSTALL_MOD_FORTRAN PROPERTY STRINGS SHARED STATIC NO)
   string (TOUPPER "${HDF5_INSTALL_MOD_FORTRAN}" HDF5_INSTALL_MOD_FORTRAN)
   if (NOT HDF5_INSTALL_MOD_FORTRAN MATCHES "^(SHARED|STATIC|NO)$")
-    message (WARNING "HDF5_INSTALL_MOD_FORTRAN=${HDF5_INSTALL_MOD_FORTRAN} is not SHARED or STATIC; using the default")
+    message (WARNING "HDF5_INSTALL_MOD_FORTRAN=${HDF5_INSTALL_MOD_FORTRAN} is not SHARED, STATIC or NO; using the default")
+  endif ()
+  set (HDF5_INSTALL_MOD_FORTRAN_NO OFF)
+  if (HDF5_INSTALL_MOD_FORTRAN STREQUAL "NO")
+    set (HDF5_INSTALL_MOD_FORTRAN_NO ON)
   endif ()
   if (NOT BUILD_SHARED_LIBS)
     set (HDF5_INSTALL_MOD_FORTRAN "STATIC")
