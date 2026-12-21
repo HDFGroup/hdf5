@@ -154,8 +154,15 @@ macro (H5_SET_LANG_SETTINGS)
   set (H5_FORTRAN_STATIC_LIB NO)
   if (HDF5_BUILD_FORTRAN)
     set (H5_FORTRAN_COMPILER "${CMAKE_Fortran_COMPILER} ${CMAKE_Fortran_COMPILER_VERSION}")
-    # Report where the modules are installed, not the build-tree directory
+    # Report where the modules are installed, not the build-tree directory.
+    # fortran/CMakeLists.txt sets the per-type directories, so they are not
+    # known yet when src/ configures H5build_settings.c.
     set (H5_FORTRAN_MODULE_DIR "${HDF5_INSTALL_MODULE_DIR}")
+    if (BUILD_SHARED_LIBS AND HDF5_INSTALL_MODULE_SHARED_DIR)
+      set (H5_FORTRAN_MODULE_DIR "${HDF5_INSTALL_MODULE_SHARED_DIR}")
+    elseif (HDF5_INSTALL_MODULE_STATIC_DIR)
+      set (H5_FORTRAN_MODULE_DIR "${HDF5_INSTALL_MODULE_STATIC_DIR}")
+    endif ()
     if (NOT IS_ABSOLUTE "${H5_FORTRAN_MODULE_DIR}")
       set (H5_FORTRAN_MODULE_DIR "${CMAKE_INSTALL_PREFIX}/${H5_FORTRAN_MODULE_DIR}")
     endif ()
