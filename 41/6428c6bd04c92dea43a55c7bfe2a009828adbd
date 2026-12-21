@@ -1,0 +1,35 @@
+docs/INSTALL_CMake.md
+  s_1ba6d9d99154bd::t_7ffebbcc4684a7 694
+java/cmake/HDF5JavaNativeBundles.cmake
+  s_1ba6d9d99154bd::t_506db6f66d11c5 9,22-31,82,134,136-138,141,151-155,158,162-169,171,195-198,204,206,245-248,254,256-259,285,288,295,302-303,307,330
+java/cmake/ffm-jextract-hdf5_h_2/README.txt
+  s_178ddb7e14a59d::t_a6e66fae9850a9 18
+java/cmake/ffm-jextract-hdf5_h_2/replacement.txt
+  s_178ddb7e14a59d::t_34775488b938ea 7-10,21,24-26,33-36
+java/hdf/hdf5lib/Hdf5NativeLoader.java
+  s_178ddb7e14a59d::t_1022b7a9cec185 37,48-50,81-86,196-222,243-244,259-271,329-331,335-336,352,369-374,376,382-383,385,392-458,472,491-492,511,543-544
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "416428c6bd04c92dea43a55c7bfe2a009828adbd",
+  "prompts": {},
+  "sessions": {
+    "s_178ddb7e14a59d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91156a3-7d42-449f-9987-b8b4d08ff11d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    },
+    "s_1ba6d9d99154bd": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f2cb0974-4a4d-47af-8711-167a2144d263",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
