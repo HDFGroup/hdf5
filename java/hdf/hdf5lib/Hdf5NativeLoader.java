@@ -236,12 +236,12 @@ public final class Hdf5NativeLoader {
         catch (UnsupportedOperationException | IllegalArgumentException err) {
             return; // no POSIX ownership and mode to check
         }
-        int uid             = (Integer)attrs.get("uid");
-        int mode            = (Integer)attrs.get("mode");
-        String owner        = Files.getOwner(parent).getName();
-        String group        = ((UserPrincipal)attrs.get("group")).getName();
-        long selfUid        = currentPosixUid();
-        String selfName     = (selfUid >= 0) ? null : currentUserName();
+        int uid         = (Integer)attrs.get("uid");
+        int mode        = (Integer)attrs.get("mode");
+        String owner    = Files.getOwner(parent).getName();
+        String group    = ((UserPrincipal)attrs.get("group")).getName();
+        long selfUid    = currentPosixUid();
+        String selfName = (selfUid >= 0) ? null : currentUserName();
         if (uid != 0 && selfUid < 0 && selfName == null)
             throw new IOException("cannot determine which user this JVM runs as, so temporary directory " +
                                   parent + " (owner " + owner + ") cannot be checked; set java.io.tmpdir "
