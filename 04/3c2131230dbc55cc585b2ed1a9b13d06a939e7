@@ -1,0 +1,29 @@
+.github/scripts/validate-maven-artifacts.sh
+  s_178ddb7e14a59d::t_fbfe5334836d81 429-436
+docs/INSTALL_CMake.md
+  s_178ddb7e14a59d::t_297d2b4b5271f4 96,684,723
+docs/doxygen/dox/cookbook/MavenArtifacts.dox
+  s_178ddb7e14a59d::t_225ae044ca7cc7 24,48,60
+java/hdf/hdf5lib/H5.java
+  s_178ddb7e14a59d::t_db50c0c696bb2c 325
+java/hdf/hdf5lib/Hdf5NativeLoader.java
+  s_178ddb7e14a59d::t_78aacdd59c7d73 244-249
+java/src-jni/hdf/hdf5lib/H5.java
+  s_178ddb7e14a59d::t_5d66736e38034f 323
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "043c2131230dbc55cc585b2ed1a9b13d06a939e7",
+  "prompts": {},
+  "sessions": {
+    "s_178ddb7e14a59d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e91156a3-7d42-449f-9987-b8b4d08ff11d",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
