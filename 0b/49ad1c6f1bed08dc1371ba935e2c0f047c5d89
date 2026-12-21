@@ -1,0 +1,21 @@
+docs/INSTALL_CMake_options.md
+  s_ebaae2d2637691::t_c4ab2daff55ad5 96,157
+release_docs/CHANGELOG.md
+  s_ebaae2d2637691::t_1bf2bfabdcb655 41-51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0b49ad1c6f1bed08dc1371ba935e2c0f047c5d89",
+  "prompts": {},
+  "sessions": {
+    "s_ebaae2d2637691": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06bdf192-d6fc-4a89-b54a-36fdacabbfb0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
