@@ -1497,8 +1497,13 @@ endif ()
 #-----------------------------------------------------------------------------
 # Generate the H5build_settings.c file, a source of the library in src/. It is
 # generated here, after the Fortran and C++ compilers and flags it reports
-# have been set.
+# have been set. BYTESEX is also used for libhdf5.settings.
 #-----------------------------------------------------------------------------
+if (H5_WORDS_BIGENDIAN)
+  set (BYTESEX big-endian)
+else ()
+  set (BYTESEX little-endian)
+endif ()
 H5_SET_LANG_SETTINGS ()
 configure_file (${HDF5_SRC_DIR}/H5build_settings.cmake.c.in ${HDF5_SRC_BINARY_DIR}/H5build_settings.c ESCAPE_QUOTES @ONLY)
 

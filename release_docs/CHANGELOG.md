@@ -213,9 +213,9 @@ Fixes GitHub issue #6757.
 
 ### Fixed missing Fortran and C++ compiler information in the build settings
 
-   The build settings compiled into the library had empty "Fortran Compiler" and "C++ Compiler" lines after a first CMake configure, and no compiler versions or C++ flags after later ones. `libhdf5.settings` had no Fortran compiler version, and both had empty "Fortran Flags" and "H5 Fortran Flags" lines. The settings were generated before, or outside, the directories that enable those languages. Both now report the compilers, their versions and the flags.
+   The build settings compiled into the library had empty "Fortran Compiler" and "C++ Compiler" lines after a first CMake configure, and no compiler versions or C++ flags after later ones. `libhdf5.settings` had no Fortran compiler version, and both had empty "Fortran Flags" and "H5 Fortran Flags" lines. The settings were generated before, or outside, the directories that enable those languages. Both now report the compilers, their versions and the flags. The "Byte sex" line of the compiled-in settings was empty as well and is now filled in.
 
-   Fixes GitHub issue #7023
+   Fixes GitHub issue #7023.
 
 ### Fixed an issue with library-private compile definitions being propagated to consuming projects
 

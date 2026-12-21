@@ -146,7 +146,8 @@ endmacro ()
 #    libhdf5.settings and H5build_settings. Values are left empty or NO when
 #    that language's library is not built. fortran/CMakeLists.txt sets the
 #    Fortran compiler and flags in the parent scope, because those variables
-#    are only visible in the directory that enables Fortran.
+#    are only visible in the directory that enables Fortran. Call the macro
+#    after the fortran/ and c++/ directories have been processed.
 macro (H5_SET_LANG_SETTINGS)
   set (H5_FORTRAN_MODULE_DIR "")
   set (H5_FORTRAN_SHARED_LIB NO)

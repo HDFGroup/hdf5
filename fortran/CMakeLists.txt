@@ -4,13 +4,6 @@ project (HDF5_F90 C Fortran)
 message (VERBOSE "Fortran compiler ID is ${CMAKE_Fortran_COMPILER_ID}")
 include (${HDF_CONFIG_DIR}/flags/HDFCompilerFortranFlags.cmake)
 include (${HDF_CONFIG_DIR}/HDF5UseFortran.cmake)
-
-# For libhdf5.settings and H5build_settings.c, which are configured at the top
-# level, where these Fortran variables are not visible
-set (H5_FORTRAN_COMPILER "${CMAKE_Fortran_COMPILER} ${CMAKE_Fortran_COMPILER_VERSION}" PARENT_SCOPE)
-set (H5_FORTRAN_FLAGS "${CMAKE_Fortran_FLAGS} ${HDF5_BUILD_MODE_Fortran_FLAGS}" PARENT_SCOPE)
-set (H5_FORTRAN_H5_FLAGS "${HDF5_CMAKE_Fortran_FLAGS}" PARENT_SCOPE)
-
 set (LINK_Fortran_LIBS ${LINK_LIBS})
 
 if (NOT H5_FORTRAN_HAVE_ISO_C_BINDING)
@@ -49,6 +42,12 @@ if (H5_HAVE_PARALLEL)
     set (CMAKE_EXE_LINKER_FLAGS "${MPI_Fortran_LINK_FLAGS} ${CMAKE_EXE_LINKER_FLAGS}")
   endif ()
 endif ()
+
+# For libhdf5.settings and H5build_settings.c, which are configured at the top
+# level, where these Fortran variables are not visible
+set (H5_FORTRAN_COMPILER "${CMAKE_Fortran_COMPILER} ${CMAKE_Fortran_COMPILER_VERSION}" PARENT_SCOPE)
+set (H5_FORTRAN_FLAGS "${CMAKE_Fortran_FLAGS} ${HDF5_BUILD_MODE_Fortran_FLAGS}" PARENT_SCOPE)
+set (H5_FORTRAN_H5_FLAGS "${HDF5_CMAKE_Fortran_FLAGS}" PARENT_SCOPE)
 
 #-----------------------------------------------------------------------------
 # Traverse source subdirectory
