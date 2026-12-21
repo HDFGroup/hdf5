@@ -12810,6 +12810,130 @@ test_dapl_values(hid_t fapl_id)
     if (gap_size != 123)
         TEST_ERROR;
 
+    /* Now try again after refreshing the datasets */
+    /* Close the dapls */
+    if (H5Pclose(dapl_id1) < 0)
+        TEST_ERROR;
+    dapl_id1 = -1;
+    if (H5Pclose(dapl_id2) < 0)
+        TEST_ERROR;
+    dapl_id2 = -1;
+
+    /* Refresh the datasets */
+    if (H5Drefresh(did1) < 0)
+        TEST_ERROR;
+    if (H5Drefresh(did2) < 0)
+        TEST_ERROR;
+
+    /* Get a data access property lists from the dataset */
+    if ((dapl_id1 = H5Dget_access_plist(did1)) < 0)
+        TEST_ERROR;
+    if ((dapl_id2 = H5Dget_access_plist(did2)) < 0)
+        TEST_ERROR;
+
+    /* Check the values from the dapls */
+    /* dapl 1 */
+    if (H5Pget_virtual_view(dapl_id1, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_FIRST_MISSING != view)
+        TEST_ERROR;
+    /* dapl 2 */
+    if (H5Pget_virtual_view(dapl_id2, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_LAST_AVAILABLE != view)
+        TEST_ERROR;
+    if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
+        FAIL_STACK_ERROR;
+    if (gap_size != 123)
+        TEST_ERROR;
+
+    /* Now try again after reopening the file in read-only mode */
+    /* Close the dapls, datasets and file */
+    if (H5Dclose(did1) < 0)
+        TEST_ERROR;
+    did1 = -1;
+    if (H5Dclose(did2) < 0)
+        TEST_ERROR;
+    did2 = -1;
+    if (H5Fclose(fid) < 0)
+        TEST_ERROR;
+    fid = -1;
+
+    /* Reopen file and datasets */
+    if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl_id)) < 0)
+        TEST_ERROR;
+    if ((did1 = H5Dopen2(fid, "dset1", dapl_id1)) < 0)
+        TEST_ERROR;
+    if ((did2 = H5Dopen2(fid, "dset2", dapl_id2)) < 0)
+        TEST_ERROR;
+
+    /* Close the dapls */
+    if (H5Pclose(dapl_id1) < 0)
+        TEST_ERROR;
+    dapl_id1 = -1;
+    if (H5Pclose(dapl_id2) < 0)
+        TEST_ERROR;
+    dapl_id2 = -1;
+
+    /* Get a data access property lists from the dataset */
+    if ((dapl_id1 = H5Dget_access_plist(did1)) < 0)
+        TEST_ERROR;
+    if ((dapl_id2 = H5Dget_access_plist(did2)) < 0)
+        TEST_ERROR;
+
+    /* Check the values from the dapls */
+    /* dapl 1 */
+    if (H5Pget_virtual_view(dapl_id1, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_FIRST_MISSING != view)
+        TEST_ERROR;
+    /* dapl 2 */
+    if (H5Pget_virtual_view(dapl_id2, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_LAST_AVAILABLE != view)
+        TEST_ERROR;
+    if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
+        FAIL_STACK_ERROR;
+    if (gap_size != 123)
+        TEST_ERROR;
+
+    /* Now try again after refreshing the datasets */
+    /* Close the dapls */
+    if (H5Pclose(dapl_id1) < 0)
+        TEST_ERROR;
+    dapl_id1 = -1;
+    if (H5Pclose(dapl_id2) < 0)
+        TEST_ERROR;
+    dapl_id2 = -1;
+
+    /* Refresh the datasets */
+    if (H5Drefresh(did1) < 0)
+        TEST_ERROR;
+    if (H5Drefresh(did2) < 0)
+        TEST_ERROR;
+
+    /* Get a data access property lists from the dataset */
+    if ((dapl_id1 = H5Dget_access_plist(did1)) < 0)
+        TEST_ERROR;
+    if ((dapl_id2 = H5Dget_access_plist(did2)) < 0)
+        TEST_ERROR;
+
+    /* Check the values from the dapls */
+    /* dapl 1 */
+    if (H5Pget_virtual_view(dapl_id1, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_FIRST_MISSING != view)
+        TEST_ERROR;
+    /* dapl 2 */
+    if (H5Pget_virtual_view(dapl_id2, &view) < 0)
+        TEST_ERROR;
+    if (H5D_VDS_LAST_AVAILABLE != view)
+        TEST_ERROR;
+    if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
+        FAIL_STACK_ERROR;
+    if (gap_size != 123)
+        TEST_ERROR;
+
     /* Close everything */
     if (H5Sclose(vds_sid) < 0)
         FAIL_STACK_ERROR;
