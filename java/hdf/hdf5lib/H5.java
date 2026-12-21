@@ -322,7 +322,7 @@ public class H5 implements java.io.Serializable {
      *
      *  load native library
      */
-    public static void loadH5Lib()
+    public static synchronized void loadH5Lib()
     {
         // Make sure that the library is loaded only once
         if (isLibraryLoaded)

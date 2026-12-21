@@ -93,7 +93,7 @@ cmake --list-presets
 * **Java Builds:**
   * `ci-StdShar-GNUC-Java-FFM`     (Java FFM bindings - GCC)
   * `ci-StdShar-GNUC-Java-JNI`     (Java JNI bindings - GCC)
-* **Maven Deployment (JNI default - Java 8+):**
+* **Maven Deployment (JNI default - Java 11+):**
   * `ci-MinShar-GNUC-Maven-Snapshot`               (JNI snapshots for Maven)
   * `ci-MinShar-GNUC-Maven`                        (JNI release for Maven)
 * **Maven Deployment (FFM optional - Java 25+):**
@@ -681,7 +681,7 @@ See [INSTALL_CMake_options](./INSTALL_CMake_options.md).
 #### Java Implementation Selection (as of HDF5 2.0)
 
 HDF5 Java bindings support two native interface implementations:
-- JNI (Java Native Interface). Default, works with Java 8+, production-stable.
+- JNI (Java Native Interface). Default, works with Java 11+, production-stable.
 - FFM (Foreign Function & Memory). Optional, requires Java 25+, modern native access.
 
 Maven Artifacts:
@@ -720,7 +720,7 @@ Or use the Maven-enabled CMake presets (recommended):
 
 ```bash
 # Minimal build for Java artifacts only (recommended for Maven deployment)
-# Linux (GCC) - JNI (default, Java 8+):
+# Linux (GCC) - JNI (default, Java 11+):
 cmake --workflow --preset ci-MinShar-GNUC-Maven --fresh          # JNI Release
 cmake --workflow --preset ci-MinShar-GNUC-Maven-Snapshot --fresh # JNI Snapshot
 

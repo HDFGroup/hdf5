@@ -426,8 +426,14 @@ read_simulation_coordinates() {
         hdf5-java | hdf5-java-ffm | hdf5-java-jni) jar_stem="jarhdf5" ;;
     esac
 
-    # Find the JAR for this POM (parenthesize -o so -maxdepth applies to all names)
-    sim_jar_file=$(find "$(dirname "${pom_file}")" -maxdepth 2 \( -name "${jar_stem}-${sim_version}.jar" -o -name "${jar_stem}-${sim_version}-*.jar" -o -name "${jar_stem}-*.jar" \) ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | head -1)
+    # Find the JAR for this POM. The classified JAR is the one that gets deployed, so prefer it
+    # to the unclassified copy CMake also writes, and to any other version
+    local jar_pattern
+    sim_jar_file=""
+    for jar_pattern in "${jar_stem}-${sim_version}-*.jar" "${jar_stem}-${sim_version}.jar" "${jar_stem}-*.jar"; do
+        sim_jar_file=$(find "$(dirname "${pom_file}")" -maxdepth 2 -name "${jar_pattern}" ! -name "*-sources.jar" ! -name "*-javadoc.jar" 2>/dev/null | sort | head -1)
+        [[ -n "${sim_jar_file}" ]] && break
+    done
 
     # Platform classifier from <name>-<version>-<classifier>.jar
     sim_classifier=""

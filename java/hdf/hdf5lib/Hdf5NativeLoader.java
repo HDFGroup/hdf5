@@ -241,7 +241,12 @@ public final class Hdf5NativeLoader {
         String owner        = Files.getOwner(parent).getName();
         String group        = ((UserPrincipal)attrs.get("group")).getName();
         long selfUid        = currentPosixUid();
-        boolean ownedBySelf = uid == 0 || (selfUid >= 0 ? uid == selfUid : owner.equals(currentUserName()));
+        String selfName     = (selfUid >= 0) ? null : currentUserName();
+        if (uid != 0 && selfUid < 0 && selfName == null)
+            throw new IOException("cannot determine which user this JVM runs as, so temporary directory " +
+                                  parent + " (owner " + owner + ") cannot be checked; set java.io.tmpdir "
+                                  + "to a directory owned by root, such as /tmp");
+        boolean ownedBySelf = uid == 0 || (selfUid >= 0 ? uid == selfUid : owner.equals(selfName));
         boolean sticky      = (mode & 01000) != 0;
         boolean worldWrite  = (mode & 0002) != 0;
         boolean groupWrite  = (mode & 0020) != 0 && !(uid != 0 && group.equals(owner));

@@ -21,7 +21,7 @@ HDF5 provides Java API artifacts and platform-specific native bundles:
 <tr><th>Artifact ID</th><th>Java Version</th><th>Description</th><th>Status</th></tr>
 <tr>
   <td><strong>hdf5-java-jni</strong></td>
-  <td>Java 8+</td>
+  <td>Java 11+</td>
   <td>JNI implementation (default)</td>
   <td>Production-ready</td>
 </tr>
@@ -45,7 +45,7 @@ HDF5 provides Java API artifacts and platform-specific native bundles:
 </tr>
 <tr>
   <td><strong>hdf5-java-examples</strong></td>
-  <td>Java 8+</td>
+  <td>Java 11+</td>
   <td>example programs</td>
   <td>Platform-independent</td>
 </tr>
@@ -57,7 +57,7 @@ The HDF5 SZIP filter is exposed through <code>H5Pset_szip</code> and uses the li
 
 <em>Note: FFM will become the default implementation in the next major HDF5 release.</em>
 
-\subsection subsec_maven_jni Using JNI Implementation (Java 8+)
+\subsection subsec_maven_jni Using JNI Implementation (Java 11+)
 
 \par Basic Usage
 Add the following dependency to your <code>pom.xml</code>:
