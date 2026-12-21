@@ -488,7 +488,7 @@ public final class Hdf5NativeLoader {
     {
         if (!attemptedSzip) {
             attemptedSzip = true;
-            loadedSzip   = !skipBundledLoad() && loadBundled(NATIVE_INDEX, "aec") != null &&
+            loadedSzip    = !skipBundledLoad() && loadBundled(NATIVE_INDEX, "aec") != null &&
                          loadBundled(NATIVE_INDEX, "sz") != null;
         }
         return loadedSzip;
