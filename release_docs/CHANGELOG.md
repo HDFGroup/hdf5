@@ -83,6 +83,12 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a buffer overflow in `H5Iget_name()` and `H5Rget_obj_name()` with a one-byte buffer
+
+   If the library had to search for the name of an object, for example for objects opened
+   with `H5Oopen_by_token()`, the whole name was written to the buffer if its size was one
+   byte.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
