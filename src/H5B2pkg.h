@@ -95,6 +95,16 @@
      /* Header specific fields */ /* <none> */                                                               \
     )
 
+/* Size of a v2 B-tree internal node on disk */
+/* (prefix header + records + child pointer triplets, including trailing checksum) */
+#define H5B2_INT_NODE_SIZE(hdr, depth, nrec)                                                                 \
+    ((size_t)H5B2_INT_PREFIX_SIZE + ((size_t)(nrec) * (hdr)->rrec_size) +                                    \
+     (((size_t)(nrec) + 1) * H5B2_INT_POINTER_SIZE(hdr, depth)))
+
+/* Size of a v2 B-tree leaf node on disk */
+/* (prefix header + records, including trailing checksum) */
+#define H5B2_LEAF_NODE_SIZE(hdr, nrec) ((size_t)H5B2_LEAF_PREFIX_SIZE + ((size_t)(nrec) * (hdr)->rrec_size))
+
 /* Macro to retrieve pointer to i'th native record for native record buffer */
 #define H5B2_NAT_NREC(b, hdr, idx) ((b) + (hdr)->nat_off[(idx)])
 
@@ -263,11 +273,12 @@ typedef struct H5B2_hdr_cache_ud_t {
 
 /* Callback info for loading a v2 B-tree internal node into the cache */
 typedef struct H5B2_internal_cache_ud_t {
-    H5F_t      *f;      /* File that v2 b-tree header is within */
-    H5B2_hdr_t *hdr;    /* v2 B-tree header */
-    void       *parent; /* Flush dependency parent */
-    uint16_t    nrec;   /* Number of records in node to load */
-    uint16_t    depth;  /* Depth of node to load */
+    H5F_t      *f;        /* File that v2 b-tree header is within */
+    H5B2_hdr_t *hdr;      /* v2 B-tree header */
+    void       *parent;   /* Flush dependency parent */
+    uint16_t    nrec;     /* Number of records in node to load */
+    uint16_t    depth;    /* Depth of node to load */
+    hsize_t     all_nrec; /* Records in node and below, from parent (HSIZE_UNDEF if unknown) */
 } H5B2_internal_cache_ud_t;
 
 /* Callback info for loading a v2 B-tree leaf node into the cache */
