@@ -134,25 +134,41 @@ validate_jar_file() {
     # JNI builds have single JAR with hdf/hdf5lib/* classes
 
     if [[ "${jar_basename}" == hdf5-native-* ]] || [[ "${jar_basename}" == hdf5-jni-native-* ]]; then
-        # Each library is stored under the name System.mapLibraryName gives it
-        local main_lib
+        # Each JAR lists its libraries as <role>=<file name> in
+        # natives/hdf5/<platform>/<artifactId>.properties, where Hdf5NativeLoader gets the names from
+        local index_name main_role index_file
         if [[ "${jar_basename}" == hdf5-native-* ]]; then
-            main_lib=$(find "${temp_dir}/natives" -type f \( -name "libhdf5.so" -o -name "libhdf5.dylib" -o -name "hdf5.dll" \) 2>/dev/null | head -1)
+            index_name="hdf5-native.properties"
+            main_role="hdf5"
         else
-            main_lib=$(find "${temp_dir}/natives" -type f \( -name "libhdf5_java.so" -o -name "libhdf5_java.dylib" -o -name "hdf5_java.dll" \) 2>/dev/null | head -1)
+            index_name="hdf5-jni-native.properties"
+            main_role="hdf5_java"
         fi
-        if [[ -z "${main_lib}" ]]; then
-            add_error "Native bundle JAR missing its library under natives/hdf5/<platform>/: ${jar_basename}"
+        index_file=""
+        if [[ -d "${temp_dir}/natives/hdf5" ]]; then
+            index_file=$(find "${temp_dir}/natives/hdf5" -mindepth 2 -maxdepth 2 -type f -name "${index_name}" | head -1)
+        fi
+        if [[ -z "${index_file}" ]]; then
+            add_error "Native bundle JAR has no natives/hdf5/<platform>/${index_name}: ${jar_basename}"
         else
-            log_info "Found native library in bundle: $(basename "${main_lib}")"
-        fi
-        if [[ "${jar_basename}" == hdf5-native-* ]]; then
-            # zlib and libaec are bundled when libhdf5 links them as shared libraries; libsz needs libaec
-            local mapped_libsz mapped_libaec
-            mapped_libsz=$(find "${temp_dir}/natives" -type f \( -name "libsz.so" -o -name "libsz.dylib" -o -name "sz.dll" -o -name "szip.dll" \) 2>/dev/null | head -1)
-            mapped_libaec=$(find "${temp_dir}/natives" -type f \( -name "libaec.so" -o -name "libaec.dylib" -o -name "aec.dll" \) 2>/dev/null | head -1)
-            if [[ -n "${mapped_libsz}" && -z "${mapped_libaec}" ]] || [[ -z "${mapped_libsz}" && -n "${mapped_libaec}" ]]; then
-                add_error "hdf5-native JAR has only one of libsz/libaec under natives/hdf5/<platform>/"
+            local natives_dir role lib_name roles=" "
+            natives_dir=$(dirname "${index_file}")
+            while IFS='=' read -r role lib_name; do
+                [[ -z "${role}" || "${role}" == \#* ]] && continue
+                lib_name="${lib_name%$'\r'}"
+                roles+="${role} "
+                if [[ -f "${natives_dir}/${lib_name}" ]]; then
+                    log_info "Found native library in bundle: ${role} = ${lib_name}"
+                else
+                    add_error "${jar_basename}: ${index_name} lists ${lib_name} for ${role}, which is not in the JAR"
+                fi
+            done < "${index_file}"
+            if [[ "${roles}" != *" ${main_role} "* ]]; then
+                add_error "${jar_basename}: ${index_name} has no entry for ${main_role}"
+            fi
+            # libsz is libaec's szip-compatible API and cannot load without libaec
+            if [[ "${roles}" == *" sz "* && "${roles}" != *" aec "* ]] || [[ "${roles}" != *" sz "* && "${roles}" == *" aec "* ]]; then
+                add_error "${jar_basename}: ${index_name} has only one of sz/aec"
             fi
         fi
         rm -rf "${temp_dir}"

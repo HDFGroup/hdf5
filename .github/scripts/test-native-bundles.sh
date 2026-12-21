@@ -9,6 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ARTIFACTS_DIR="${1:?usage: $0 <maven-artifacts-dir>}"
+# The script changes directory before it reads the JARs
+ARTIFACTS_DIR="$(cd "$ARTIFACTS_DIR" && pwd)"
 
 # Java on Windows needs native paths and ';' as the classpath separator
 SEP=":"
@@ -45,16 +47,19 @@ for jar in "$NATIVE_JAR" "$JNI_JAR"; do
   (cd "$RPATH_DIR" && jar xf "$(to_java_path "$jar")")
 done
 
-# hdf5-native carries zlib / libaec + libsz when libhdf5 links them as shared libraries
-has_bundled() {
-  find "$RPATH_DIR/natives" -type f -name "$1" | grep . >/dev/null
-}
+# hdf5-native carries zlib / libaec + libsz when libhdf5 links them as shared libraries, and
+# lists every library it carries in hdf5-native.properties
+NATIVE_INDEX="$(find "$RPATH_DIR/natives" -type f -name 'hdf5-native.properties' | head -1)"
+if [[ -z "$NATIVE_INDEX" ]]; then
+  echo "ERROR: $(basename "$NATIVE_JAR") has no hdf5-native.properties" >&2
+  exit 1
+fi
 EXPECT_ZLIB=false
 EXPECT_SZIP=false
-if has_bundled 'libz.so' || has_bundled 'libz.dylib' || has_bundled 'z.dll' || has_bundled 'zlib*.dll'; then
+if grep '^zlib=' "$NATIVE_INDEX" >/dev/null; then
   EXPECT_ZLIB=true
 fi
-if has_bundled 'libsz.so' || has_bundled 'libsz.dylib' || has_bundled 'sz.dll' || has_bundled 'szip.dll'; then
+if grep '^sz=' "$NATIVE_INDEX" >/dev/null; then
   EXPECT_SZIP=true
 fi
 

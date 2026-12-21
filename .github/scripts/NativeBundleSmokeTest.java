@@ -80,8 +80,17 @@ public class NativeBundleSmokeTest {
     private static UserPrincipal currentUser() throws Exception
     {
         UserPrincipalLookupService lookup = FileSystems.getDefault().getUserPrincipalLookupService();
-        String user                       = System.getProperty("user.name");
-        String domain                     = System.getenv("USERDOMAIN");
+        String account                    = ProcessHandle.current().info().user().orElse(null);
+        if (account != null) {
+            try {
+                return lookup.lookupPrincipalByName(account);
+            }
+            catch (Exception err) {
+                // fall back to the environment
+            }
+        }
+        String user   = System.getenv("USERNAME");
+        String domain = System.getenv("USERDOMAIN");
         if (domain != null && !domain.isEmpty()) {
             try {
                 return lookup.lookupPrincipalByName(domain + "\\" + user);

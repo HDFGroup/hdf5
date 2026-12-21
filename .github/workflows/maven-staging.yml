@@ -12,6 +12,10 @@ on:
       - 'HDF5Examples/JAVA/**'
       - '.github/workflows/maven-*.yml'
       - '.github/workflows/java-examples-*.yml'
+      - '.github/actions/setup-jextract/**'
+      - '.github/scripts/*maven*'
+      - '.github/scripts/test-native-bundles.sh'
+      - '.github/scripts/NativeBundleSmokeTest.java'
       - 'CMakePresets.json'
       - '**/CMakeLists.txt'
       - 'java/hdf/hdf5lib/pom.xml.in'
@@ -115,7 +119,7 @@ jobs:
           # For pull requests, check changed files
           if [ -n "$BASE_REF" ]; then
             git fetch origin "$BASE_REF"
-            MAVEN_FILES=$(git diff --name-only "origin/$BASE_REF...HEAD" | grep -E "(java/hdf/hdf5lib/|java/src-jni/|java/cmake/|java/lib/|HDF5Examples/JAVA/|maven|pom\.xml|CMakePresets\.json)" || true)
+            MAVEN_FILES=$(git diff --name-only "origin/$BASE_REF...HEAD" | grep -E "(java/CMakeLists\.txt|java/hdf/hdf5lib/|java/src-jni/|java/cmake/|java/lib/|HDF5Examples/JAVA/|maven|pom\.xml|CMakePresets\.json|\.github/actions/setup-jextract/|\.github/scripts/(test-native-bundles\.sh|NativeBundleSmokeTest\.java))" || true)
           else
             # Fallback: assume changes if base_ref not available
             MAVEN_FILES="true"
@@ -656,7 +660,8 @@ jobs:
             VERIFICATION_FAILED=true
           else
             NATIVE_LIST=$(jar tf "$NATIVE_JAR")
-            for lib in 'libhdf5\.so|libhdf5\.dylib|hdf5\.dll' \
+            for lib in 'hdf5-native\.properties' \
+                       'libhdf5\.so|libhdf5\.dylib|hdf5\.dll' \
                        'libz\.so|libz\.dylib|z\.dll|zlib\.dll|zlib1\.dll' \
                        'libaec\.so|libaec\.dylib|aec\.dll' \
                        'libsz\.so|libsz\.dylib|sz\.dll|szip\.dll'; do
@@ -1392,7 +1397,7 @@ jobs:
         if: steps.test-examples-unix.outcome == 'failure' || steps.test-examples-unix.outputs.test-status == 'FAILED' || steps.test-examples-windows.outputs.test-status == 'FAILED'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: java-examples-staging-failure-${{ matrix.platform }}-${{ github.run_id }}
+          name: java-examples-staging-failure-${{ matrix.artifact-suffix }}-${{ github.run_id }}
           path: |
             /tmp/*.out
             *.out
