@@ -170,6 +170,9 @@ done:
  *
  * Purpose:     Refreshes all buffers associated with an object.
  *
+ *              A direct pointer to the object will be placed in *obj_ptr
+ *              if obj_ptr is not NULL and the object was reopened.
+ *
  * Note:	This is based on the original H5O_refresh_metadata() but
  *	        is split into 2 routines.
  *	        This is done so that H5Fstart_swmr_write() can use these
