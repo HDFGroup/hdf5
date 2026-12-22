@@ -1,0 +1,21 @@
+fortran/src/CMakeLists.txt
+  s_ebaae2d2637691::t_889038c4ab0fdb 385,422
+hl/fortran/src/CMakeLists.txt
+  s_ebaae2d2637691::t_57148b9255165f 215,249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "496517539d1d3875e6bc7cdb430142f80385bc99",
+  "prompts": {},
+  "sessions": {
+    "s_ebaae2d2637691": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06bdf192-d6fc-4a89-b54a-36fdacabbfb0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
