@@ -5272,64 +5272,122 @@ H5T_get_size(const H5T_t *dt)
     FUNC_LEAVE_NOAPI(dt->shared->size)
 } /* end H5T_get_size() */
 
+/* Number of comparison frames kept on the C stack before spilling to the heap */
+#define H5T_CMP_INLINE 16
+
+/* Where a comparison frame is in the comparison of its two datatypes */
+typedef enum {
+    H5T_CMP_START,   /* Nothing compared yet */
+    H5T_CMP_LEVEL,   /* Parent types compared equal; compare the class specific fields */
+    H5T_CMP_MEMBERS, /* Comparing compound members; 'u' is the next member */
+    H5T_CMP_DONE     /* Equal so far and nothing left to do; frame only needs to be released */
+} H5T_cmp_phase_t;
+
+/* One pair of datatypes being compared by H5T_cmp() */
+typedef struct H5T_cmp_frame_t {
+    const H5T_t    *dt1, *dt2;   /* Datatypes being compared */
+    unsigned       *idx1, *idx2; /* Name sorted member indices (compound, enum), owned by the frame */
+    unsigned        u;           /* Next compound member to compare */
+    H5T_cmp_phase_t phase;       /* Progress through the comparison */
+} H5T_cmp_frame_t;
+
+/* Growable stack of comparison frames */
+typedef struct H5T_cmp_stack_t {
+    H5T_cmp_frame_t *stack;                        /* Active storage (inline_stack or heap) */
+    size_t           n;                            /* Frames in use */
+    size_t           nalloc;                       /* Frames available */
+    H5T_cmp_frame_t  inline_stack[H5T_CMP_INLINE]; /* Initial storage */
+} H5T_cmp_stack_t;
+
+/* Releases the frame on top of the stack, including its index arrays */
+static void
+H5T__cmp_pop(H5T_cmp_stack_t *s)
+{
+    H5T_cmp_frame_t *f = &s->stack[--s->n];
+
+    H5MM_xfree(f->idx1);
+    H5MM_xfree(f->idx2);
+    f->idx1 = f->idx2 = NULL;
+}
+
+/* Releases every frame still on the stack, then the heap storage */
+static void
+H5T__cmp_stack_free(H5T_cmp_stack_t *s)
+{
+    while (s->n > 0)
+        H5T__cmp_pop(s);
+    if (s->stack != s->inline_stack)
+        H5MM_free(s->stack);
+    s->stack = s->inline_stack;
+}
+
+static herr_t
+H5T__cmp_push(H5T_cmp_stack_t *s, const H5T_t *dt1, const H5T_t *dt2)
+{
+    H5T_cmp_frame_t *f;
+    herr_t           ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    if (s->n == s->nalloc) {
+        H5T_cmp_frame_t *new_stack;
+        size_t           new_size;
+
+        if (s->nalloc > SIZE_MAX / (2 * sizeof(H5T_cmp_frame_t)))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype comparison stack too large");
+        new_size = 2 * s->nalloc * sizeof(H5T_cmp_frame_t);
+
+        if (s->stack == s->inline_stack) {
+            if (NULL == (new_stack = (H5T_cmp_frame_t *)H5MM_malloc(new_size)))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
+                            "memory allocation failed for datatype comparison stack");
+            memcpy((void *)new_stack, (const void *)s->inline_stack, s->n * sizeof(H5T_cmp_frame_t));
+        }
+        else if (NULL == (new_stack = (H5T_cmp_frame_t *)H5MM_realloc((void *)s->stack, new_size)))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
+                        "memory allocation failed for datatype comparison stack");
+        s->stack = new_stack;
+        s->nalloc *= 2;
+    }
+
+    f        = &s->stack[s->n++];
+    f->dt1   = dt1;
+    f->dt2   = dt2;
+    f->idx1  = NULL;
+    f->idx2  = NULL;
+    f->u     = 0;
+    f->phase = H5T_CMP_START;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
 /*-------------------------------------------------------------------------
- * Function:  H5T_cmp
+ * Function:  H5T__cmp_level
  *
- * Purpose:   Compares two data types.
+ * Purpose:   Compares the class specific fields of the two datatypes of
+ *            frame 'f', after their type, size and (equal) parent types
+ *            have been compared.  Never descends into another datatype:
+ *            for compound types it sets 'f->phase' to H5T_CMP_MEMBERS and
+ *            H5T_cmp() compares the members.
  *
- * Return:    Success:    0 if DT1 and DT2 are equal.
- *                       <0 if DT1 is less than DT2.
- *                       >0 if DT1 is greater than DT2.
- *
- *            Failure:    0, never fails
+ * Return:    Same convention as H5T_cmp() for the fields compared here.
+ *            On allocation failure it returns 0, as the recursive version
+ *            did for that level, and 'f->phase' stays H5T_CMP_DONE.
  *
  *-------------------------------------------------------------------------
  */
-int
-H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
+static int
+H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
 {
-    unsigned *idx1 = NULL, *idx2 = NULL;
-    size_t    base_size;
-    bool      swapped;
-    unsigned  u;
-    int       tmp;
-    int       ret_value = 0;
+    const H5T_t *dt1 = f->dt1, *dt2 = f->dt2;
+    size_t       base_size;
+    bool         swapped;
+    unsigned     u;
+    int          tmp;
+    int          ret_value = 0;
 
-    FUNC_ENTER_NOAPI(0)
-
-    /* Sanity check */
-    assert(dt1);
-    assert(dt2);
-
-    /* the easy case */
-    if (dt1 == dt2)
-        HGOTO_DONE(0);
-
-    assert(dt1->shared);
-    assert(dt2->shared);
-
-    /* compare */
-    if (dt1->shared->type < dt2->shared->type)
-        HGOTO_DONE(-1);
-    if (dt1->shared->type > dt2->shared->type)
-        HGOTO_DONE(1);
-
-    if (dt1->shared->size < dt2->shared->size)
-        HGOTO_DONE(-1);
-    if (dt1->shared->size > dt2->shared->size)
-        HGOTO_DONE(1);
-
-    if (dt1->shared->parent && !dt2->shared->parent)
-        HGOTO_DONE(-1);
-    if (!dt1->shared->parent && dt2->shared->parent)
-        HGOTO_DONE(1);
-    if (dt1->shared->parent) {
-        tmp = H5T_cmp(dt1->shared->parent, dt2->shared->parent, superset);
-        if (tmp < 0)
-            HGOTO_DONE(-1);
-        if (tmp > 0)
-            HGOTO_DONE(1);
-    } /* end if */
+    FUNC_ENTER_PACKAGE
 
     switch (dt1->shared->type) {
         case H5T_COMPOUND:
@@ -5344,11 +5402,11 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                 HGOTO_DONE(1);
 
             /* Build an index for each type so the names are sorted */
-            if (NULL == (idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.compnd.nmembs * sizeof(unsigned))) ||
-                NULL == (idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.compnd.nmembs * sizeof(unsigned))))
+            if (NULL == (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.compnd.nmembs * sizeof(unsigned))) ||
+                NULL == (f->idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.compnd.nmembs * sizeof(unsigned))))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
             for (u = 0; u < dt1->shared->u.compnd.nmembs; u++)
-                idx1[u] = idx2[u] = u;
+                f->idx1[u] = f->idx2[u] = u;
             if (dt1->shared->u.enumer.nmembs > 1) {
                 int i;
 
@@ -5356,11 +5414,11 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     int j;
 
                     for (j = 0, swapped = false; j < i; j++)
-                        if (strcmp(dt1->shared->u.compnd.memb[idx1[j]].name,
-                                   dt1->shared->u.compnd.memb[idx1[j + 1]].name) > 0) {
-                            unsigned tmp_idx = idx1[j];
-                            idx1[j]          = idx1[j + 1];
-                            idx1[j + 1]      = tmp_idx;
+                        if (strcmp(dt1->shared->u.compnd.memb[f->idx1[j]].name,
+                                   dt1->shared->u.compnd.memb[f->idx1[j + 1]].name) > 0) {
+                            unsigned tmp_idx = f->idx1[j];
+                            f->idx1[j]          = f->idx1[j + 1];
+                            f->idx1[j + 1]      = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5368,11 +5426,11 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     int j;
 
                     for (j = 0, swapped = false; j < i; j++)
-                        if (strcmp(dt2->shared->u.compnd.memb[idx2[j]].name,
-                                   dt2->shared->u.compnd.memb[idx2[j + 1]].name) > 0) {
-                            unsigned tmp_idx = idx2[j];
-                            idx2[j]          = idx2[j + 1];
-                            idx2[j + 1]      = tmp_idx;
+                        if (strcmp(dt2->shared->u.compnd.memb[f->idx2[j]].name,
+                                   dt2->shared->u.compnd.memb[f->idx2[j + 1]].name) > 0) {
+                            unsigned tmp_idx = f->idx2[j];
+                            f->idx2[j]          = f->idx2[j + 1];
+                            f->idx2[j + 1]      = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5382,40 +5440,17 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
             /* I don't quite trust the code above yet :-)  --RPM */
             if (dt1->shared->u.compnd.nmembs > 0) {
                 for (u = 0; u < dt1->shared->u.compnd.nmembs - 1; u++) {
-                    assert(strcmp(dt1->shared->u.compnd.memb[idx1[u]].name,
-                                  dt1->shared->u.compnd.memb[idx1[u + 1]].name));
-                    assert(strcmp(dt2->shared->u.compnd.memb[idx2[u]].name,
-                                  dt2->shared->u.compnd.memb[idx2[u + 1]].name));
+                    assert(strcmp(dt1->shared->u.compnd.memb[f->idx1[u]].name,
+                                  dt1->shared->u.compnd.memb[f->idx1[u + 1]].name));
+                    assert(strcmp(dt2->shared->u.compnd.memb[f->idx2[u]].name,
+                                  dt2->shared->u.compnd.memb[f->idx2[u + 1]].name));
                 }
             }
 #endif
 
-            /* Compare the members */
-            for (u = 0; u < dt1->shared->u.compnd.nmembs; u++) {
-                tmp = strcmp(dt1->shared->u.compnd.memb[idx1[u]].name,
-                             dt2->shared->u.compnd.memb[idx2[u]].name);
-                if (tmp < 0)
-                    HGOTO_DONE(-1);
-                if (tmp > 0)
-                    HGOTO_DONE(1);
-
-                if (dt1->shared->u.compnd.memb[idx1[u]].offset < dt2->shared->u.compnd.memb[idx2[u]].offset)
-                    HGOTO_DONE(-1);
-                if (dt1->shared->u.compnd.memb[idx1[u]].offset > dt2->shared->u.compnd.memb[idx2[u]].offset)
-                    HGOTO_DONE(1);
-
-                if (dt1->shared->u.compnd.memb[idx1[u]].size < dt2->shared->u.compnd.memb[idx2[u]].size)
-                    HGOTO_DONE(-1);
-                if (dt1->shared->u.compnd.memb[idx1[u]].size > dt2->shared->u.compnd.memb[idx2[u]].size)
-                    HGOTO_DONE(1);
-
-                tmp = H5T_cmp(dt1->shared->u.compnd.memb[idx1[u]].type,
-                              dt2->shared->u.compnd.memb[idx2[u]].type, superset);
-                if (tmp < 0)
-                    HGOTO_DONE(-1);
-                if (tmp > 0)
-                    HGOTO_DONE(1);
-            }
+            /* The members (and the descent into their types) are handled by H5T_cmp() */
+            f->phase = H5T_CMP_MEMBERS;
+            f->u     = 0;
             break;
 
         case H5T_ENUM:
@@ -5440,28 +5475,28 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
             } /* end else */
 
             /* Build an index for each type so the names are sorted */
-            if (NULL == (idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.enumer.nmembs * sizeof(unsigned))) ||
-                NULL == (idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.enumer.nmembs * sizeof(unsigned))))
+            if (NULL == (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.enumer.nmembs * sizeof(unsigned))) ||
+                NULL == (f->idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.enumer.nmembs * sizeof(unsigned))))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
             for (u = 0; u < dt1->shared->u.enumer.nmembs; u++)
-                idx1[u] = u;
+                f->idx1[u] = u;
             if (dt1->shared->u.enumer.nmembs > 1) {
                 int i;
                 for (i = (int)dt1->shared->u.enumer.nmembs - 1, swapped = true; swapped && i >= 0; --i) {
                     int j;
 
                     for (j = 0, swapped = false; j < i; j++)
-                        if (strcmp(dt1->shared->u.enumer.name[idx1[j]],
-                                   dt1->shared->u.enumer.name[idx1[j + 1]]) > 0) {
-                            unsigned tmp_idx = idx1[j];
-                            idx1[j]          = idx1[j + 1];
-                            idx1[j + 1]      = tmp_idx;
+                        if (strcmp(dt1->shared->u.enumer.name[f->idx1[j]],
+                                   dt1->shared->u.enumer.name[f->idx1[j + 1]]) > 0) {
+                            unsigned tmp_idx = f->idx1[j];
+                            f->idx1[j]          = f->idx1[j + 1];
+                            f->idx1[j + 1]      = tmp_idx;
                             swapped          = true;
                         }
                 }
             }
             for (u = 0; u < dt2->shared->u.enumer.nmembs; u++)
-                idx2[u] = u;
+                f->idx2[u] = u;
             if (dt2->shared->u.enumer.nmembs > 1) {
                 int i;
 
@@ -5469,11 +5504,11 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     int j;
 
                     for (j = 0, swapped = false; j < i; j++)
-                        if (strcmp(dt2->shared->u.enumer.name[idx2[j]],
-                                   dt2->shared->u.enumer.name[idx2[j + 1]]) > 0) {
-                            unsigned tmp_idx = idx2[j];
-                            idx2[j]          = idx2[j + 1];
-                            idx2[j + 1]      = tmp_idx;
+                        if (strcmp(dt2->shared->u.enumer.name[f->idx2[j]],
+                                   dt2->shared->u.enumer.name[f->idx2[j + 1]]) > 0) {
+                            unsigned tmp_idx = f->idx2[j];
+                            f->idx2[j]          = f->idx2[j + 1];
+                            f->idx2[j + 1]      = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5484,9 +5519,9 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
             if (dt1->shared->u.enumer.nmembs > 0) {
                 for (u = 0; u < dt1->shared->u.enumer.nmembs - 1; u++) {
                     assert(
-                        strcmp(dt1->shared->u.enumer.name[idx1[u]], dt1->shared->u.enumer.name[idx1[u + 1]]));
+                        strcmp(dt1->shared->u.enumer.name[f->idx1[u]], dt1->shared->u.enumer.name[f->idx1[u + 1]]));
                     assert(
-                        strcmp(dt2->shared->u.enumer.name[idx2[u]], dt2->shared->u.enumer.name[idx2[u + 1]]));
+                        strcmp(dt2->shared->u.enumer.name[f->idx2[u]], dt2->shared->u.enumer.name[f->idx2[u + 1]]));
                 }
             }
 #endif
@@ -5510,8 +5545,8 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                         idx = (lt + rt) / 2;
 
                         /* compare */
-                        if ((cmp = strcmp(dt1->shared->u.enumer.name[idx1[u]],
-                                          dt2->shared->u.enumer.name[idx2[idx]])) < 0)
+                        if ((cmp = strcmp(dt1->shared->u.enumer.name[f->idx1[u]],
+                                          dt2->shared->u.enumer.name[f->idx2[idx]])) < 0)
                             rt = idx;
                         else
                             lt = idx + 1;
@@ -5524,7 +5559,7 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     /* Check for exact member name match when not doing
                      * "superset" comparison
                      */
-                    tmp = strcmp(dt1->shared->u.enumer.name[idx1[u]], dt2->shared->u.enumer.name[idx2[u]]);
+                    tmp = strcmp(dt1->shared->u.enumer.name[f->idx1[u]], dt2->shared->u.enumer.name[f->idx2[u]]);
                     if (tmp < 0)
                         HGOTO_DONE(-1);
                     if (tmp > 0)
@@ -5534,8 +5569,8 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     idx = u;
                 } /* end else */
 
-                tmp = memcmp((uint8_t *)dt1->shared->u.enumer.value + idx1[u] * base_size,
-                             (uint8_t *)dt2->shared->u.enumer.value + idx2[idx] * base_size, base_size);
+                tmp = memcmp((uint8_t *)dt1->shared->u.enumer.value + f->idx1[u] * base_size,
+                             (uint8_t *)dt2->shared->u.enumer.value + f->idx2[idx] * base_size, base_size);
                 if (tmp < 0)
                     HGOTO_DONE(-1);
                 if (tmp > 0)
@@ -5596,11 +5631,7 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
                     HGOTO_DONE(1);
             }
 
-            tmp = H5T_cmp(dt1->shared->parent, dt2->shared->parent, superset);
-            if (tmp < 0)
-                HGOTO_DONE(-1);
-            if (tmp > 0)
-                HGOTO_DONE(1);
+            /* The parent type was already compared (equal) by H5T_cmp() */
             break;
 
         case H5T_COMPLEX:
@@ -5612,11 +5643,7 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
             if (tmp > 0)
                 HGOTO_DONE(1);
 
-            tmp = H5T_cmp(dt1->shared->parent, dt2->shared->parent, superset);
-            if (tmp < 0)
-                HGOTO_DONE(-1);
-            if (tmp > 0)
-                HGOTO_DONE(1);
+            /* The parent type was already compared (equal) by H5T_cmp() */
 
             break;
 
@@ -5760,10 +5787,133 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
     } /* end switch */
 
 done:
-    if (NULL != idx1)
-        H5MM_xfree(idx1);
-    if (NULL != idx2)
-        H5MM_xfree(idx2);
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__cmp_level() */
+
+/*-------------------------------------------------------------------------
+ * Function:  H5T_cmp
+ *
+ * Purpose:   Compares two data types.
+ *
+ * Return:    Success:    0 if DT1 and DT2 are equal.
+ *                       <0 if DT1 is less than DT2.
+ *                       >0 if DT1 is greater than DT2.
+ *
+ *            Failure:    0, never fails
+ *
+ *-------------------------------------------------------------------------
+ */
+int
+H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
+{
+    H5T_cmp_stack_t st;
+    int             ret_value = 0;
+
+    FUNC_ENTER_NOAPI(0)
+
+    /* Sanity check */
+    assert(dt1);
+    assert(dt2);
+
+    st.stack  = st.inline_stack;
+    st.n      = 0;
+    st.nalloc = H5T_CMP_INLINE;
+
+    /* the easy case */
+    if (dt1 == dt2)
+        HGOTO_DONE(0);
+
+    if (H5T__cmp_push(&st, dt1, dt2) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, 0, "can't push datatypes");
+
+    /* Explicit stack instead of recursion, so nesting depth cannot overflow the C stack.  A frame
+     * compares its type, size and parent presence, then its parent type, then its class specific
+     * fields, and for compounds each member's name, offset and size followed by the member's type,
+     * which is the order the recursive version used.  The first nonzero result ends the comparison.
+     */
+    while (st.n > 0) {
+        H5T_cmp_frame_t *f   = &st.stack[st.n - 1];
+        const H5T_t     *c1  = NULL, *c2 = NULL; /* Pair to compare before 'f' resumes */
+        int              tmp = 0;
+
+        switch (f->phase) {
+            case H5T_CMP_START:
+                assert(f->dt1->shared);
+                assert(f->dt2->shared);
+
+                if (f->dt1->shared->type < f->dt2->shared->type)
+                    tmp = -1;
+                else if (f->dt1->shared->type > f->dt2->shared->type)
+                    tmp = 1;
+                else if (f->dt1->shared->size < f->dt2->shared->size)
+                    tmp = -1;
+                else if (f->dt1->shared->size > f->dt2->shared->size)
+                    tmp = 1;
+                else if (f->dt1->shared->parent && !f->dt2->shared->parent)
+                    tmp = -1;
+                else if (!f->dt1->shared->parent && f->dt2->shared->parent)
+                    tmp = 1;
+                else {
+                    f->phase = H5T_CMP_LEVEL;
+                    if (f->dt1->shared->parent) {
+                        c1 = f->dt1->shared->parent;
+                        c2 = f->dt2->shared->parent;
+                    }
+                }
+                break;
+
+            case H5T_CMP_LEVEL:
+                f->phase = H5T_CMP_DONE; /* H5T__cmp_level() sets H5T_CMP_MEMBERS for compounds */
+                tmp      = H5T__cmp_level(f, superset);
+                break;
+
+            case H5T_CMP_MEMBERS:
+                if (f->u >= f->dt1->shared->u.compnd.nmembs)
+                    f->phase = H5T_CMP_DONE;
+                else {
+                    const H5T_cmemb_t *m1 = &f->dt1->shared->u.compnd.memb[f->idx1[f->u]];
+                    const H5T_cmemb_t *m2 = &f->dt2->shared->u.compnd.memb[f->idx2[f->u]];
+                    int                scmp;
+
+                    if ((scmp = strcmp(m1->name, m2->name)) != 0)
+                        tmp = scmp < 0 ? -1 : 1;
+                    else if (m1->offset < m2->offset)
+                        tmp = -1;
+                    else if (m1->offset > m2->offset)
+                        tmp = 1;
+                    else if (m1->size < m2->size)
+                        tmp = -1;
+                    else if (m1->size > m2->size)
+                        tmp = 1;
+                    else {
+                        c1 = m1->type;
+                        c2 = m2->type;
+                        f->u++;
+                    }
+                }
+                break;
+
+            case H5T_CMP_DONE:
+            default:
+                H5T__cmp_pop(&st);
+                continue;
+        }
+
+        if (tmp != 0) {
+            /* A nested comparison is reduced to its sign by its caller; only the outermost one can
+             * return the raw value of a level (the strcmp() of opaque tags).
+             */
+            ret_value = st.n > 1 ? (tmp < 0 ? -1 : 1) : tmp;
+            HGOTO_DONE(ret_value);
+        }
+
+        /* 'f' is invalid after the push */
+        if (c1 && c1 != c2 && H5T__cmp_push(&st, c1, c2) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, 0, "can't push datatypes");
+    }
+
+done:
+    H5T__cmp_stack_free(&st);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_cmp() */
