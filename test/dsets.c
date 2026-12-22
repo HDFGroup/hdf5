@@ -8734,9 +8734,8 @@ test_filter_bad_params(void)
         const char *file;
         const char *dset;
     } cases[] = {
-        {"bad_nbit_params.h5", "Nbit_float_data_le"},
-        {"bad_nbit_decompress.h5", "Nbit_float_data_le"},
-        {"bad_nbit_parms_walk.h5", "Nbit_int_data_le"},
+        {"bad_nbit_params.h5", "Nbit_float_data_le"},    {"bad_nbit_decompress.h5", "Nbit_float_data_le"},
+        {"bad_nbit_parms_walk.h5", "Nbit_int_data_le"},  {"bad_nbit_offset_wrap.h5", "Nbit_int_data_be"},
         {"bad_fletcher32.h5", "Fletcher_float_data_be"},
     };
     hid_t  fid = H5I_INVALID_HID;

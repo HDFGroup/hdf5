@@ -120,6 +120,7 @@ set (HDF5_REFERENCE_TEST_FILES
     bad_fill_value.h5
     bad_fletcher32.h5
     bad_nbit_decompress.h5
+    bad_nbit_offset_wrap.h5
     bad_nbit_params.h5
     bad_nbit_parms_walk.h5
     bad_offset.h5

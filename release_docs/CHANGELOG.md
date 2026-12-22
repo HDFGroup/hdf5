@@ -83,6 +83,18 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a heap buffer overflow in the N-Bit filter when reading a dataset with corrupted filter parameters
+
+   The N-Bit filter's parameters describe each atomic datatype by its size, byte order, precision
+   and bit offset, and are read from the file. The decompressor validated them by checking that
+   `precision + offset` did not exceed the size in bits, but that sum is computed in 32 bits, so an
+   offset close to 2^32 made it wrap around and pass. For a big-endian datatype the byte positions
+   derived from such values lie beyond the element being decompressed, and reading the dataset
+   wrote data from the chunk past the end of the decompression buffer. The offset is now compared
+   against the room left after the precision instead, and a zero size or precision and an unknown
+   byte order are rejected as well, for atomic datatypes at the top level, as array base types and
+   as compound members.
+
 ### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
 
    `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
