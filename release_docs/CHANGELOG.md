@@ -85,7 +85,7 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ### Fixed `H5Isearch` stopping after the first identifier
 
-If the first object failed to match, `H5Isearch` returned `NULL` and reported
+If the first object did not match, `H5Isearch` returned `NULL` and reported
 an iteration error. It now continues searching when the callback returns zero.
 
 ### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
