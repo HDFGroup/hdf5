@@ -424,6 +424,9 @@ H5FA__hdr_protect(H5F_t *f, const H5FA_class_t *type, haddr_t fa_addr, void *ctx
     if (NULL == (hdr = (H5FA_hdr_t *)H5AC_protect(f, H5AC_FARRAY_HDR, fa_addr, &udata, flags)))
         HGOTO_ERROR(H5E_FARRAY, H5E_CANTPROTECT, NULL, "unable to protect fixed array header, address = %llu",
                     (unsigned long long)fa_addr);
+    if (hdr->cparam.cls->id != type->id)
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADTYPE, NULL, "incorrect fixed array class");
+
     hdr->f = f; /* (Must be set again here, in case the header was already in the cache -QAK) */
 
     /* Create top proxy, if it doesn't exist */

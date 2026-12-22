@@ -502,6 +502,9 @@ H5B2__hdr_protect(H5F_t *f, const H5B2_class_t *type, haddr_t hdr_addr, void *ct
     if (NULL == (hdr = (H5B2_hdr_t *)H5AC_protect(f, H5AC_BT2_HDR, hdr_addr, &udata, flags)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to load v2 B-tree header, address = %llu",
                     (unsigned long long)hdr_addr);
+    if (hdr->cls->id != type->id)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADTYPE, NULL, "incorrect B-tree type");
+
     hdr->f = f; /* (Must be set again here, in case the header was already in the cache -QAK) */
 
     /* Create top proxy, if it doesn't exist */

@@ -1442,7 +1442,7 @@ H5A__dense_remove_by_idx_bt2_cb(const void *_record, void *_bt2_udata)
             /* Set up the user data for the v2 B-tree 'record remove' callback */
             other_bt2_udata.corder = fh_udata.attr->shared->crt_idx;
 
-            bt2_type = H5A_BT2_NAME;
+            bt2_type = H5A_BT2_CORDER;
         } /* end if */
         else {
             assert(bt2_udata->idx_type == H5_INDEX_CRT_ORDER);
@@ -1457,7 +1457,7 @@ H5A__dense_remove_by_idx_bt2_cb(const void *_record, void *_bt2_udata)
             other_bt2_udata.found_op      = NULL;
             other_bt2_udata.found_op_data = NULL;
 
-            bt2_type = H5A_BT2_CORDER;
+            bt2_type = H5A_BT2_NAME;
         } /* end else */
 
         /* Open the index v2 B-tree */

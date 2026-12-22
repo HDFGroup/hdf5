@@ -631,6 +631,9 @@ H5EA__hdr_protect(H5F_t *f, const H5EA_class_t *type, haddr_t ea_addr, void *ctx
     if (NULL == (hdr = (H5EA_hdr_t *)H5AC_protect(f, H5AC_EARRAY_HDR, ea_addr, &udata, flags)))
         HGOTO_ERROR(H5E_EARRAY, H5E_CANTPROTECT, NULL,
                     "unable to protect extensible array header, address = %llu", (unsigned long long)ea_addr);
+    if (hdr->cparam.cls->id != type->id)
+        HGOTO_ERROR(H5E_EARRAY, H5E_BADTYPE, NULL, "incorrect extensible array class");
+
     hdr->f = f; /* (Must be set again here, in case the header was already in the cache -QAK) */
 
     /* Create top proxy, if it doesn't exist */
