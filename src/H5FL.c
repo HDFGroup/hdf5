@@ -1379,8 +1379,10 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
     assert(new_elem);
 
     /* Check if we are really allocating the object */
-    if (obj == NULL)
-        ret_value = H5FL_arr_malloc(head, new_elem);
+    if (obj == NULL) {
+        if (NULL == (ret_value = H5FL_arr_malloc(head, new_elem)))
+            HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, NULL, "memory allocation failed");
+    }
     else {
         H5FL_arr_list_t *temp; /* Temp. ptr to the new free list node allocated */
 
@@ -1396,7 +1398,8 @@ H5FL_arr_realloc(H5FL_arr_head_t *head, void *obj, size_t new_elem)
             size_t blk_size; /* Size of block */
 
             /* Get the new array of objects */
-            ret_value = H5FL_arr_malloc(head, new_elem);
+            if (NULL == (ret_value = H5FL_arr_malloc(head, new_elem)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_CANTALLOC, NULL, "memory allocation failed");
 
             /* Copy the appropriate amount of elements */
             blk_size = head->list_arr[MIN(temp->nelem, new_elem)].size;
