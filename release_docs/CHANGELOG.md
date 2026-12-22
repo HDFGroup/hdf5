@@ -211,6 +211,18 @@ Fixes GitHub issue #6757.
 
 ## Configuration
 
+### Fixed a configure failure when HDF5 with Fortran is built as a subproject
+
+   When HDF5 was added to another CMake project with `add_subdirectory()` and
+   `HDF5_BUILD_FORTRAN` was `ON`, configuration failed with "set_target_properties called
+   with incorrect number of arguments", because `CMAKE_Fortran_MODULE_DIRECTORY` was only
+   set when HDF5 was the top-level project. HDF5 now uses a `mod` directory in its own build
+   tree when the parent project has not set `CMAKE_Fortran_MODULE_DIRECTORY`. The high-level
+   Fortran tests are also no longer added in a subproject build. They link the Fortran test
+   library, which is not built there.
+
+   Fixes GitHub issue #7025.
+
 ### Fixed an issue with library-private compile definitions being propagated to consuming projects
 
    For consuming projects linking against a CMake target named hdf5::hdf5 (from CMake's
