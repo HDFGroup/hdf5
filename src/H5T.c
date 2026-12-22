@@ -2926,11 +2926,69 @@ done:
     FUNC_LEAVE_API(ret_value)
 } /* end H5Tdetect_class() */
 
+/* Number of pending datatypes kept on the C stack before spilling to the heap */
+#define H5T_PENDING_INLINE 16
+
+/* Growable stack of datatypes still to be examined */
+typedef struct H5T_pending_t {
+    const H5T_t **stack;                          /* Active storage (inline_stack or heap) */
+    size_t        n;                              /* Entries in use */
+    size_t        nalloc;                         /* Entries available */
+    const H5T_t  *inline_stack[H5T_PENDING_INLINE]; /* Initial storage */
+} H5T_pending_t;
+
+static void
+H5T__pending_init(H5T_pending_t *p)
+{
+    p->stack  = p->inline_stack;
+    p->n      = 0;
+    p->nalloc = H5T_PENDING_INLINE;
+}
+
+static void
+H5T__pending_free(H5T_pending_t *p)
+{
+    if (p->stack != p->inline_stack)
+        H5MM_free(p->stack);
+    p->stack = p->inline_stack;
+}
+
+static herr_t
+H5T__pending_push(H5T_pending_t *p, const H5T_t *dt)
+{
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    if (p->n == p->nalloc) {
+        const H5T_t **new_stack;
+
+        if (p->nalloc > SIZE_MAX / (2 * sizeof(const H5T_t *)))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, FAIL, "datatype stack too large");
+
+        if (p->stack == p->inline_stack) {
+            if (NULL == (new_stack = (const H5T_t **)H5MM_malloc(2 * p->nalloc * sizeof(const H5T_t *))))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed for datatype stack");
+            memcpy((void *)new_stack, (const void *)p->inline_stack, p->n * sizeof(const H5T_t *));
+        }
+        else if (NULL == (new_stack = (const H5T_t **)H5MM_realloc((void *)p->stack,
+                                                                   2 * p->nalloc * sizeof(const H5T_t *))))
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed for datatype stack");
+        p->stack = new_stack;
+        p->nalloc *= 2;
+    }
+    p->stack[p->n++] = dt;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
 /*-------------------------------------------------------------------------
  * Function:   H5T_detect_class
  *
  * Purpose:    Check whether a datatype contains (or is) a certain type of
- *             datatype.
+ *             datatype.  Iterative, so nesting depth cannot overflow the
+ *             C stack.
  *
  * Return:     true (1) or false (0) on success/Negative on failure
  *
@@ -2939,66 +2997,77 @@ done:
 htri_t
 H5T_detect_class(const H5T_t *dt, H5T_class_t cls, bool from_api)
 {
-    unsigned i;
-    htri_t   ret_value = false; /* Return value */
+    H5T_pending_t pending;
+    htri_t        ret_value = false; /* Return value */
 
     FUNC_ENTER_NOAPI(FAIL)
 
     assert(dt);
     assert(cls > H5T_NO_CLASS && cls < H5T_NCLASSES);
 
-    /* Consider VL string as a string for API, as a VL for internal use. */
-    /* (note that this check must be performed before checking if the VL
-     *  string belongs to the H5T_VLEN class, which would otherwise return
-     *  true. -QAK)
-     */
-    if (from_api && H5T_IS_VL_STRING(dt->shared))
-        HGOTO_DONE(H5T_STRING == cls);
+    H5T__pending_init(&pending);
+    if (H5T__pending_push(&pending, dt) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
 
-    /* Check if this type is the correct type */
-    if (dt->shared->type == cls)
-        HGOTO_DONE(true);
+    while (pending.n > 0) {
+        const H5T_t *cur = pending.stack[--pending.n];
 
-    /* check for types that might have the correct type as a component */
-    switch (dt->shared->type) {
-        case H5T_COMPOUND:
-            for (i = 0; i < dt->shared->u.compnd.nmembs; i++) {
-                htri_t nested_ret; /* Return value from nested call */
+        /* Consider VL string as a string for API, as a VL for internal use. */
+        /* (note that this check must be performed before checking if the VL
+         *  string belongs to the H5T_VLEN class, which would otherwise return
+         *  true. -QAK)
+         */
+        if (from_api && H5T_IS_VL_STRING(cur->shared)) {
+            if (H5T_STRING == cls)
+                HGOTO_DONE(true);
+            continue;
+        }
 
-                /* Check if this field's type is the correct type */
-                if (dt->shared->u.compnd.memb[i].type->shared->type == cls)
-                    HGOTO_DONE(true);
+        /* Check if this type is the correct type */
+        if (cur->shared->type == cls)
+            HGOTO_DONE(true);
 
-                /* Recurse if it's VL, compound, enum or array */
-                if (H5T_IS_COMPOSITE(dt->shared->u.compnd.memb[i].type->shared->type))
-                    if ((nested_ret = H5T_detect_class(dt->shared->u.compnd.memb[i].type, cls, from_api)) !=
-                        false)
-                        HGOTO_DONE(nested_ret);
-            } /* end for */
-            break;
+        /* check for types that might have the correct type as a component */
+        switch (cur->shared->type) {
+            case H5T_COMPOUND:
+                for (unsigned i = 0; i < cur->shared->u.compnd.nmembs; i++) {
+                    const H5T_t *mt = cur->shared->u.compnd.memb[i].type;
 
-        case H5T_ARRAY:
-        case H5T_VLEN:
-        case H5T_ENUM:
-            HGOTO_DONE(H5T_detect_class(dt->shared->parent, cls, from_api));
-            break;
-        case H5T_COMPLEX:
-            HGOTO_DONE(H5T_detect_class(dt->shared->parent, cls, from_api));
-            break;
-        case H5T_NO_CLASS:
-        case H5T_INTEGER:
-        case H5T_FLOAT:
-        case H5T_TIME:
-        case H5T_STRING:
-        case H5T_BITFIELD:
-        case H5T_OPAQUE:
-        case H5T_REFERENCE:
-        case H5T_NCLASSES:
-        default:
-            break;
-    } /* end if */
+                    /* Check if this field's type is the correct type */
+                    if (mt->shared->type == cls)
+                        HGOTO_DONE(true);
+
+                    /* Descend if it's VL, compound, enum or array */
+                    if (H5T_IS_COMPOSITE(mt->shared->type))
+                        if (H5T__pending_push(&pending, mt) < 0)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
+                }
+                break;
+
+            case H5T_ARRAY:
+            case H5T_VLEN:
+            case H5T_ENUM:
+            case H5T_COMPLEX:
+                if (H5T__pending_push(&pending, cur->shared->parent) < 0)
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
+                break;
+
+            case H5T_NO_CLASS:
+            case H5T_INTEGER:
+            case H5T_FLOAT:
+            case H5T_TIME:
+            case H5T_STRING:
+            case H5T_BITFIELD:
+            case H5T_OPAQUE:
+            case H5T_REFERENCE:
+            case H5T_NCLASSES:
+            default:
+                break;
+        } /* end switch */
+    }
 
 done:
+    H5T__pending_free(&pending);
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_detect_class() */
 
@@ -7343,50 +7412,60 @@ done:
 static bool
 H5T__detect_vlen_ref(const H5T_t *dt)
 {
-    unsigned u;                 /* Local index variable */
-    bool     ret_value = false; /* Return value */
+    H5T_pending_t pending;
+    bool          ret_value = false; /* Return value */
 
     FUNC_ENTER_PACKAGE_NOERR
 
     /* Sanity checks */
     assert(dt);
 
-    /* Check if this datatype is a vlen reference */
-    /* TODO currently H5T_STD_REF is always considered as a vlen type */
-    if (H5T_REFERENCE == dt->shared->type && !dt->shared->u.atomic.u.r.opaque)
+    H5T__pending_init(&pending);
+    /* This routine cannot report failure: if the stack can't grow, answer
+     * conservatively that a vlen reference may be present. */
+    if (H5T__pending_push(&pending, dt) < 0)
         HGOTO_DONE(true);
 
-    /* Check for types that might have the correct type as a component */
-    switch (dt->shared->type) {
-        case H5T_COMPOUND:
-            /* Iterate over all the compound datatype's fields */
-            for (u = 0; u < dt->shared->u.compnd.nmembs; u++)
-                /* Recurse on field's datatype */
-                if (H5T__detect_vlen_ref(dt->shared->u.compnd.memb[u].type))
+    while (pending.n > 0) {
+        const H5T_t *cur = pending.stack[--pending.n];
+
+        /* Check if this datatype is a vlen reference */
+        /* TODO currently H5T_STD_REF is always considered as a vlen type */
+        if (H5T_REFERENCE == cur->shared->type && !cur->shared->u.atomic.u.r.opaque)
+            HGOTO_DONE(true);
+
+        /* Check for types that might have the correct type as a component */
+        switch (cur->shared->type) {
+            case H5T_COMPOUND:
+                for (unsigned u = 0; u < cur->shared->u.compnd.nmembs; u++)
+                    if (H5T__pending_push(&pending, cur->shared->u.compnd.memb[u].type) < 0)
+                        HGOTO_DONE(true);
+                break;
+
+            case H5T_ARRAY:
+            case H5T_VLEN:
+            case H5T_ENUM:
+                if (H5T__pending_push(&pending, cur->shared->parent) < 0)
                     HGOTO_DONE(true);
-            break;
+                break;
 
-        case H5T_ARRAY:
-        case H5T_VLEN:
-        case H5T_ENUM:
-            HGOTO_DONE(H5T__detect_vlen_ref(dt->shared->parent));
-            break;
-
-        case H5T_NO_CLASS:
-        case H5T_INTEGER:
-        case H5T_FLOAT:
-        case H5T_TIME:
-        case H5T_STRING:
-        case H5T_BITFIELD:
-        case H5T_OPAQUE:
-        case H5T_REFERENCE:
-        case H5T_COMPLEX:
-        case H5T_NCLASSES:
-        default:
-            break;
-    } /* end if */
+            case H5T_NO_CLASS:
+            case H5T_INTEGER:
+            case H5T_FLOAT:
+            case H5T_TIME:
+            case H5T_STRING:
+            case H5T_BITFIELD:
+            case H5T_OPAQUE:
+            case H5T_REFERENCE:
+            case H5T_COMPLEX:
+            case H5T_NCLASSES:
+            default:
+                break;
+        } /* end switch */
+    }
 
 done:
+    H5T__pending_free(&pending);
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__detect_vlen_ref() */
 
