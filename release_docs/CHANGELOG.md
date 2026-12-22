@@ -83,6 +83,20 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
+
+   `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
+   by the chunk dimension before validating that it was non-zero, and the existing validation
+   was only reached in the branch where the maximum dimension was not `H5S_UNLIMITED`. A
+   corrupted file that encoded a zero-sized chunk dimension therefore triggered an integer
+   division by zero (a floating point exception) while the dataset was being opened. The
+   dimension is now validated before the divisions, covering both the limited and unlimited
+   cases, so such a dataset is rejected with an error instead of crashing. One-dimensional
+   datasets were reachable because `H5D__chunk_init()` validates the chunk dimensions only
+   for datasets with more than one dimension.
+
+   See also GitHub issues #578 and #583.
+
 ### Fixed a buffer overflow in `H5Iget_name()` and `H5Rget_obj_name()` with a one-byte buffer
 
    If the library had to search for the name of an object, for example for objects opened
