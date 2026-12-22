@@ -178,7 +178,7 @@ done:
  *	        uses a different approach to handle issues with opened objects.
  *	 	H5Fstart_swmr_write() no longer calls the 1st routine.	(12/24/15)
  *
- * Return:    	Pointer to refreshed object on success, NULL on failure
+ * Return:    	Non-negative on success, negative on failure
  *
  *-------------------------------------------------------------------------
  */

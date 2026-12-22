@@ -4045,6 +4045,7 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     H5D_vds_view_t           virtual_view    = H5D_VDS_ERROR; /* Cached virtual view setting */
     hsize_t                  printf_gap      = HSIZE_UNDEF;   /* Cached printf gap setting */
     void                    *refreshed_dset  = NULL;
+    H5D_layout_t             layout_type     = H5D_LAYOUT_ERROR;
     herr_t                   ret_value       = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -4054,7 +4055,7 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     assert(dset->shared);
 
     /* If the layout is virtual... */
-    if (dset->shared->layout.type == H5D_VIRTUAL) {
+    if ((layout_type = dset->shared->layout.type) == H5D_VIRTUAL) {
         /* Cache virtual view and printf gap settings */
         virtual_view = dset->shared->layout.storage.u.virt.view;
         printf_gap   = dset->shared->layout.storage.u.virt.printf_gap;
@@ -4080,8 +4081,12 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
         assert(dset->shared);
     }
 
+    /* Verify the layout did not change type */
+    if (dset->shared->layout.type != layout_type)
+        HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "dataset layout type changed after refresh");
+
     /* If the layout is virtual, restore the cached settings */
-    if (dset->shared->layout.type == H5D_VIRTUAL) {
+    if (layout_type == H5D_VIRTUAL) {
         assert(virtual_view != H5D_VDS_ERROR);
         assert(printf_gap != HSIZE_UNDEF);
 
