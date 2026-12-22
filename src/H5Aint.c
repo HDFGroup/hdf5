@@ -697,6 +697,40 @@ done:
     FUNC_LEAVE_NOAPI(ret_value)
 } /* H5A__open_by_name() */
 
+/*-------------------------------------------------------------------------
+ * Function:    H5A__verify_data_size
+ *
+ * Purpose:     Check that an attribute's data buffer size equals the size
+ *              of its datatype times the number of elements in its dataspace.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5A__verify_data_size(const H5A_t *attr)
+{
+    size_t   dt_size;
+    hssize_t snelmts;
+    herr_t   ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(attr);
+
+    if (0 == (dt_size = H5T_GET_SIZE(attr->shared->dt)))
+        HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "datatype size is zero");
+    if ((snelmts = H5S_GET_EXTENT_NPOINTS(attr->shared->ds)) < 0)
+        HGOTO_ERROR(H5E_ATTR, H5E_CANTCOUNT, FAIL, "dataspace is invalid");
+    if ((hsize_t)snelmts > (hsize_t)(SIZE_MAX / dt_size))
+        HGOTO_ERROR(H5E_ATTR, H5E_OVERFLOW, FAIL, "attribute data size overflows");
+    if (attr->shared->data_size != (size_t)snelmts * dt_size)
+        HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "attribute data size does not match datatype and dataspace");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
 /*--------------------------------------------------------------------------
  NAME
     H5A__read
@@ -750,6 +784,12 @@ H5A__read(const H5A_t *attr, const H5T_t *mem_type, void *buf)
         if (attr->obj_opened && !attr->shared->data)
             memset(buf, 0, (dst_type_size * nelmts));
         else { /* Attribute exists and has a value */
+            /* Make sure the data buffer matches the datatype and dataspace */
+            if (H5A__verify_data_size(attr) < 0)
+                HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "attribute data size does not match datatype");
+            if (attr->shared->data_size > 0 && attr->shared->data == NULL)
+                HGOTO_ERROR(H5E_ATTR, H5E_BADVALUE, FAIL, "attribute has no data buffer");
+
             /* Convert memory buffer into disk buffer */
             /* Set up type conversion function */
             if (NULL == (tpath = H5T_path_find(attr->shared->dt, mem_type)))
@@ -856,6 +896,10 @@ H5A__write(H5A_t *attr, const H5T_t *mem_type, const void *buf)
 
     /* If there's actually data elements for the attribute, make a copy of the data passed in */
     if (nelmts > 0) {
+        /* Make sure the attribute's data buffer matches its datatype and dataspace */
+        if (H5A__verify_data_size(attr) < 0)
+            HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, FAIL, "attribute data size does not match datatype");
+
         /* Get the memory and file datatype sizes */
         src_type_size = H5T_GET_SIZE(mem_type);
         dst_type_size = H5T_GET_SIZE(attr->shared->dt);
@@ -2221,10 +2265,15 @@ H5A__attr_copy_file(const H5A_t *attr_src, H5F_t *file_dst, bool *recompute_size
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "unable to determine datatype size");
 
     /* Compute the size of the data */
+    if (dst_nelmts > SIZE_MAX / dst_dt_size)
+        HGOTO_ERROR(H5E_ATTR, H5E_OVERFLOW, NULL, "attribute data size overflows");
     attr_dst->shared->data_size = dst_nelmts * dst_dt_size;
 
     /* Copy (& convert) the data, if necessary */
     if (attr_src->shared->data) {
+        if (H5A__verify_data_size(attr_src) < 0)
+            HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, NULL, "source attribute data size does not match datatype");
+
         if (NULL == (attr_dst->shared->data = H5FL_BLK_MALLOC(attr_buf, attr_dst->shared->data_size)))
             HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
@@ -2265,6 +2314,8 @@ H5A__attr_copy_file(const H5A_t *attr_src, H5F_t *file_dst, bool *recompute_size
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "element size too large");
 
             /* Set up number of bytes to copy, and initial buffer size */
+            if (nelmts > SIZE_MAX / max_dt_size)
+                HGOTO_ERROR(H5E_ATTR, H5E_OVERFLOW, NULL, "copy buffer size overflows");
             buf_size = nelmts * max_dt_size;
 
             /* Create dataspace for number of elements in buffer */
@@ -2311,7 +2362,8 @@ H5A__attr_copy_file(const H5A_t *attr_src, H5F_t *file_dst, bool *recompute_size
                 HGOTO_ERROR(H5E_DATASET, H5E_BADITER, NULL, "unable to reclaim variable-length data");
         } /* end if */
         else {
-            assert(attr_dst->shared->data_size == attr_src->shared->data_size);
+            if (attr_dst->shared->data_size != attr_src->shared->data_size)
+                HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, NULL, "source and destination attribute sizes differ");
             H5MM_memcpy(attr_dst->shared->data, attr_src->shared->data, attr_src->shared->data_size);
         } /* end else */
     }     /* end if(attr_src->shared->data) */
@@ -2468,6 +2520,8 @@ H5A__dense_post_copy_file_cb(const H5A_t *attr_src, void *_udata)
     /* Set the location of the src datatype */
     if (H5T_set_loc(attr_src->shared->dt, H5F_VOL_OBJ(udata->oloc_src->file), H5T_LOC_DISK) < 0)
         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, H5_ITER_ERROR, "cannot mark datatype on disk");
+    if (H5A__verify_data_size(attr_src) < 0)
+        HGOTO_ERROR(H5E_ATTR, H5E_BADSIZE, H5_ITER_ERROR, "attribute data size does not match datatype");
 
     if (NULL ==
         (attr_dst = H5A__attr_copy_file(attr_src, udata->file, udata->recompute_size, udata->cpy_info)))
