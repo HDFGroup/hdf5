@@ -142,6 +142,7 @@ jobs:
 
       - name: Setup Doxygen
         uses: ./.github/actions/setup-doxygen
+        if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       #Useful for debugging
       - name: Dump matrix context
