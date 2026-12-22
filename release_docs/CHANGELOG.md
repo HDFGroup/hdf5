@@ -53,6 +53,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed file corruption and a crash in `H5Dset_extent()` with shared dataspace messages
+
+   If dataspace messages were shared in a file, using `H5Pset_shared_mesg_index()` with
+   `H5O_SHMESG_SDSPACE_FLAG`, `H5Dset_extent()` could overwrite other data in the object
+   header, so that the dataset could not be opened again, or crash if the object header
+   had been evicted from the metadata cache.
+
 ## Parallel Library
 
 ## Fortran Library
