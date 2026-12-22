@@ -1359,7 +1359,8 @@ H5P__ocrt_pipeline_enc(const void *value, void **_pp, size_t *size)
                 if (NULL != pline->filter[u].config) {
                     enc_value = (uint64_t)strlen(pline->filter[u].config);
 
-                    *(*pp)++ = (uint8_t) true;
+                    /* 1: config string; 2: string required by the filter */
+                    *(*pp)++ = (uint8_t)(pline->filter[u].config_required ? 2 : 1);
                     enc_size = H5VM_limit_enc_size(enc_value);
                     assert(enc_size < 256);
                     *(*pp)++ = (uint8_t)enc_size;
@@ -1437,9 +1438,10 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
     size_t          nused;               /* Number of filters used for pipeline */
     unsigned        enc_size;            /* Size of encoded value (in bytes) */
     uint64_t        enc_value;           /* Value to encode */
-    unsigned       *cd_values = NULL;    /* Client data values for the filter being decoded */
-    char           *config    = NULL;    /* Configuration string for the filter being decoded */
-    bool            ext       = false;   /* Whether this is the extended form */
+    unsigned       *cd_values  = NULL;   /* Client data values for the filter being decoded */
+    char           *config     = NULL;   /* Configuration string for the filter being decoded */
+    uint8_t         has_config = 0;      /* Config marker of the filter being decoded */
+    bool            ext        = false;  /* Whether this is the extended form */
     size_t          u;                   /* Local index variable */
     herr_t          ret_value = SUCCEED; /* Return value */
 
@@ -1513,8 +1515,11 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
             H5_DECODE_UNSIGNED(*pp, cd_values[v]);
 
         if (ext) {
-            /* decode the configuration string */
-            if (*(*pp)++) {
+            /* decode the configuration string: 1 = present, 2 = present and
+             * required by the filter */
+            if ((has_config = *(*pp)++) != 0) {
+                if (has_config > 2)
+                    HGOTO_ERROR(H5E_PLIST, H5E_BADVALUE, FAIL, "invalid filter config marker");
                 enc_size = *(*pp)++;
                 assert(enc_size < 256);
                 UINT64DECODE_VAR(*pp, enc_value, enc_size);
@@ -1555,8 +1560,9 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
         added = &pline->filter[pline->nused - 1];
 
         /* Attach the configuration string to the new entry */
-        added->config = config;
-        config        = NULL;
+        added->config          = config;
+        added->config_required = (config && has_config == 2);
+        config                 = NULL;
 
         /* H5Z_append() leaves the name NULL */
         if (name) {
@@ -1947,6 +1953,7 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
     H5Z_config_t   *cfg                 = NULL;
     char           *fi_config_heap      = NULL; /* Freed if H5P_poke fails */
     size_t          cd_nelmts           = 0;
+    bool            reads_config        = false; /* Class sets H5Z_FEAT_FILTER_CONFIG */
     herr_t          ret_value           = SUCCEED;
     herr_t          cb_ret              = SUCCEED; /* Return value from a filter callback */
 
@@ -1990,14 +1997,28 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
         if (H5Z_find_entry(false, filter, &entry) < 0 || entry == NULL)
             HGOTO_ERROR(H5E_PLINE, H5E_NOTFOUND, FAIL, "filter entry not found after availability check");
 
+        reads_config = (entry->filter2 && (entry->base.feature_flags & H5Z_FEAT_FILTER_CONFIG));
+
         if (!entry->set_config) {
             if (empty_input) {
                 cd_nelmts = 0;
                 cd_values = NULL;
                 goto append_to_pipeline;
             }
-            HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL,
-                        "filter does not support string configuration (no set_config callback)");
+            if (!reads_config)
+                HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL,
+                            "filter does not support string configuration (no set_config callback)");
+
+            /* The filter reads the string at execution time and has no
+             * set_config: check the syntax, store the string, no cd_values */
+            if (NULL == (cfg = H5Z_config_parse(param_str)))
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
+            if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't canonicalize filter parameter string");
+            retain_config = canon_config;
+            cd_nelmts     = 0;
+            cd_values     = NULL;
+            goto append_to_pipeline;
         }
 
         /* The canonical string is stored so it can be read back without
@@ -2100,6 +2121,9 @@ append_to_pipeline:
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL,
                             "memory allocation failed for filter config string");
             fi_config_heap = fi->config;
+
+            /* The filter needs the string to process data */
+            fi->config_required = reads_config && retain_config[0] != '\0';
         }
     }
 
@@ -2148,6 +2172,7 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
     unsigned          *staged_cd_values    = NULL;
     char              *staged_config       = NULL;
     size_t             cd_nelmts           = 0;
+    bool               reads_config        = false; /* Class sets H5Z_FEAT_FILTER_CONFIG */
     H5Z_filter_t       filter;
     herr_t             ret_value = SUCCEED;
     herr_t             cb_ret    = SUCCEED; /* Return value from a filter callback */
@@ -2170,6 +2195,12 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
     filter = fi->id;
 
     if (params == NULL || params->type == H5Z_PARAMS_CDVALUES) {
+        /* The filter reads its configuration string at execution time, so
+         * raw cd_values cannot replace it */
+        if (fi->config_required)
+            HGOTO_ERROR(H5E_PLINE, H5E_UNSUPPORTED, FAIL,
+                        "configuration is required by the filter; modify it with a configuration string");
+
         /* Raw cd_values path - behaves identically to H5Pmodify_filter */
         if (params) {
             cd_nelmts = params->u.raw.cd_nelmts;
@@ -2199,10 +2230,23 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
         if (H5Z_find_entry(false, filter, &entry) < 0 || entry == NULL)
             HGOTO_ERROR(H5E_PLINE, H5E_NOTFOUND, FAIL, "filter entry not found after availability check");
 
+        reads_config = (entry->filter2 && (entry->base.feature_flags & H5Z_FEAT_FILTER_CONFIG));
+
         if (!entry->set_config) {
-            if (!empty_input)
-                HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL,
-                            "filter does not support string configuration (no set_config callback)");
+            if (!empty_input) {
+                if (!reads_config)
+                    HGOTO_ERROR(H5E_ARGS, H5E_UNSUPPORTED, FAIL,
+                                "filter does not support string configuration (no set_config callback)");
+
+                /* The filter reads the string at execution time: check the
+                 * syntax and store the string */
+                if (NULL == (cfg = H5Z_config_parse(param_str)))
+                    HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
+                if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
+                    HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL,
+                                "can't canonicalize filter parameter string");
+                retain_config = canon_config;
+            }
             cd_nelmts = 0;
             cd_values = NULL;
         }
@@ -2278,6 +2322,11 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
     if (fi->cd_values != NULL && fi->cd_values != fi->_cd_values)
         H5MM_xfree(fi->cd_values);
     H5MM_xfree(fi->config);
+    if (fi->config_parsed) {
+        H5Z_config_close(fi->config_parsed);
+        fi->config_parsed = NULL;
+    }
+    fi->config_required = reads_config && staged_config && staged_config[0] != '\0';
 
     fi->flags     = flags;
     fi->cd_nelmts = cd_nelmts;
