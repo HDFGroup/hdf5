@@ -53,6 +53,16 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a heap buffer overflow in the N-bit and scale-offset filters
+
+   The N-bit and scale-offset filters assume their input is exactly the size of a full
+   chunk, which is only true when they are the first filter in the pipeline. If another
+   filter, such as deflate, ran before them, the smaller buffer they received was
+   overread or overwritten when the chunk was written, because the only check was an
+   `assert()` that is compiled out of release builds. The filters now return an error
+   in that case, which makes the pipeline skip them (they are optional filters) and
+   store the chunk without them.
+
 ## Parallel Library
 
 ## Fortran Library
@@ -83,111 +93,40 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
-### Fixed a heap buffer overflow in the N-bit and scale-offset filters
+### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
 
-   The N-bit and scale-offset filters assume their input is exactly the size of a full
-   chunk, which is only true when they are the first filter in the pipeline. If another
-   filter, such as deflate, ran before them, the smaller buffer they received was
-   overread or overwritten when the chunk was written, because the only check was an
-   `assert()` that is compiled out of release builds. The filters now return an error
-   in that case, which makes the pipeline skip them (they are optional filters) and
-   store the chunk without them.
+   `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
+   by the chunk dimension before validating that it was non-zero, and the existing validation
+   was only reached in the branch where the maximum dimension was not `H5S_UNLIMITED`. A
+   corrupted file that encoded a zero-sized chunk dimension therefore triggered an integer
+   division by zero (a floating point exception) while the dataset was being opened. The
+   dimension is now validated before the divisions, covering both the limited and unlimited
+   cases, so such a dataset is rejected with an error instead of crashing. One-dimensional
+   datasets were reachable because `H5D__chunk_init()` validates the chunk dimensions only
+   for datasets with more than one dimension.
 
-### Fixed an assertion failure when a filter pipeline contains `H5Z_MAX_NFILTERS` filters
+   See also GitHub issues #578 and #583.
 
-   An `assert()` in the internal function `H5Z_pipeline()` caused a crash in debug builds
-   of the library when a filter pipeline contained exactly `H5Z_MAX_NFILTERS` filters. The
-   HDF5 file format specification documents that 32, the number which `H5Z_MAX_NFILTERS` is
-   currently mapped to, is the maximum number of filters that a filter pipeline can contain,
-   so the `assert()` has been fixed for this case.
+### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
-   Fixes GitHub issue #6655
+Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
+with read-only access would reset the printf gap (H5Pset_virtual_printf_gap())
+and virtual view (H5Pset_virtual_view()) settings.
 
-### ROS3 VFD now reads an alternate endpoint URL from the AWS configuration file
+Fixes GitHub issues #6993 and #6994
 
-   The ROS3 VFD resolved an alternate S3 endpoint URL only from a file access
-   property list or from the `AWS_ENDPOINT_URL_S3` and `AWS_ENDPOINT_URL`
-   environment variables. An `endpoint_url` setting in the shared AWS configuration
-   file (`~/.aws/config`) was ignored, even though the AWS CLI and the AWS SDKs
-   honor it, so a configuration that worked with other AWS tooling was inactive
-   under the ROS3 VFD.
+### Fixed validation and bounds-checking issues in v2 B-trees
 
-   The VFD now follows the AWS specified order when parsing for the `endpoint_url`
-   entry under the `s3` key of the `[services ...]` section named by the active
-   profile, followed by the `endpoint_url` entry of the profile itself. A file
-   access property list and the two environment variables continue to take
-   precedence, in that order.
+   Opening malformed files crashed due to issues such as divide-by-zero, out-of-bounds
+   read, and heap-buffer-overflow related to v2 B-trees.
+   This group of issues was fixed by validating v2 B-tree header creation parameters
+   at runtime instead of with assertions, bounding decoded record counts and checksum
+   spans against node capacities and image lengths, and fixing a double-free on
+   initialization failure in H5B2__hdr_init().
 
-   Note that this changes where requests are sent for an application that has an
-   `endpoint_url` configured in the AWS configuration file but the ROS3 VFD ignored
-   it until now. Setting the `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` environment
-   variable, or the `ignore_configured_endpoint_urls` entry of the active profile,
-   to "true" restores the previous behavior by suppressing every endpoint source
-   except the file access property list.
-
-   Fixes GitHub issue #6739
-
-### Fixed crashes when using variable-length data after closing another handle of the same dataset
-
-   A dataset's datatype is shared by all open handles of the dataset, and its
-   variable-length types refer to the file of the handle that opened the dataset first.
-   After that file handle was closed, other handles of the same dataset, e.g., from
-   opening the same file twice, still converted variable-length data with the closed
-   file, which crashed in `H5F_addr_decode()`. `H5T_patch_vlen_file()` repaired the file
-   only for a variable-length type at the top level of the datatype, and only when reading
-   or writing data, but not for variable-length types nested in compound or array types,
-   or when converting a variable-length fill value in `H5Dget_create_plist()` or while
-   initializing storage, e.g., in `H5Dset_extent()`. Opening a netCDF-4 file with string
-   variables calls `H5Dget_create_plist()`, so this crashed netCDF-C and netCDF4-python
-   when a file was opened again after closing one of several handles to it.
-   `H5T_patch_vlen_file()` now repairs nested variable-length types as well, and is also
-   called before converting fill values.
-
-   Fixes GitHub issue #6721
-
-### Fixed set_local and filter callbacks being called for filters whose can_apply callback returns false
-
-   Fixed library to no longer execute the set_local and filter callbacks when an optional
-   filter plugin's can_apply callback returned false, to match the documented behavior.
-
-### Removed max cache entry size assertion
-
-   Removed H5C_MAX_ENTRY_SIZE which caused an assertion to fail if a metadata cache entry
-   was larger than 32 MiB. This was meant to detect corruption, not actually impose a
-   limit on the maximum size of a metadata cache entry. This can cause assertion failures
-   in legitimate use cases. While we could simply increase the size, there are already
-   checks for a cache entry that is too big to fit in the file, and an assertion is
-   inappropriate to check for file corruption, so this check has been removed.
-
-### Fixed H5Pmodify_filter() writing past the filter pipeline for a filter not in it
-
-   `H5Pmodify_filter()` returned success when the requested filter was not in the pipeline, and wrote the new flags and client data into the slot one past the last used entry. When the pipeline already held `H5Z_MAX_NFILTERS` filters, that write went past the end of the filter array, and client data longer than `H5Z_COMMON_CD_VALUES` leaked its allocation. `H5Pmodify_filter()` now fails with "filter not in pipeline" in this case.
-
-### Stopped exporting the built-in filter class structs
-
-   The class structs of the built-in filters (H5Z_DEFLATE, H5Z_SHUFFLE, H5Z_FLETCHER32,
-   H5Z_NBIT, H5Z_SCALEOFFSET, and H5Z_SZIP) were exported from the shared library. Filter
-   plugins built from a copy of HDF5's filter source, such as netCDF-C's deflate, shuffle,
-   and fletcher32 plugins, define globals with the same names, and on ELF platforms the
-   plugin's references to its own struct were resolved to the library's copy instead. The
-   structs are now static to their source files, so a plugin always uses its own.
-
-### Fixed out-of-bounds reads when a filtered chunk is shorter than its filter header
-
-   The scaleoffset and szip filters each store a fixed-size header in front of the chunk data: a 21-byte parameter block for scaleoffset and a 4-byte uncompressed-length header for szip. On read, each one subtracted that fixed size from the chunk length without first checking that the chunk was at least that long. A truncated or corrupted chunk record made the subtraction wrap around, so both filters read far past the end of the chunk buffer. Its bounds checks also measured the chunk buffer's allocated size, which the library deliberately sizes to hold the larger unfiltered chunk, so a truncated chunk could still decompress out of the uninitialized remainder of that allocation. Both filters now reject any chunk shorter than their own header, and scaleoffset validates every read against the number of bytes actually stored for the chunk rather than the size of the buffer holding them. The fletcher32 filter now also rejects a chunk that holds only its 4-byte checksum and no data, which previously reached the checksum routine with a length of zero.
-
-   Fixes CVE-2026-120754 and CVE-2026-120755
-
-### Fixed a heap buffer over-read in scale-offset decode
-
-   The scale-offset filter's decode path used the size computed from the user's filter
-   parameters for the decompressed output without checking it against the actual
-   compressed chunk. This caused a heap out-of-bound read when encountered a malformed
-   file. The issue is now fixed with bound guards.
-
-   Fixes CVE-2026-19029
-
-### Fixed a deadlock in the ROS3 VFD on Windows
+   Addresses 16 advisories
+   
+### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
 A virtual dataset mapping can select elements outside the extent of its source
 dataset: the source selection can be made that way, the source dataset can
@@ -247,6 +186,10 @@ Fixes GitHub issue #6757.
 ### Fixed a heap buffer overflow when reading a corrupted version 2 B-tree node
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
+
+### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
+
+   The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
 
 ### Fixed conversion of small negative floating-point values to signed integers
 
