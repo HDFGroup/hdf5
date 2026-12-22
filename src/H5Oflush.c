@@ -355,9 +355,9 @@ void *
 H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc, H5VL_connector_t *vol_connector,
                             bool start_swmr)
 {
-    void      *object = NULL;       /* Object for this operation */
-    H5I_type_t type;                /* Type of object for the ID */
-    void      *ret_value = NULL;    /* Return value */
+    void      *object = NULL;    /* Object for this operation */
+    H5I_type_t type;             /* Type of object for the ID */
+    void      *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI(NULL)
 

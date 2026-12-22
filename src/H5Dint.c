@@ -4045,7 +4045,7 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     H5D_vds_view_t           virtual_view    = H5D_VDS_ERROR; /* Cached virtual view setting */
     hsize_t                  printf_gap      = HSIZE_UNDEF;   /* Cached printf gap setting */
     void                    *refreshed_dset  = NULL;
-    herr_t                   ret_value       = SUCCEED;       /* Return value */
+    herr_t                   ret_value       = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
 
