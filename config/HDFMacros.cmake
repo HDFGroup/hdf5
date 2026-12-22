@@ -75,6 +75,11 @@ macro (SET_HDF_OUTPUT_DIRS package_prefix)
     if (NOT CMAKE_RUNTIME_OUTPUT_DIRECTORY)
       set (CMAKE_RUNTIME_OUTPUT_DIRECTORY ${EXECUTABLE_OUTPUT_PATH})
     endif ()
+    # The Fortran build needs a module directory. Not a cache variable, so
+    # that it does not change the parent project.
+    if (NOT CMAKE_Fortran_MODULE_DIRECTORY)
+      set (CMAKE_Fortran_MODULE_DIRECTORY ${PROJECT_BINARY_DIR}/mod)
+    endif ()
   endif ()
 
   if (NOT ${package_prefix}_EXTERNALLY_CONFIGURED AND CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
