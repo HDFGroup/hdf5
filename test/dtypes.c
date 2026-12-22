@@ -5767,18 +5767,29 @@ test_conv_enum_2(void)
     return 0;
 }
 
-/* Handle an integer range exception with destination bytes for 42. */
-static H5T_conv_ret_t
-integer_order_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id, hid_t dst_id,
-                     void H5_ATTR_UNUSED *src_buf, void *dst_buf, void *user_data)
-{
-    size_t      size  = H5Tget_size(dst_id);
-    H5T_order_t order = H5Tget_order(dst_id);
+/* The exception that integer_order_except() expects, and the number of calls */
+typedef struct {
+    H5T_conv_except_t    except_type;
+    hid_t                src_id;
+    const unsigned char *src_buf;
+    unsigned             calls;
+} integer_order_except_t;
 
-    if (except_type != H5T_CONV_EXCEPT_RANGE_HI || size == 0 || order == H5T_ORDER_ERROR)
+/* Check an integer range exception and handle it with destination bytes for 42. */
+static H5T_conv_ret_t
+integer_order_except(H5T_conv_except_t except_type, hid_t src_id, hid_t dst_id, void *src_buf, void *dst_buf,
+                     void *user_data)
+{
+    integer_order_except_t *expect = (integer_order_except_t *)user_data;
+    size_t                  size   = H5Tget_size(dst_id);
+    H5T_order_t             order  = H5Tget_order(dst_id);
+
+    if (except_type != expect->except_type || size == 0 || order == H5T_ORDER_ERROR)
+        return H5T_CONV_ABORT;
+    if (H5Tequal(src_id, expect->src_id) <= 0 || memcmp(src_buf, expect->src_buf, size) != 0)
         return H5T_CONV_ABORT;
 
-    (*(unsigned *)user_data)++;
+    expect->calls++;
     memset(dst_buf, 0, size);
     ((unsigned char *)dst_buf)[order == H5T_ORDER_LE ? 0 : size - 1] = 42;
     return H5T_CONV_HANDLED;
@@ -5798,21 +5809,24 @@ integer_order_except(H5T_conv_except_t except_type, hid_t H5_ATTR_UNUSED src_id,
 static int
 test_conv_integer_order(void)
 {
-    hid_t               src = H5I_INVALID_HID, dst = H5I_INVALID_HID, dxpl = H5I_INVALID_HID;
-    const unsigned char minus_one[4] = {0xff, 0xff, 0xff, 0xff};
-    unsigned char       buf[4], expected[4];
-    unsigned            calls = 0;
+    hid_t                  src = H5I_INVALID_HID, dst = H5I_INVALID_HID, dxpl = H5I_INVALID_HID;
+    unsigned char          src_buf[4], buf[4], expected[4];
+    integer_order_except_t except = {H5T_CONV_EXCEPT_RANGE_HI, H5I_INVALID_HID, src_buf, 0};
 
     TESTING("integer precision and signedness with byte-order changes");
 
     if ((dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
         TEST_ERROR;
-    if (H5Pset_type_conv_cb(dxpl, integer_order_except, &calls) < 0)
+    if (H5Pset_type_conv_cb(dxpl, integer_order_except, &except) < 0)
         TEST_ERROR;
 
     /* Three-byte types use the general byte swap, four-byte types the optimized one. */
     for (size_t size = 3; size <= 4; size++) {
         for (unsigned order = 0; order < 2; order++) {
+            /* Source and destination have opposite byte orders */
+            const size_t src_msb = order ? size - 1 : 0, src_lsb = size - 1 - src_msb;
+            const size_t dst_msb = src_lsb, dst_lsb = src_msb;
+
             if ((src = H5Tcopy(order ? H5T_STD_I32LE : H5T_STD_I32BE)) < 0)
                 TEST_ERROR;
             if ((dst = H5Tcopy(order ? H5T_STD_I32BE : H5T_STD_I32LE)) < 0)
@@ -5820,28 +5834,58 @@ test_conv_integer_order(void)
             if (H5Tset_size(src, size) < 0 || H5Tset_size(dst, size) < 0)
                 TEST_ERROR;
 
-            /* A negative value with lower precision must be sign extended. */
+            /* A negative value (-2) with lower precision must be sign extended. */
             if (H5Tset_precision(src, 8 * (size - 1)) < 0)
                 TEST_ERROR;
-            memcpy(buf, minus_one, size);
-            buf[order ? size - 1 : 0] = 0;
-            calls                     = 0;
+            memset(buf, 0xff, sizeof(buf));
+            buf[src_msb] = 0;
+            buf[src_lsb] = 0xfe;
+            memset(expected, 0xff, sizeof(expected));
+            expected[dst_lsb] = 0xfe;
+            except.calls      = 0;
             if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
                 TEST_ERROR;
-            if (memcmp(buf, minus_one, size) || calls != 0)
+            if (memcmp(buf, expected, size) != 0 || except.calls != 0)
                 FAIL_PUTS_ERROR("Negative integer was not sign extended");
 
-            /* An unsigned value outside the signed range must invoke the callback. */
-            if (H5Tset_precision(src, 8 * size) < 0 || H5Tset_sign(src, H5T_SGN_NONE) < 0)
+            /* An out-of-range value must be clipped by default and invoke the callback if there is one. */
+            if (H5Tset_precision(src, 8 * size) < 0)
                 TEST_ERROR;
-            memset(buf, 0, sizeof(buf));
-            buf[order ? size - 1 : 0] = 0x80;
-            memset(expected, 0, sizeof(expected));
-            expected[order ? size - 1 : 0] = 42;
-            if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
-                TEST_ERROR;
-            if (calls != 1 || memcmp(buf, expected, size))
-                FAIL_PUTS_ERROR("Integer range callback result was not preserved");
+            for (unsigned low = 0; low < 2; low++) {
+                if (H5Tset_sign(src, low ? H5T_SGN_2 : H5T_SGN_NONE) < 0 ||
+                    H5Tset_sign(dst, low ? H5T_SGN_NONE : H5T_SGN_2) < 0)
+                    TEST_ERROR;
+                if (low) {
+                    /* Signed -2 to unsigned: 0 */
+                    memset(src_buf, 0xff, sizeof(src_buf));
+                    src_buf[src_lsb] = 0xfe;
+                    memset(expected, 0, sizeof(expected));
+                }
+                else {
+                    /* Unsigned value one above the signed maximum to signed: the maximum */
+                    memset(src_buf, 0, sizeof(src_buf));
+                    src_buf[src_msb] = 0x80;
+                    memset(expected, 0xff, sizeof(expected));
+                    expected[dst_msb] = 0x7f;
+                }
+
+                memcpy(buf, src_buf, sizeof(buf));
+                if (H5Tconvert(src, dst, (size_t)1, buf, NULL, H5P_DEFAULT) < 0)
+                    TEST_ERROR;
+                if (memcmp(buf, expected, size) != 0)
+                    FAIL_PUTS_ERROR("Out-of-range integer was not clipped");
+
+                memcpy(buf, src_buf, sizeof(buf));
+                memset(expected, 0, sizeof(expected));
+                expected[dst_lsb]  = 42;
+                except.except_type = low ? H5T_CONV_EXCEPT_RANGE_LOW : H5T_CONV_EXCEPT_RANGE_HI;
+                except.src_id      = src;
+                except.calls       = 0;
+                if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
+                    TEST_ERROR;
+                if (except.calls != 1 || memcmp(buf, expected, size) != 0)
+                    FAIL_PUTS_ERROR("Integer range callback result was not preserved");
+            }
 
             if (H5Tclose(src) < 0)
                 TEST_ERROR;

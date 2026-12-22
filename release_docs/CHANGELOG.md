@@ -145,11 +145,20 @@ Fixes GitHub issue #6893.
 
 ### Fixed integer conversions that change byte order and precision or signedness
 
-   Integer conversions with equal storage sizes could select a byte-swap converter even
-   when precision or signedness differed. This could turn negative values into positive
-   values or skip a range exception callback. Both byte-swap converters now require
-   matching integer precision and signedness, allowing the general integer converter
-   to handle these cases correctly.
+   Integer conversions with equal storage sizes and opposite byte orders could select a
+   byte-swap converter even when precision or signedness differed. This could turn
+   negative values into positive values or skip a range exception callback. Both
+   byte-swap converters now require matching integer precision and signedness, allowing
+   the general integer converter to handle these cases.
+
+   This changes default results. Without an exception callback, out-of-range values in
+   these conversions are now clipped to the range of the destination type, as they
+   already were when the byte order did not change. For example, reading the big-endian
+   unsigned 32-bit value 4294967295 into a little-endian signed 32-bit integer now gives
+   2147483647 instead of -1. To keep the bits, use a memory type with the same signedness
+   as the file type.
+
+   Fixes GitHub issue #6989.
 
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
