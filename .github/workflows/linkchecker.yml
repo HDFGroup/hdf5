@@ -27,8 +27,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libunwind-dev \
-            doxygen \
             cmake
+
+      - name: Setup Doxygen
+        uses: ./.github/actions/setup-doxygen
 
       - name: Build Documentation
         id: build_docs
