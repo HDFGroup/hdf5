@@ -5820,7 +5820,8 @@ test_conv_integer_order(void)
     if (H5Pset_type_conv_cb(dxpl, integer_order_except, &except) < 0)
         TEST_ERROR;
 
-    /* Three-byte types use the general byte swap, the other sizes the optimized one. */
+    /* Without the precision and sign checks, three-byte types would use the general byte swap and the
+     * other sizes the optimized one. */
     for (size_t size = 1; size <= 4; size++) {
         for (unsigned order = 0; order < 2; order++) {
             /* Source and destination have opposite byte orders */
