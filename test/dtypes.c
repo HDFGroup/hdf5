@@ -5851,6 +5851,34 @@ test_conv_integer_order(void)
             /* An out-of-range value must be clipped by default and invoke the callback if there is one. */
             if (H5Tset_precision(src, 8 * size) < 0)
                 TEST_ERROR;
+
+            /* Signed value one above the maximum of a lower-precision destination: the maximum */
+            if (H5Tset_precision(dst, 8 * (size - 1)) < 0)
+                TEST_ERROR;
+            memset(src_buf, 0, sizeof(src_buf));
+            src_buf[order ? size - 2 : 1] = 0x80;
+            memset(expected, 0xff, sizeof(expected));
+            expected[dst_msb]              = 0;
+            expected[order ? 1 : size - 2] = 0x7f;
+
+            memcpy(buf, src_buf, sizeof(buf));
+            if (H5Tconvert(src, dst, (size_t)1, buf, NULL, H5P_DEFAULT) < 0)
+                TEST_ERROR;
+            if (memcmp(buf, expected, size) != 0)
+                FAIL_PUTS_ERROR("Out-of-range integer was not clipped to the lower precision");
+
+            memcpy(buf, src_buf, sizeof(buf));
+            except.except_type = H5T_CONV_EXCEPT_RANGE_HI;
+            except.src_id      = src;
+            except.calls       = 0;
+            if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
+                TEST_ERROR;
+            if (except.calls != 1)
+                FAIL_PUTS_ERROR("Integer range callback was not called for the lower precision");
+            if (H5Tset_precision(dst, 8 * size) < 0)
+                TEST_ERROR;
+
+            /* Values that do not fit because of the signedness */
             for (unsigned low = 0; low < 2; low++) {
                 if (H5Tset_sign(src, low ? H5T_SGN_2 : H5T_SGN_NONE) < 0 ||
                     H5Tset_sign(dst, low ? H5T_SGN_NONE : H5T_SGN_2) < 0)

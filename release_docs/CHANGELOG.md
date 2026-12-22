@@ -151,12 +151,14 @@ Fixes GitHub issue #6893.
    byte-swap converters now require matching integer precision and signedness, allowing
    the general integer converter to handle these cases.
 
-   This changes default results. Without an exception callback, out-of-range values in
-   these conversions are now clipped to the range of the destination type, as they
-   already were when the byte order did not change. For example, reading the big-endian
-   unsigned 32-bit value 4294967295 into a little-endian signed 32-bit integer now gives
-   2147483647 instead of -1. To keep the bits, use a memory type with the same signedness
-   as the file type.
+   This changes the default results of reads, writes and H5Tconvert(). Without an exception
+   callback, out-of-range values in these conversions are now clipped to the range of the
+   destination type, as they already were when the byte order did not change. For example,
+   reading the big-endian unsigned 32-bit value 4294967295 into a little-endian signed
+   32-bit integer now gives 2147483647 instead of -1. A clipped write changes what the file
+   stores: writing the little-endian unsigned 32-bit value 4294967295 to an H5T_STD_I32BE
+   dataset now stores 7f ff ff ff instead of ff ff ff ff. To keep the bits, use a memory
+   type with the same signedness and precision as the file type.
 
    Fixes GitHub issue #6989.
 
