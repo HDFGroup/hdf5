@@ -1,0 +1,23 @@
+hl/fortran/CMakeLists.txt
+  s_ebaae2d2637691::t_062923f985f3eb 20
+release_docs/CHANGELOG.md
+  s_ebaae2d2637691::t_f3614365fc361c 214-225
+config/HDFMacros.cmake
+  s_ebaae2d2637691::t_21acc267908b22 78-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ec0bb6a5dbc8aa90d4bce02b48849f1ab1264660",
+  "prompts": {},
+  "sessions": {
+    "s_ebaae2d2637691": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "06bdf192-d6fc-4a89-b54a-36fdacabbfb0",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "M. Scot Breitenfeld <brtnfld@hdfgroup.org>"
+    }
+  }
+}
