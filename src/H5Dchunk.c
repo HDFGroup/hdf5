@@ -795,17 +795,17 @@ H5D__chunk_set_info_real(H5O_layout_chunk_t *layout, unsigned ndims, const hsize
     layout->nchunks     = 1;
     layout->max_nchunks = 1;
     for (unsigned u = 0; u < ndims; u++) {
+        /* Sanity check - a corrupt file can encode zero-sized chunk dimensions,
+         * which would cause a division by zero below */
+        if (layout->dim[u] == 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "dimension size must be > 0, dim = %u ", u);
+
         /* Round up to the next integer # of chunks, to accommodate partial chunks */
         layout->chunks[u] = ((curr_dims[u] + layout->dim[u]) - 1) / layout->dim[u];
         if (H5S_UNLIMITED == max_dims[u])
             layout->max_chunks[u] = H5S_UNLIMITED;
-        else {
-            /* Sanity check */
-            if (layout->dim[u] == 0)
-                HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "dimension size must be > 0, dim = %u ", u);
-
+        else
             layout->max_chunks[u] = ((max_dims[u] + layout->dim[u]) - 1) / layout->dim[u];
-        }
 
         /* Accumulate the # of chunks */
         layout->nchunks *= layout->chunks[u];
@@ -944,6 +944,7 @@ H5D__chunk_construct(H5F_t *f, H5D_t *dset)
     H5O_layout_t *layout;
     unsigned      version_req = H5O_LAYOUT_VERSION_1; /* Required layout version */
     unsigned version_perf = H5O_LAYOUT_VERSION_1; /* Version we would like to upgrade to for performance */
+    unsigned final_layout_version;                /* Calculated final layout version */
     unsigned u;                                   /* Local index variable */
     herr_t   ret_value = SUCCEED;                 /* Return value */
 
@@ -1108,11 +1109,18 @@ H5D__chunk_construct(H5F_t *f, H5D_t *dset)
      * minimum of the low bound and the version we would like to upgrade to for performance. This ensures that
      * we are never below the current version or the required version, and that we always upgrade to at least
      * the low bound when useful, but never farther unless required otherwise. */
-    layout->version =
+    final_layout_version =
         MAX3(layout->version, version_req, MIN(H5O_layout_ver_bounds[H5F_LOW_BOUND(f)], version_perf));
 
-    /* The logic above should guarantee the calculated layout version is not above the high bound */
-    assert(layout->version <= H5O_layout_ver_bounds[H5F_HIGH_BOUND(f)]);
+#ifndef NDEBUG
+    /* The logic above should guarantee the calculated layout version is not above the high bound,
+     * except in cases where the layout version was already out of bounds.
+     */
+    if (layout->version <= H5O_layout_ver_bounds[H5F_HIGH_BOUND(f)])
+        assert(final_layout_version <= H5O_layout_ver_bounds[H5F_HIGH_BOUND(f)]);
+#endif
+
+    layout->version = final_layout_version;
 
     /* Chunked storage is not compatible with external storage (currently) */
     if (dset->shared->dcpl_cache.efl.nused > 0)
