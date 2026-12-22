@@ -4044,6 +4044,7 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     bool                     virt_dsets_held = false; /* Whether virtual datasets' files are held open */
     H5D_vds_view_t           virtual_view    = H5D_VDS_ERROR; /* Cached virtual view setting */
     hsize_t                  printf_gap      = HSIZE_UNDEF;   /* Cached printf gap setting */
+    void                    *refreshed_dset  = NULL;
     herr_t                   ret_value       = SUCCEED;       /* Return value */
 
     FUNC_ENTER_PACKAGE
@@ -4069,8 +4070,15 @@ H5D__refresh(H5D_t *dset, hid_t dset_id)
     } /* end if */
 
     /* Refresh dataset object */
-    if ((H5O_refresh_metadata(&dset->oloc, dset_id)) < 0)
+    if ((H5O_refresh_metadata(&dset->oloc, dset_id, &refreshed_dset)) < 0)
         HGOTO_ERROR(H5E_DATASET, H5E_CANTFLUSH, FAIL, "unable to refresh dataset");
+
+    /* Update dset if returned. If not, the dset was unchanged. */
+    if (refreshed_dset) {
+        dset = (H5D_t *)refreshed_dset;
+        assert(dset);
+        assert(dset->shared);
+    }
 
     /* If the layout is virtual, restore the cached settings */
     if (dset->shared->layout.type == H5D_VIRTUAL) {

@@ -178,16 +178,17 @@ done:
  *	        uses a different approach to handle issues with opened objects.
  *	 	H5Fstart_swmr_write() no longer calls the 1st routine.	(12/24/15)
  *
- * Return:    	Non-negative on success, negative on failure
+ * Return:    	Pointer to refreshed object on success, NULL on failure
  *
  *-------------------------------------------------------------------------
  */
 herr_t
-H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid)
+H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid, void **obj_ptr)
 {
     H5VL_object_t *vol_obj   = NULL;  /* VOL object associated with the ID */
     bool           objs_incr = false; /* Whether the object count in the file was incremented */
     H5F_t         *file      = NULL;
+    void          *object    = NULL;
     herr_t         ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_NOAPI(FAIL)
@@ -241,7 +242,7 @@ H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid)
         }
 
         /* Re-open the object, re-fetching its metadata */
-        if (H5O_refresh_metadata_reopen(oid, H5P_DEFAULT, &obj_loc, connector, false) < 0) {
+        if (NULL == (object = H5O_refresh_metadata_reopen(oid, H5P_DEFAULT, &obj_loc, connector, false))) {
             H5VL_conn_dec_rc(connector);
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, FAIL, "unable to refresh object");
         }
@@ -255,6 +256,9 @@ H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid)
             if (H5T_restore_refresh_state(oid, &cached_H5O_shared) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, FAIL, "unable to restore datatype state");
 
+        /* Return object */
+        if (obj_ptr)
+            *obj_ptr = object;
     } /* end if */
 
 done:
@@ -343,19 +347,19 @@ done:
  *		  (1) Re-open object with the saved object location information.
  *		  (2) Re-register object ID with the re-opened object.
  *
- * Return:      SUCCEED/FAIL
+ * Return:      Pointer to reopened object on success, NULL on failure
  *
  *-------------------------------------------------------------------------
  */
-herr_t
+void *
 H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc, H5VL_connector_t *vol_connector,
                             bool start_swmr)
 {
     void      *object = NULL;       /* Object for this operation */
     H5I_type_t type;                /* Type of object for the ID */
-    herr_t     ret_value = SUCCEED; /* Return value */
+    void      *ret_value = NULL;    /* Return value */
 
-    FUNC_ENTER_NOAPI(FAIL)
+    FUNC_ENTER_NOAPI(NULL)
 
     /* Sanity check */
     assert(obj_loc);
@@ -363,37 +367,37 @@ H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc, H5VL_co
 
     /* Get object's type */
     if (H5I_BADID == (type = H5I_get_type(oid)))
-        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "invalid object identifier");
+        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "invalid object identifier");
 
     switch (type) {
         case H5I_GROUP:
             /* Re-open the group */
             if (NULL == (object = H5G_open(obj_loc)))
-                HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, FAIL, "unable to open group");
+                HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, NULL, "unable to open group");
             break;
 
         case H5I_DATATYPE:
             /* Re-open the named datatype */
             if (NULL == (object = H5T_open(obj_loc)))
-                HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, FAIL, "unable to open named datatype");
+                HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, NULL, "unable to open named datatype");
             break;
 
         case H5I_DATASET:
             /* Set dataset access property list in API context if appropriate */
             if (H5CX_set_apl(&apl_id, H5P_CLS_DACC, oid, true) < 0)
-                HGOTO_ERROR(H5E_OHDR, H5E_CANTSET, FAIL, "can't set access property list info");
+                HGOTO_ERROR(H5E_OHDR, H5E_CANTSET, NULL, "can't set access property list info");
 
             /* Re-open the dataset */
             if (NULL ==
                 (object = H5D_open(obj_loc, apl_id == H5P_DEFAULT ? H5P_DATASET_ACCESS_DEFAULT : apl_id)))
-                HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open dataset");
+                HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, NULL, "unable to open dataset");
             if (!start_swmr) /* No need to handle multiple opens when H5Fstart_swmr_write() */
                 if (H5D_mult_refresh_reopen((H5D_t *)object) < 0)
-                    HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, FAIL, "unable to finish refresh for dataset");
+                    HGOTO_ERROR(H5E_OHDR, H5E_CANTOPENOBJ, NULL, "unable to finish refresh for dataset");
             break;
 
         case H5I_MAP:
-            HGOTO_ERROR(H5E_OHDR, H5E_BADTYPE, FAIL, "maps not supported in native VOL connector");
+            HGOTO_ERROR(H5E_OHDR, H5E_BADTYPE, NULL, "maps not supported in native VOL connector");
 
         case H5I_UNINIT:
         case H5I_BADID:
@@ -411,14 +415,18 @@ H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc, H5VL_co
         case H5I_EVENTSET:
         case H5I_NTYPES:
         default:
-            HGOTO_ERROR(H5E_OHDR, H5E_BADTYPE, FAIL,
+            HGOTO_ERROR(H5E_OHDR, H5E_BADTYPE, NULL,
                         "not a valid file object ID (dataset, group, or datatype)");
             break;
     } /* end switch */
 
     /* Re-register ID for the object */
     if ((H5VL_register_using_existing_id(type, object, vol_connector, true, oid)) < 0)
-        HGOTO_ERROR(H5E_OHDR, H5E_CANTREGISTER, FAIL, "unable to re-register object ID after refresh");
+        HGOTO_ERROR(H5E_OHDR, H5E_CANTREGISTER, NULL, "unable to re-register object ID after refresh");
+
+    /* Return object */
+    assert(object);
+    ret_value = object;
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
