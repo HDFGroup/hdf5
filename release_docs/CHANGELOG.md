@@ -83,6 +83,39 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
+
+   `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
+   by the chunk dimension before validating that it was non-zero, and the existing validation
+   was only reached in the branch where the maximum dimension was not `H5S_UNLIMITED`. A
+   corrupted file that encoded a zero-sized chunk dimension therefore triggered an integer
+   division by zero (a floating point exception) while the dataset was being opened. The
+   dimension is now validated before the divisions, covering both the limited and unlimited
+   cases, so such a dataset is rejected with an error instead of crashing. One-dimensional
+   datasets were reachable because `H5D__chunk_init()` validates the chunk dimensions only
+   for datasets with more than one dimension.
+
+   See also GitHub issues #578 and #583.
+
+### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
+
+Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
+with read-only access would reset the printf gap (H5Pset_virtual_printf_gap())
+and virtual view (H5Pset_virtual_view()) settings.
+
+Fixes GitHub issues #6993 and #6994
+
+### Fixed validation and bounds-checking issues in v2 B-trees
+
+   Opening malformed files crashed due to issues such as divide-by-zero, out-of-bounds
+   read, and heap-buffer-overflow related to v2 B-trees.
+   This group of issues was fixed by validating v2 B-tree header creation parameters
+   at runtime instead of with assertions, bounding decoded record counts and checksum
+   spans against node capacities and image lengths, and fixing a double-free on
+   initialization failure in H5B2__hdr_init().
+
+   Addresses 16 advisories
+   
 ### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
 A virtual dataset mapping can select elements outside the extent of its source
@@ -152,6 +185,10 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
+
+   The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
+
 ### Fixed conversion of small negative floating-point values to signed integers
 
    The software floating-point to integer conversion, used for example for big-endian
@@ -181,6 +218,21 @@ Fixes GitHub issue #6757.
    format string was replaced with direct format specifiers.
 
 ## Configuration
+
+### Fixed an issue with library-private compile definitions being propagated to consuming projects
+
+   For consuming projects linking against a CMake target named hdf5::hdf5 (from CMake's
+   FindHDF5 module), the version of this target added to the installed hdf5-config.cmake
+   configuration file in 2.3.0 included library-private compile definitions of:
+
+    - `-D_POSIX_C_SOURCE=200809L`
+    - `-D_GNU_SOURCE`
+    - `-D_LARGEFILE_SOURCE`
+
+   in the `INTERFACE_COMPILE_DEFINITIONS` on Linux systems. This caused those consuming
+   projects to inherit these flags at build time, potentially causing breakage. These flags
+   were also previously exposed on the existing (hdf5::)hdf5-shared and (hdf5::)hdf5-static
+   targets. They are now properly library-private and no longer transitive compile definitions.
 
 ### Fixed a crash in the R-tree code on iOS, tvOS, watchOS and visionOS
 
