@@ -31,9 +31,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
            sudo apt-get update
@@ -95,9 +92,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
            sudo apt-get update
@@ -153,9 +147,6 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Linux Dependencies
         run: |
@@ -213,9 +204,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
            sudo apt-get update
@@ -270,9 +258,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
           sudo apt-get update
@@ -326,9 +311,6 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Linux Dependencies
         run: |
@@ -385,9 +367,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Dependencies (Windows)
         run: choco install ninja
 
@@ -428,9 +407,6 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Linux Dependencies
         run: |
@@ -490,9 +466,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
           sudo apt-get update
@@ -545,9 +518,6 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Linux Dependencies
         run: |
@@ -602,9 +572,6 @@ jobs:
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
-
       - name: Install Linux Dependencies
         run: |
            sudo apt-get update
@@ -652,9 +619,6 @@ jobs:
       # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
       - name: Get Sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Setup Doxygen
-        uses: ./.github/actions/setup-doxygen
 
       - name: Install Linux Dependencies
         run: |
