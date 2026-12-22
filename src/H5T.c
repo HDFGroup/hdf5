@@ -487,8 +487,34 @@ typedef struct H5T_setloc_frame_t {
     htri_t   ret;      /* Result accumulated for this datatype */
 } H5T_setloc_frame_t;
 
-/* Typedef for recursive const-correct datatype copying routines */
-typedef H5T_t *(*H5T_copy_func_t)(H5T_t *old_dt);
+/* How every datatype of a copied datatype tree is copied */
+typedef enum {
+    H5T_COPY_MODE_TRANSIENT, /* H5T_copy() with H5T_COPY_TRANSIENT */
+    H5T_COPY_MODE_ALL,       /* H5T_copy() with H5T_COPY_ALL */
+    H5T_COPY_MODE_REOPEN     /* H5T_copy_reopen() */
+} H5T_copy_mode_t;
+
+/* Where a frame of H5T__copy_tree() is in the copy of its datatype */
+typedef enum {
+    H5T_COPY_PHASE_PARENT,      /* Copy the parent type */
+    H5T_COPY_PHASE_FIELDS,      /* Copy the class specific fields */
+    H5T_COPY_PHASE_MEMBER,      /* Copy compound member 'u' */
+    H5T_COPY_PHASE_MEMBER_DONE, /* Adjust offsets and sizes after compound member 'u' was copied */
+    H5T_COPY_PHASE_FINISH       /* Copy the location and shared information */
+} H5T_copy_phase_t;
+
+/* One datatype being copied by H5T__copy_tree() */
+typedef struct H5T_copy_frame_t {
+    const H5T_t     *old_dt;       /* Datatype being copied */
+    H5T_t           *new_dt;       /* Its copy, already linked into its parent's copy */
+    unsigned         u;            /* Compound member being copied */
+    ssize_t          accum_change; /* Accumulated size change of the compound's members */
+    bool             reopened;     /* Shares an already open committed datatype */
+    H5T_copy_phase_t phase;        /* Progress through the copy */
+} H5T_copy_frame_t;
+
+/* Number of copy frames kept on the C stack before spilling to the heap */
+#define H5T_COPY_INLINE_FRAMES 16
 
 /********************/
 /* Local Prototypes */
@@ -511,10 +537,8 @@ static bool        H5T_path_match(H5T_path_t *path, H5T_pers_t pers, const char 
 static bool   H5T_path_match_find_type_with_volobj(const H5T_t *datatype, const H5VL_object_t *owned_vol_obj);
 static bool   H5T__detect_vlen_ref(const H5T_t *dt);
 static H5T_t *H5T__initiate_copy(const H5T_t *old_dt);
-static H5T_t *H5T__copy_transient(H5T_t *old_dt);
-static H5T_t *H5T__copy_all(H5T_t *old_dt);
-static herr_t H5T__complete_copy(H5T_t *new_dt, const H5T_t *old_dt, H5T_shared_t *reopened_fo,
-                                 bool set_memory_type, H5T_copy_func_t copyfn);
+static H5T_t *H5T__copy_begin(const H5T_t *old_dt, H5T_t *old_dt_mut, H5T_copy_mode_t mode, bool *reopened);
+static H5T_t *H5T__copy_tree(const H5T_t *old_root, H5T_t *old_root_mut, H5T_copy_mode_t mode);
 
 /*****************************/
 /* Library Private Variables */
@@ -4257,213 +4281,184 @@ done:
 } /* end H5T__initiate_copy() */
 
 /*-------------------------------------------------------------------------
- * Function:  H5T__copy_transient
+ * Function:  H5T__copy_begin
  *
- * Purpose:   Part of recursive framework for const-correct datatype copying.
+ * Purpose:   Makes the shallow copy of one datatype of a copied tree:
+ *            allocates it, sets its state for MODE and, for
+ *            H5T_COPY_MODE_REOPEN, reopens a committed datatype.  The
+ *            parent type, compound members, enum names and values and the
+ *            opaque tag are not copied yet: they are reset, so the new
+ *            datatype can be released with H5T_close_real() at any point
+ *            before H5T__copy_tree() has finished it.  REOPENED is set
+ *            when the new datatype shares an already open committed
+ *            datatype, which has nothing left to copy.
  *
- * Return:    Success:    Pointer to a new copy of the OLD_DT argument.
+ * Return:    Success:    Pointer to the new datatype
  *            Failure:    NULL
  *
  *-------------------------------------------------------------------------
  */
 static H5T_t *
-H5T__copy_transient(H5T_t *old_dt)
+H5T__copy_begin(const H5T_t *old_dt, H5T_t *old_dt_mut, H5T_copy_mode_t mode, bool *reopened)
 {
-    H5T_t *ret_value = NULL; /* Return value */
+    H5T_t        *new_dt      = NULL; /* New datatype */
+    H5T_shared_t *reopened_fo = NULL;  /* Pointer to reopened existing named datatype */
+    bool          oh_opened   = false; /* Whether the object header was opened here */
+    bool          fo_inserted = false; /* Whether the datatype was inserted into the open objects */
+    bool          fo_shared   = false; /* Whether fo_count of an already open datatype was incremented */
+    H5T_t        *ret_value   = NULL;  /* Return value */
 
     FUNC_ENTER_PACKAGE
 
-    /* Copy datatype, with correct method */
-    if (NULL == (ret_value = H5T_copy(old_dt, H5T_COPY_TRANSIENT)))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't make 'transient' copy of datatype");
+    assert(old_dt);
+    assert(reopened);
 
-done:
-    FUNC_LEAVE_NOAPI(ret_value)
-} /* end H5T__copy_transient() */
+    *reopened = false;
 
-/*-------------------------------------------------------------------------
- * Function:  H5T__copy_all
- *
- * Purpose:   Part of recursive framework for const-correct datatype copying.
- *
- * Return:    Success:    Pointer to a new copy of the OLD_DT argument.
- *            Failure:    NULL
- *
- *-------------------------------------------------------------------------
- */
-static H5T_t *
-H5T__copy_all(H5T_t *old_dt)
-{
-    H5T_t *ret_value = NULL; /* Return value */
+    /* Allocate and copy core datatype information */
+    if (NULL == (new_dt = H5T__initiate_copy(old_dt)))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy core datatype info");
 
-    FUNC_ENTER_PACKAGE
+    switch (mode) {
+        case H5T_COPY_MODE_TRANSIENT:
+            /*
+             * Return an unlocked transient type.
+             */
+            new_dt->shared->state = H5T_STATE_TRANSIENT;
+            break;
 
-    /* Copy datatype, with correct method */
-    if (NULL == (ret_value = H5T_copy(old_dt, H5T_COPY_ALL)))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't make 'all' copy of datatype");
+        case H5T_COPY_MODE_ALL:
+            /*
+             * Return a transient type (locked or unlocked) or an unopened named
+             * type.  Immutable transient types are degraded to read-only.
+             */
+            if (H5T_STATE_OPEN == old_dt->shared->state)
+                new_dt->shared->state = H5T_STATE_NAMED;
+            else if (H5T_STATE_IMMUTABLE == old_dt->shared->state)
+                new_dt->shared->state = H5T_STATE_RDONLY;
+            break;
 
-done:
-    FUNC_LEAVE_NOAPI(ret_value)
-} /* end H5T__copy_transient() */
+        case H5T_COPY_MODE_REOPEN:
+            assert(old_dt_mut == old_dt);
 
-/*-------------------------------------------------------------------------
- * Function:  H5T__complete_copy
- *
- * Purpose:   Completes copying datatype fields, as part of the recursive
- *            const-correct datatype copy routines.
- *
- * Return:    Success:    non-negative
- *            Failure:    negative
- *
- * Note:      Common code for both H5T_copy and H5T_copy_reopen.
- *
- *-------------------------------------------------------------------------
- */
-static herr_t
-H5T__complete_copy(H5T_t *new_dt, const H5T_t *old_dt, H5T_shared_t *reopened_fo, bool set_memory_type,
-                   H5T_copy_func_t copyfn)
-{
-    H5T_t   *tmp = NULL;          /* Temporary copy of compound field's datatype */
-    char    *s;                   /* Temporary copy of compound field name / enum value name */
-    unsigned i;                   /* Local index variable */
-    herr_t   ret_value = SUCCEED; /* Return value */
+            /*
+             * Return a transient type (locked or unlocked) or an opened named
+             * type.  Immutable transient types are degraded to read-only.
+             */
+            if (old_dt_mut->sh_loc.type == H5O_SHARE_TYPE_COMMITTED) {
+                /* Check if the object is already open */
+                if (NULL == (reopened_fo = (H5T_shared_t *)H5FO_opened(old_dt_mut->sh_loc.file,
+                                                                       old_dt_mut->sh_loc.u.loc.oh_addr))) {
+                    /* Clear any errors from H5FO_opened() */
+                    H5E_clear_stack();
 
-    FUNC_ENTER_PACKAGE
+                    /* Open named datatype again */
+                    if (H5O_open(&old_dt_mut->oloc) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to reopen named data type");
+                    oh_opened = true;
 
-    /* Update fields in the new struct, if we aren't sharing an already opened
-     * committed datatype */
+                    /* Insert opened named datatype into opened object list for the file */
+                    if (H5FO_insert(old_dt_mut->sh_loc.file, old_dt_mut->sh_loc.u.loc.oh_addr, new_dt->shared,
+                                    false) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINSERT, NULL,
+                                    "can't insert datatype into list of open objects");
+                    fo_inserted = true;
+
+                    /* Increment object count for the object in the top file */
+                    if (H5FO_top_incr(old_dt_mut->sh_loc.file, old_dt_mut->sh_loc.u.loc.oh_addr) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINC, NULL, "can't increment object count");
+
+                    new_dt->shared->fo_count = 1;
+                } /* end if */
+                else {
+                    /* The object is already open.  Free the H5T_shared_t struct
+                     * we had been using and use the one that already exists.
+                     * Not terribly efficient. */
+                    if (new_dt->shared->owned_vol_obj && H5VL_free_object(new_dt->shared->owned_vol_obj) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close owned VOL object");
+                    new_dt->shared = H5FL_FREE(H5T_shared_t, new_dt->shared);
+                    new_dt->shared = reopened_fo;
+
+                    reopened_fo->fo_count++;
+                    fo_shared = true;
+
+                    /* Check if the object has been opened through the top file yet */
+                    if (H5FO_top_count(old_dt_mut->sh_loc.file, old_dt_mut->sh_loc.u.loc.oh_addr) == 0) {
+                        /* Open the object through this top file */
+                        if (H5O_open(&old_dt_mut->oloc) < 0)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to open object header");
+                        oh_opened = true;
+                    } /* end if */
+
+                    /* Increment object count for the object in the top file */
+                    if (H5FO_top_incr(old_dt_mut->sh_loc.file, old_dt_mut->sh_loc.u.loc.oh_addr) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINC, NULL, "can't increment object count");
+                } /* end else */
+
+                /* Set state for new datatype */
+                new_dt->shared->state = H5T_STATE_OPEN;
+            } /* end if */
+            else
+                /* Downgrade immutable datatypes to read-only */
+                if (H5T_STATE_IMMUTABLE == old_dt->shared->state)
+                    new_dt->shared->state = H5T_STATE_RDONLY;
+            break;
+
+        default:
+            HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, NULL, "invalid copy method type");
+    } /* end switch */
+
+    /* Set the cached location & name path if the original type was a named
+     * type and the new type is also named.  This is done before the nested
+     * datatypes are copied, so a partial copy can always be closed.
+     */
+    if (H5O_loc_reset(&new_dt->oloc) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTRESET, NULL, "unable to initialize location");
+    if (H5G_name_reset(&new_dt->path) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to reset path");
+
+    if (new_dt->shared->state == H5T_STATE_NAMED || new_dt->shared->state == H5T_STATE_OPEN) {
+        if (H5O_loc_copy_deep(&(new_dt->oloc), &(old_dt->oloc)) < 0)
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy object location");
+        if (H5G_name_copy(&(new_dt->path), &(old_dt->path), H5_COPY_DEEP) < 0) {
+            H5O_loc_free(&(new_dt->oloc));
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to copy path");
+        }
+    } /* end if */
+
+    /* Copy shared location information if the new type is named or if it is
+     * shared in the heap.  H5T_close() of a partial copy needs it.
+     */
+    if ((old_dt->sh_loc.type == H5O_SHARE_TYPE_SOHM || old_dt->sh_loc.type == H5O_SHARE_TYPE_HERE) ||
+        new_dt->shared->state == H5T_STATE_NAMED || new_dt->shared->state == H5T_STATE_OPEN) {
+        if (H5O_set_shared(&(new_dt->sh_loc), &(old_dt->sh_loc)) < 0) {
+            H5G_name_free(&(new_dt->path));
+            H5O_loc_free(&(new_dt->oloc));
+            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy shared information");
+        }
+    } /* end if */
+    else
+        /* Reset shared component info */
+        H5O_msg_reset_share(H5O_DTYPE_ID, new_dt);
+
+    /* Until they are copied, the nested datatypes and owned arrays still belong to the old datatype */
     if (!reopened_fo) {
-        /* Copy parent information */
-        if (old_dt->shared->parent)
-            if (NULL == (new_dt->shared->parent = (*copyfn)(old_dt->shared->parent)))
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL, "can't copy datatype's parent type");
+        new_dt->shared->parent = NULL;
 
         switch (new_dt->shared->type) {
-            case H5T_COMPOUND: {
-                ssize_t accum_change = 0; /* Amount of change in the offset of the fields */
-
-                /*
-                 * Copy all member fields to new type, then overwrite the
-                 * name and type fields of each new member with copied values.
-                 * That is, H5T_copy() is a deep copy.
-                 */
-                /* Only malloc if space has been allocated for members - NAF */
-                if (new_dt->shared->u.compnd.nalloc > 0) {
-                    if (NULL == (new_dt->shared->u.compnd.memb =
-                                     H5MM_malloc(new_dt->shared->u.compnd.nalloc * sizeof(H5T_cmemb_t))))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed");
-
-                    H5MM_memcpy(new_dt->shared->u.compnd.memb, old_dt->shared->u.compnd.memb,
-                                new_dt->shared->u.compnd.nmembs * sizeof(H5T_cmemb_t));
-                } /* end if */
-
-                for (i = 0; i < new_dt->shared->u.compnd.nmembs; i++) {
-                    unsigned j;
-                    int      old_match;
-
-                    if (NULL == (s = H5MM_xstrdup(new_dt->shared->u.compnd.memb[i].name)))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL,
-                                    "can't copy string for compound field's name");
-                    new_dt->shared->u.compnd.memb[i].name = s;
-                    if (NULL == (tmp = (*copyfn)(old_dt->shared->u.compnd.memb[i].type)))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL, "can't copy compound field's datatype");
-                    new_dt->shared->u.compnd.memb[i].type = tmp;
-                    assert(tmp != NULL);
-
-                    /* Range check against compound member's offset */
-                    if ((accum_change < 0) &&
-                        ((ssize_t)new_dt->shared->u.compnd.memb[i].offset < accum_change))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
-
-                    /* Apply the accumulated size change to the offset of the field */
-                    new_dt->shared->u.compnd.memb[i].offset += (size_t)accum_change;
-
-                    if (old_dt->shared->u.compnd.sorted != H5T_SORT_VALUE) {
-                        for (old_match = -1, j = 0; j < old_dt->shared->u.compnd.nmembs; j++) {
-                            if (!strcmp(new_dt->shared->u.compnd.memb[i].name,
-                                        old_dt->shared->u.compnd.memb[j].name)) {
-                                old_match = (int)j;
-                                break;
-                            } /* end if */
-                        }     /* end for */
-
-                        /* check if we couldn't find a match */
-                        if (old_match < 0)
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL, "fields in datatype corrupted");
-                    } /* end if */
-                    else
-                        old_match = (int)i;
-
-                    /* If the field changed size, add that change to the accumulated size change */
-                    if (new_dt->shared->u.compnd.memb[i].type->shared->size !=
-                        old_dt->shared->u.compnd.memb[old_match].type->shared->size) {
-                        /* Adjust the size of the member */
-                        new_dt->shared->u.compnd.memb[i].size =
-                            (old_dt->shared->u.compnd.memb[old_match].size * tmp->shared->size) /
-                            old_dt->shared->u.compnd.memb[old_match].type->shared->size;
-
-                        accum_change +=
-                            (ssize_t)(new_dt->shared->u.compnd.memb[i].type->shared->size -
-                                      old_dt->shared->u.compnd.memb[old_match].type->shared->size);
-                    } /* end if */
-                }     /* end for */
-
-                /* Range check against datatype size */
-                if ((accum_change < 0) && ((ssize_t)new_dt->shared->size < accum_change))
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid field size in datatype");
-
-                /* Apply the accumulated size change to the size of the compound struct */
-                new_dt->shared->size += (size_t)accum_change;
-            } break;
-
-            case H5T_ENUM:
-                /*
-                 * Copy all member fields to new type, then overwrite the name fields
-                 * of each new member with copied values. That is, H5T_copy() is a
-                 * deep copy.
-                 */
-                if (old_dt->shared->u.enumer.nalloc > 0) {
-                    if (NULL == (new_dt->shared->u.enumer.name =
-                                     H5MM_malloc(new_dt->shared->u.enumer.nalloc * sizeof(char *))))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
-                                    "enam name array memory allocation failed");
-                    if (NULL == (new_dt->shared->u.enumer.value =
-                                     H5MM_malloc(new_dt->shared->u.enumer.nalloc * new_dt->shared->size)))
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL,
-                                    "enam value array memory allocation failed");
-                    H5MM_memcpy(new_dt->shared->u.enumer.value, old_dt->shared->u.enumer.value,
-                                new_dt->shared->u.enumer.nmembs * new_dt->shared->size);
-                    for (i = 0; i < new_dt->shared->u.enumer.nmembs; i++) {
-                        if (NULL == (s = H5MM_xstrdup(old_dt->shared->u.enumer.name[i])))
-                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL,
-                                        "can't copy string for enum value's name");
-                        new_dt->shared->u.enumer.name[i] = s;
-                    }
-                }
-                else {
-                    /* Empty enum */
-                    memset(&new_dt->shared->u.enumer, 0, sizeof(H5T_enum_t));
-                }
+            case H5T_COMPOUND:
+                new_dt->shared->u.compnd.memb   = NULL;
+                new_dt->shared->u.compnd.nmembs = 0;
                 break;
 
-            case H5T_VLEN:
-            case H5T_REFERENCE:
-                if (set_memory_type)
-                    /* H5T_copy converts any type into a memory type */
-                    if (H5T_set_loc(new_dt, NULL, H5T_LOC_MEMORY) < 0)
-                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, FAIL, "invalid datatype location");
+            case H5T_ENUM:
+                new_dt->shared->u.enumer.name   = NULL;
+                new_dt->shared->u.enumer.value  = NULL;
+                new_dt->shared->u.enumer.nmembs = 0;
                 break;
 
             case H5T_OPAQUE:
-                /*
-                 * Copy the tag name.
-                 */
-                new_dt->shared->u.opaque.tag = H5MM_xstrdup(new_dt->shared->u.opaque.tag);
-                break;
-
-            case H5T_ARRAY:
-                /* Re-compute the array's size, in case it's base type changed size */
-                new_dt->shared->size = new_dt->shared->u.array.nelem * new_dt->shared->parent->shared->size;
+                new_dt->shared->u.opaque.tag = NULL;
                 break;
 
             case H5T_NO_CLASS:
@@ -4472,6 +4467,9 @@ H5T__complete_copy(H5T_t *new_dt, const H5T_t *old_dt, H5T_shared_t *reopened_fo
             case H5T_TIME:
             case H5T_STRING:
             case H5T_BITFIELD:
+            case H5T_REFERENCE:
+            case H5T_VLEN:
+            case H5T_ARRAY:
             case H5T_COMPLEX:
             case H5T_NCLASSES:
             default:
@@ -4479,36 +4477,353 @@ H5T__complete_copy(H5T_t *new_dt, const H5T_t *old_dt, H5T_shared_t *reopened_fo
         } /* end switch */
     }     /* end if */
 
-    /* Set the cached location & name path if the original type was a named
-     * type and the new type is also named.
-     */
-    if (H5O_loc_reset(&new_dt->oloc) < 0)
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTRESET, FAIL, "unable to initialize location");
-    if (H5G_name_reset(&new_dt->path) < 0)
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, FAIL, "unable to reset path");
+    *reopened = (NULL != reopened_fo);
 
-    if (new_dt->shared->state == H5T_STATE_NAMED || new_dt->shared->state == H5T_STATE_OPEN) {
-        if (H5O_loc_copy_deep(&(new_dt->oloc), &(old_dt->oloc)) < 0)
-            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL, "can't copy object location");
-        if (H5G_name_copy(&(new_dt->path), &(old_dt->path), H5_COPY_DEEP) < 0)
-            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, FAIL, "unable to copy path");
-    } /* end if */
-
-    /* Copy shared location information if the new type is named or if it is
-     * shared in the heap.
-     */
-    if ((old_dt->sh_loc.type == H5O_SHARE_TYPE_SOHM || old_dt->sh_loc.type == H5O_SHARE_TYPE_HERE) ||
-        new_dt->shared->state == H5T_STATE_NAMED || new_dt->shared->state == H5T_STATE_OPEN) {
-        if (H5O_set_shared(&(new_dt->sh_loc), &(old_dt->sh_loc)) < 0)
-            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, FAIL, "can't copy shared information");
-    } /* end if */
-    else
-        /* Reset shared component info */
-        H5O_msg_reset_share(H5O_DTYPE_ID, new_dt);
+    /* Set return value */
+    ret_value = new_dt;
 
 done:
+    if (ret_value == NULL)
+        if (new_dt) {
+            assert(new_dt->shared);
+
+            /* Undo the reopen of a committed datatype, in reverse order.  The top file count is only
+             * incremented by the last step that can fail, so it never needs to be undone here.
+             */
+            if (fo_inserted && H5FO_delete(old_dt_mut->sh_loc.file, old_dt_mut->sh_loc.u.loc.oh_addr) < 0)
+                HDONE_ERROR(H5E_DATATYPE, H5E_CANTRELEASE, NULL,
+                            "can't remove datatype from list of open objects");
+            if (oh_opened && H5O_close(&old_dt_mut->oloc, NULL) < 0)
+                HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close object header");
+
+            if (fo_shared) {
+                /* The shared information belongs to the datatype that is already open */
+                assert(new_dt->shared == reopened_fo);
+                reopened_fo->fo_count--;
+            }
+            else {
+                if (new_dt->shared->owned_vol_obj && H5VL_free_object(new_dt->shared->owned_vol_obj) < 0)
+                    HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close owned VOL object");
+                new_dt->shared = H5FL_FREE(H5T_shared_t, new_dt->shared);
+            }
+            new_dt = H5FL_FREE(H5T_t, new_dt);
+        } /* end if */
+
     FUNC_LEAVE_NOAPI(ret_value)
-} /* end H5T__complete_copy() */
+} /* end H5T__copy_begin() */
+
+/*-------------------------------------------------------------------------
+ * Function:  H5T__copy_tree
+ *
+ * Purpose:   Deep copies OLD_ROOT and every datatype nested in it, each
+ *            one with the same MODE.  OLD_ROOT_MUT is OLD_ROOT for
+ *            H5T_COPY_MODE_REOPEN, which may reopen it, and may be NULL
+ *            otherwise.
+ *
+ *            The nested datatypes are copied depth first, in the order
+ *            the recursive copy used (parent type, then compound members
+ *            in index order), on an explicit stack instead of the C
+ *            stack, so the nesting depth of a datatype cannot overflow
+ *            the C stack.  Each new datatype is linked into its parent as
+ *            soon as it exists, so on failure the whole partial copy is
+ *            released with the new root.
+ *
+ * Return:    Success:    Pointer to the new datatype
+ *            Failure:    NULL
+ *
+ *-------------------------------------------------------------------------
+ */
+static H5T_t *
+H5T__copy_tree(const H5T_t *old_root, H5T_t *old_root_mut, H5T_copy_mode_t mode)
+{
+    H5T_copy_frame_t  inline_stack[H5T_COPY_INLINE_FRAMES]; /* Frames kept on the C stack */
+    H5T_copy_frame_t *stack           = inline_stack;       /* Active frame stack */
+    size_t            nalloc          = H5T_COPY_INLINE_FRAMES; /* Frames available in 'stack' */
+    size_t            nframes         = 0;                      /* Frames in use */
+    bool              set_memory_type = (H5T_COPY_MODE_ALL != mode); /* Convert into a memory type */
+    H5T_t            *root            = NULL;                        /* New root datatype */
+    H5T_t            *ret_value       = NULL;                        /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    assert(old_root);
+
+    if (NULL == (root = H5T__copy_begin(old_root, old_root_mut, mode, &stack[0].reopened)))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy datatype");
+    stack[0].old_dt       = old_root;
+    stack[0].new_dt       = root;
+    stack[0].u            = 0;
+    stack[0].accum_change = 0;
+    stack[0].phase        = H5T_COPY_PHASE_PARENT;
+    nframes               = 1;
+
+    while (nframes > 0) {
+        H5T_copy_frame_t *f          = &stack[nframes - 1];
+        const H5T_t      *old_dt     = f->old_dt;
+        H5T_t            *new_dt     = f->new_dt;
+        H5T_t            *child_old  = NULL; /* Datatype to copy before 'f' continues */
+        H5T_t           **child_slot = NULL; /* Where the copy of 'child_old' is linked */
+
+        switch (f->phase) {
+            case H5T_COPY_PHASE_PARENT:
+                /* A reopened committed datatype shares its fields with the open one */
+                if (f->reopened) {
+                    f->phase = H5T_COPY_PHASE_FINISH;
+                    break;
+                }
+
+                f->phase = H5T_COPY_PHASE_FIELDS;
+                if (old_dt->shared->parent) {
+                    child_old  = old_dt->shared->parent;
+                    child_slot = &new_dt->shared->parent;
+                }
+                break;
+
+            case H5T_COPY_PHASE_FIELDS:
+                f->phase = H5T_COPY_PHASE_FINISH;
+
+                switch (new_dt->shared->type) {
+                    case H5T_COMPOUND:
+                        /*
+                         * Copy all member fields to new type, then overwrite the
+                         * name and type fields of each new member with copied values.
+                         * That is, H5T_copy() is a deep copy.
+                         */
+                        /* Only malloc if space has been allocated for members - NAF */
+                        if (new_dt->shared->u.compnd.nalloc > 0) {
+                            unsigned j;
+
+                            if (NULL == (new_dt->shared->u.compnd.memb = H5MM_malloc(
+                                             new_dt->shared->u.compnd.nalloc * sizeof(H5T_cmemb_t))))
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL, "memory allocation failed");
+
+                            H5MM_memcpy(new_dt->shared->u.compnd.memb, old_dt->shared->u.compnd.memb,
+                                        old_dt->shared->u.compnd.nmembs * sizeof(H5T_cmemb_t));
+
+                            /* The names and types are copied one member at a time */
+                            for (j = 0; j < old_dt->shared->u.compnd.nmembs; j++) {
+                                new_dt->shared->u.compnd.memb[j].name = NULL;
+                                new_dt->shared->u.compnd.memb[j].type = NULL;
+                            }
+                            new_dt->shared->u.compnd.nmembs = old_dt->shared->u.compnd.nmembs;
+                        } /* end if */
+                        else
+                            assert(0 == old_dt->shared->u.compnd.nmembs);
+
+                        f->u            = 0;
+                        f->accum_change = 0;
+                        f->phase        = H5T_COPY_PHASE_MEMBER;
+                        break;
+
+                    case H5T_ENUM:
+                        /*
+                         * Copy all member fields to new type, then overwrite the name fields
+                         * of each new member with copied values. That is, H5T_copy() is a
+                         * deep copy.
+                         */
+                        if (old_dt->shared->u.enumer.nalloc > 0) {
+                            unsigned i;
+
+                            if (NULL == (new_dt->shared->u.enumer.name =
+                                             H5MM_malloc(new_dt->shared->u.enumer.nalloc * sizeof(char *))))
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL,
+                                            "enam name array memory allocation failed");
+                            if (NULL == (new_dt->shared->u.enumer.value = H5MM_malloc(
+                                             new_dt->shared->u.enumer.nalloc * new_dt->shared->size)))
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL,
+                                            "enam value array memory allocation failed");
+                            H5MM_memcpy(new_dt->shared->u.enumer.value, old_dt->shared->u.enumer.value,
+                                        old_dt->shared->u.enumer.nmembs * new_dt->shared->size);
+                            for (i = 0; i < old_dt->shared->u.enumer.nmembs; i++) {
+                                char *s; /* Copy of the enum value's name */
+
+                                if (NULL == (s = H5MM_xstrdup(old_dt->shared->u.enumer.name[i])))
+                                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL,
+                                                "can't copy string for enum value's name");
+                                new_dt->shared->u.enumer.name[i] = s;
+                                new_dt->shared->u.enumer.nmembs  = i + 1;
+                            }
+                        }
+                        else {
+                            /* Empty enum */
+                            memset(&new_dt->shared->u.enumer, 0, sizeof(H5T_enum_t));
+                        }
+                        break;
+
+                    case H5T_VLEN:
+                    case H5T_REFERENCE:
+                        if (set_memory_type)
+                            /* H5T_copy converts any type into a memory type */
+                            if (H5T_set_loc(new_dt, NULL, H5T_LOC_MEMORY) < 0)
+                                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "invalid datatype location");
+                        break;
+
+                    case H5T_OPAQUE:
+                        /*
+                         * Copy the tag name.
+                         */
+                        new_dt->shared->u.opaque.tag = H5MM_xstrdup(old_dt->shared->u.opaque.tag);
+                        break;
+
+                    case H5T_ARRAY:
+                        /* Re-compute the array's size, in case it's base type changed size */
+                        new_dt->shared->size =
+                            new_dt->shared->u.array.nelem * new_dt->shared->parent->shared->size;
+                        break;
+
+                    case H5T_NO_CLASS:
+                    case H5T_INTEGER:
+                    case H5T_FLOAT:
+                    case H5T_TIME:
+                    case H5T_STRING:
+                    case H5T_BITFIELD:
+                    case H5T_COMPLEX:
+                    case H5T_NCLASSES:
+                    default:
+                        break;
+                } /* end switch */
+                break;
+
+            case H5T_COPY_PHASE_MEMBER:
+                if (f->u < new_dt->shared->u.compnd.nmembs) {
+                    char *s; /* Copy of the compound field's name */
+
+                    if (NULL == (s = H5MM_xstrdup(old_dt->shared->u.compnd.memb[f->u].name)))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL,
+                                    "can't copy string for compound field's name");
+                    new_dt->shared->u.compnd.memb[f->u].name = s;
+
+                    child_old  = old_dt->shared->u.compnd.memb[f->u].type;
+                    child_slot = &new_dt->shared->u.compnd.memb[f->u].type;
+                    f->phase   = H5T_COPY_PHASE_MEMBER_DONE;
+                }
+                else {
+                    /* Range check against datatype size */
+                    if ((f->accum_change < 0) && ((ssize_t)new_dt->shared->size < f->accum_change))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, NULL, "invalid field size in datatype");
+
+                    /* Apply the accumulated size change to the size of the compound struct */
+                    new_dt->shared->size += (size_t)f->accum_change;
+
+                    f->phase = H5T_COPY_PHASE_FINISH;
+                }
+                break;
+
+            case H5T_COPY_PHASE_MEMBER_DONE: {
+                unsigned i   = f->u;                                   /* Member just copied */
+                H5T_t   *tmp = new_dt->shared->u.compnd.memb[i].type; /* Its new datatype */
+                unsigned j;
+                int      old_match;
+
+                assert(tmp != NULL);
+
+                /* Range check against compound member's offset */
+                if ((f->accum_change < 0) &&
+                    ((ssize_t)new_dt->shared->u.compnd.memb[i].offset < f->accum_change))
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, NULL, "invalid field size in datatype");
+
+                /* Apply the accumulated size change to the offset of the field */
+                new_dt->shared->u.compnd.memb[i].offset += (size_t)f->accum_change;
+
+                if (old_dt->shared->u.compnd.sorted != H5T_SORT_VALUE) {
+                    for (old_match = -1, j = 0; j < old_dt->shared->u.compnd.nmembs; j++) {
+                        if (!strcmp(new_dt->shared->u.compnd.memb[i].name,
+                                    old_dt->shared->u.compnd.memb[j].name)) {
+                            old_match = (int)j;
+                            break;
+                        } /* end if */
+                    }     /* end for */
+
+                    /* check if we couldn't find a match */
+                    if (old_match < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "fields in datatype corrupted");
+                } /* end if */
+                else
+                    old_match = (int)i;
+
+                /* If the field changed size, add that change to the accumulated size change */
+                if (new_dt->shared->u.compnd.memb[i].type->shared->size !=
+                    old_dt->shared->u.compnd.memb[old_match].type->shared->size) {
+                    /* Adjust the size of the member */
+                    new_dt->shared->u.compnd.memb[i].size =
+                        (old_dt->shared->u.compnd.memb[old_match].size * tmp->shared->size) /
+                        old_dt->shared->u.compnd.memb[old_match].type->shared->size;
+
+                    f->accum_change += (ssize_t)(new_dt->shared->u.compnd.memb[i].type->shared->size -
+                                                 old_dt->shared->u.compnd.memb[old_match].type->shared->size);
+                } /* end if */
+
+                f->u++;
+                f->phase = H5T_COPY_PHASE_MEMBER;
+            } break;
+
+            case H5T_COPY_PHASE_FINISH:
+                /* The location, path and shared information were set by H5T__copy_begin() */
+
+                /* This datatype is complete */
+                nframes--;
+                break;
+
+            default:
+                assert(0 && "invalid datatype copy phase");
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, NULL, "invalid datatype copy phase");
+        } /* end switch */
+
+        if (child_old) {
+            H5T_copy_frame_t *c; /* Frame of the nested datatype */
+
+            /* Make room for one more frame, spilling to the heap if the inline frames run out.
+             * 'f' is invalid after this.
+             */
+            if (nframes == nalloc) {
+                H5T_copy_frame_t *new_stack;
+
+                if (nalloc > SIZE_MAX / (2 * sizeof(H5T_copy_frame_t)))
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "datatype copy stack too large");
+
+                if (stack == inline_stack) {
+                    if (NULL == (new_stack = (H5T_copy_frame_t *)H5MM_malloc(2 * nalloc *
+                                                                              sizeof(H5T_copy_frame_t))))
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL,
+                                    "memory allocation failed for datatype copy stack");
+                    H5MM_memcpy(new_stack, inline_stack, nframes * sizeof(H5T_copy_frame_t));
+                }
+                else if (NULL == (new_stack = (H5T_copy_frame_t *)H5MM_realloc(
+                                      stack, 2 * nalloc * sizeof(H5T_copy_frame_t))))
+                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL,
+                                "memory allocation failed for datatype copy stack");
+                stack = new_stack;
+                nalloc *= 2;
+            }
+
+            c = &stack[nframes];
+            if (NULL == (c->new_dt = H5T__copy_begin(child_old, child_old, mode, &c->reopened)))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy nested datatype");
+            *child_slot     = c->new_dt;
+            c->old_dt       = child_old;
+            c->u            = 0;
+            c->accum_change = 0;
+            c->phase        = H5T_COPY_PHASE_PARENT;
+            nframes++;
+        }
+    } /* end while */
+
+    /* Set return value */
+    ret_value = root;
+
+done:
+    if (NULL == ret_value && root) {
+        /* Released as a complete datatype is: H5T_close() releases the open object counts of a reopened
+         * root, and nested datatypes are released the same way H5T__free() releases them on close.
+         */
+        if (H5T_close(root) < 0)
+            HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to release partial datatype copy");
+    }
+    if (stack != inline_stack)
+        H5MM_xfree(stack);
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__copy_tree() */
 
 /*-------------------------------------------------------------------------
  * Function:  H5T_copy
@@ -4524,62 +4839,30 @@ done:
 H5T_t *
 H5T_copy(const H5T_t *old_dt, H5T_copy_t method)
 {
-    H5T_t          *new_dt = NULL;    /* New datatype */
-    H5T_copy_func_t copyfn;           /* Pointer to correct copy routine */
-    H5T_t          *ret_value = NULL; /* Return value */
+    H5T_t *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI(NULL)
 
     /* check args */
     assert(old_dt);
 
-    /* Allocate and copy core datatype information */
-    if (NULL == (new_dt = H5T__initiate_copy(old_dt)))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy core datatype info");
-
     /* Check what sort of copy we are making */
     switch (method) {
         case H5T_COPY_TRANSIENT:
-            /*
-             * Return an unlocked transient type.
-             */
-            new_dt->shared->state = H5T_STATE_TRANSIENT;
-            copyfn                = H5T__copy_transient;
+            if (NULL == (ret_value = H5T__copy_tree(old_dt, NULL, H5T_COPY_MODE_TRANSIENT)))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't make 'transient' copy of datatype");
             break;
 
         case H5T_COPY_ALL:
-            /*
-             * Return a transient type (locked or unlocked) or an unopened named
-             * type.  Immutable transient types are degraded to read-only.
-             */
-            if (H5T_STATE_OPEN == old_dt->shared->state)
-                new_dt->shared->state = H5T_STATE_NAMED;
-            else if (H5T_STATE_IMMUTABLE == old_dt->shared->state)
-                new_dt->shared->state = H5T_STATE_RDONLY;
-            copyfn = H5T__copy_all;
+            if (NULL == (ret_value = H5T__copy_tree(old_dt, NULL, H5T_COPY_MODE_ALL)))
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't make 'all' copy of datatype");
             break;
 
         default:
             HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, NULL, "invalid copy method type");
     } /* end switch */
 
-    /* Finish making the copy of the datatype */
-    if (H5T__complete_copy(new_dt, old_dt, NULL, (method == H5T_COPY_TRANSIENT), copyfn) < 0)
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "can't complete datatype initialization");
-
-    /* Set return value */
-    ret_value = new_dt;
-
 done:
-    if (ret_value == NULL)
-        if (new_dt) {
-            assert(new_dt->shared);
-            if (new_dt->shared->owned_vol_obj && H5VL_free_object(new_dt->shared->owned_vol_obj) < 0)
-                HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close owned VOL object");
-            new_dt->shared = H5FL_FREE(H5T_shared_t, new_dt->shared);
-            new_dt         = H5FL_FREE(H5T_t, new_dt);
-        } /* end if */
-
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_copy() */
 
@@ -4597,93 +4880,17 @@ done:
 H5T_t *
 H5T_copy_reopen(H5T_t *old_dt)
 {
-    H5T_t        *new_dt      = NULL; /* New datatype */
-    H5T_shared_t *reopened_fo = NULL; /* Pointer to reopened existing named datatype */
-    H5T_t        *ret_value   = NULL; /* Return value */
+    H5T_t *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_NOAPI(NULL)
 
     /* check args */
     assert(old_dt);
 
-    /* Allocate and copy core datatype information */
-    if (NULL == (new_dt = H5T__initiate_copy(old_dt)))
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy core datatype info");
-
-    /*
-     * Return a transient type (locked or unlocked) or an opened named
-     * type.  Immutable transient types are degraded to read-only.
-     */
-    if (old_dt->sh_loc.type == H5O_SHARE_TYPE_COMMITTED) {
-        /* Check if the object is already open */
-        if (NULL ==
-            (reopened_fo = (H5T_shared_t *)H5FO_opened(old_dt->sh_loc.file, old_dt->sh_loc.u.loc.oh_addr))) {
-            /* Clear any errors from H5FO_opened() */
-            H5E_clear_stack();
-
-            /* Open named datatype again */
-            if (H5O_open(&old_dt->oloc) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to reopen named data type");
-
-            /* Insert opened named datatype into opened object list for the file */
-            if (H5FO_insert(old_dt->sh_loc.file, old_dt->sh_loc.u.loc.oh_addr, new_dt->shared, false) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINSERT, NULL,
-                            "can't insert datatype into list of open objects");
-
-            /* Increment object count for the object in the top file */
-            if (H5FO_top_incr(old_dt->sh_loc.file, old_dt->sh_loc.u.loc.oh_addr) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINC, NULL, "can't increment object count");
-
-            new_dt->shared->fo_count = 1;
-        } /* end if */
-        else {
-            /* The object is already open.  Free the H5T_shared_t struct
-             * we had been using and use the one that already exists.
-             * Not terribly efficient. */
-            if (new_dt->shared->owned_vol_obj && H5VL_free_object(new_dt->shared->owned_vol_obj) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close owned VOL object");
-            new_dt->shared = H5FL_FREE(H5T_shared_t, new_dt->shared);
-            new_dt->shared = reopened_fo;
-
-            reopened_fo->fo_count++;
-
-            /* Check if the object has been opened through the top file yet */
-            if (H5FO_top_count(old_dt->sh_loc.file, old_dt->sh_loc.u.loc.oh_addr) == 0) {
-                /* Open the object through this top file */
-                if (H5O_open(&old_dt->oloc) < 0)
-                    HGOTO_ERROR(H5E_DATATYPE, H5E_CANTOPENOBJ, NULL, "unable to open object header");
-            } /* end if */
-
-            /* Increment object count for the object in the top file */
-            if (H5FO_top_incr(old_dt->sh_loc.file, old_dt->sh_loc.u.loc.oh_addr) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINC, NULL, "can't increment object count");
-        } /* end else */
-
-        /* Set state for new datatype */
-        new_dt->shared->state = H5T_STATE_OPEN;
-    } /* end if */
-    else
-        /* Downgrade immutable datatypes to read-only */
-        if (H5T_STATE_IMMUTABLE == old_dt->shared->state)
-            new_dt->shared->state = H5T_STATE_RDONLY;
-
-    /* Finish making the copy of the datatype */
-    if (H5T__complete_copy(new_dt, old_dt, reopened_fo, true, H5T_copy_reopen) < 0)
-        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL, "can't complete datatype initialization");
-
-    /* Set return value */
-    ret_value = new_dt;
+    if (NULL == (ret_value = H5T__copy_tree(old_dt, old_dt, H5T_COPY_MODE_REOPEN)))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCOPY, NULL, "can't copy datatype");
 
 done:
-    if (ret_value == NULL)
-        if (new_dt) {
-            assert(new_dt->shared);
-            if (new_dt->shared->owned_vol_obj && H5VL_free_object(new_dt->shared->owned_vol_obj) < 0)
-                HDONE_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "unable to close owned VOL object");
-            new_dt->shared = H5FL_FREE(H5T_shared_t, new_dt->shared);
-            new_dt         = H5FL_FREE(H5T_t, new_dt);
-        } /* end if */
-
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_copy_reopen() */
 
@@ -7828,51 +8035,68 @@ done:
  *              even though they also cache a pointer to the top level
  *              file, because that has not been found to be necessary yet.
  *
- * Return:      SUCCEED
+ * Return:      Non-negative on success/Negative on failure
  *
  *-------------------------------------------------------------------------
  */
 herr_t
 H5T_patch_vlen_file(H5T_t *dt, H5VL_object_t *file)
 {
-    FUNC_ENTER_NOAPI_NOINIT_NOERR
+    H5T_pending_t pending;             /* Datatypes still to be patched */
+    herr_t        ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_NOAPI(FAIL)
 
     /* Sanity check */
     assert(dt);
     assert(dt->shared);
     assert(file);
 
-    /* Only operate on type if the force_conv flag is set, which will be true
-     * for any type that contains a vlen */
-    if (dt->shared->force_conv) {
-        switch (dt->shared->type) {
+    /* Iterative, so nesting depth cannot overflow the C stack */
+    H5T__pending_init(&pending);
+    if (H5T__pending_push(&pending, dt) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
+
+    while (pending.n > 0) {
+        /* The pending stack only reads datatypes; this function owns 'dt' and may modify it */
+        H5T_t *cur = (H5T_t *)(uintptr_t)pending.stack[--pending.n];
+
+        /* Only operate on type if the force_conv flag is set, which will be true
+         * for any type that contains a vlen */
+        if (!cur->shared->force_conv)
+            continue;
+
+        switch (cur->shared->type) {
             case H5T_VLEN:
                 /* Patch this sequence's file pointer */
-                if (dt->shared->u.vlen.file != file)
-                    dt->shared->u.vlen.file = file;
+                if (cur->shared->u.vlen.file != file)
+                    cur->shared->u.vlen.file = file;
 
-                /* Recurse on the base type */
-                if (dt->shared->parent && dt->shared->parent->shared->force_conv &&
-                    H5T_IS_COMPOSITE(dt->shared->parent->shared->type))
-                    H5T_patch_vlen_file(dt->shared->parent, file);
+                /* Patch the base type too */
+                if (cur->shared->parent && cur->shared->parent->shared->force_conv &&
+                    H5T_IS_COMPOSITE(cur->shared->parent->shared->type))
+                    if (H5T__pending_push(&pending, cur->shared->parent) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
                 break;
 
             case H5T_ARRAY:
-                /* Recurse on the base element type */
-                if (dt->shared->parent && dt->shared->parent->shared->force_conv &&
-                    H5T_IS_COMPOSITE(dt->shared->parent->shared->type))
-                    H5T_patch_vlen_file(dt->shared->parent, file);
+                /* Patch the base element type */
+                if (cur->shared->parent && cur->shared->parent->shared->force_conv &&
+                    H5T_IS_COMPOSITE(cur->shared->parent->shared->type))
+                    if (H5T__pending_push(&pending, cur->shared->parent) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
                 break;
 
             case H5T_COMPOUND: {
                 unsigned u; /* Local index variable */
 
-                /* Recurse on each field */
-                for (u = 0; u < dt->shared->u.compnd.nmembs; u++) {
-                    H5T_t *memb_type = dt->shared->u.compnd.memb[u].type; /* Member's datatype */
+                /* Patch each field */
+                for (u = 0; u < cur->shared->u.compnd.nmembs; u++) {
+                    H5T_t *memb_type = cur->shared->u.compnd.memb[u].type; /* Member's datatype */
 
                     if (memb_type->shared->force_conv && H5T_IS_COMPOSITE(memb_type->shared->type))
-                        H5T_patch_vlen_file(memb_type, file);
+                        if (H5T__pending_push(&pending, memb_type) < 0)
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "can't push datatype");
                 } /* end for */
             } break;
 
@@ -7890,9 +8114,12 @@ H5T_patch_vlen_file(H5T_t *dt, H5VL_object_t *file)
             default:
                 break;
         } /* end switch */
-    }     /* end if */
+    }     /* end while */
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    H5T__pending_free(&pending);
+
+    FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T_patch_vlen_file() */
 
 /*-------------------------------------------------------------------------

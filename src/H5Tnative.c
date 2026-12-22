@@ -26,6 +26,9 @@
 /* Static local functions */
 static H5T_t *H5T__get_native_type(H5T_t *dt, H5T_direction_t direction, size_t *struct_align, size_t *offset,
                                    size_t *comp_size);
+static H5T_t *H5T__get_native_atomic(H5T_t *dtype, H5T_class_t h5_class, size_t size,
+                                     H5T_direction_t direction, size_t *struct_align, size_t *offset,
+                                     size_t *comp_size);
 static H5T_t *H5T__get_native_integer(size_t prec, H5T_sign_t sign, H5T_direction_t direction,
                                       size_t *struct_align, size_t *offset, size_t *comp_size);
 static H5T_t *H5T__get_native_float(const H5T_t *dtype, H5T_direction_t direction, size_t *struct_align,
@@ -100,50 +103,150 @@ done:
     FUNC_LEAVE_API(ret_value)
 } /* end H5Tget_native_type() */
 
+/* Where a frame of H5T__get_native_type() is in the conversion of its datatype */
+typedef enum {
+    H5T_NATIVE_PHASE_ENTER,       /* Nothing done yet */
+    H5T_NATIVE_PHASE_MEMBER,      /* Convert compound member 'u' */
+    H5T_NATIVE_PHASE_MEMBER_DONE, /* Compound member 'u' was converted */
+    H5T_NATIVE_PHASE_SUPER_DONE   /* The base type was converted */
+} H5T_native_phase_t;
+
+/* One datatype being converted by H5T__get_native_type().  Frames are allocated one by one and
+ * never move, so a nested frame can write its size, offset and alignment into its parent frame.
+ */
+typedef struct H5T_native_frame_t {
+    struct H5T_native_frame_t *up; /* Frame of the datatype this one is nested in */
+
+    /* The datatype and where its size, offset and alignment are accumulated */
+    H5T_t  *dtype;
+    size_t *struct_align;
+    size_t *offset;
+    size_t *comp_size;
+
+    H5T_native_phase_t phase;
+    H5T_class_t        h5_class;
+
+    /* Base type of enum, array, VL and complex datatypes */
+    H5T_t  *super_type;     /* Base type (borrowed from 'dtype', or a copy for enums) */
+    bool     super_owned;   /* Whether 'super_type' is a copy that must be closed */
+    bool     in_member;     /* Nested in a compound member, which was formerly a transient copy */
+    H5T_t  *nat_super_type; /* Its native form (owned) */
+    size_t  super_offset;
+    size_t  super_size;
+    size_t  super_align;
+    hsize_t *dims;          /* Array dimensions */
+    unsigned array_rank;    /* Array rank */
+
+    /* Compound members */
+    H5T_t   *memb_type;         /* Member being converted (borrowed from 'dtype') */
+    H5T_t  **memb_list;         /* Native member types */
+    size_t  *memb_offset;       /* Native member offsets */
+    char   **comp_mname;        /* Member names */
+    unsigned nmemb;             /* Number of members */
+    unsigned u;                 /* Member being converted */
+    size_t   children_size;     /* Total size of the native members */
+    size_t   children_st_align; /* The max alignment among the native members */
+} H5T_native_frame_t;
+
 /*-------------------------------------------------------------------------
- * Function:    H5T__get_native_type
+ * Function:    H5T__native_push
  *
- * Purpose:     Returns the native type of a datatype.
+ * Purpose:     Starts the conversion of DTYPE on top of the frame chain
+ *              *TOP.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5T__native_push(H5T_native_frame_t **top, H5T_t *dtype, bool member, size_t *struct_align, size_t *offset,
+                 size_t *comp_size)
+{
+    H5T_native_frame_t *f         = NULL;
+    herr_t              ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    if (NULL == (f = (H5T_native_frame_t *)H5MM_calloc(sizeof(H5T_native_frame_t))))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, FAIL, "memory allocation failed for native type frame");
+
+    f->up           = *top;
+    f->in_member    = member || (*top && (*top)->in_member);
+    f->dtype        = dtype;
+    f->struct_align = struct_align;
+    f->offset       = offset;
+    f->comp_size    = comp_size;
+    f->phase        = H5T_NATIVE_PHASE_ENTER;
+    *top            = f;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__native_push() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__native_pop
+ *
+ * Purpose:     Removes the frame on top of the chain *TOP and releases
+ *              everything it still owns.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5T__native_pop(H5T_native_frame_t **top)
+{
+    H5T_native_frame_t *f         = *top;
+    unsigned            u;
+    herr_t              ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(f);
+    *top = f->up;
+
+    if (f->memb_list) {
+        for (u = 0; u < f->nmemb; u++)
+            if (f->memb_list[u] && H5T_close_real(f->memb_list[u]) < 0)
+                HDONE_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "cannot close datatype");
+        H5MM_xfree(f->memb_list);
+    }
+    if (f->comp_mname) {
+        for (u = 0; u < f->nmemb; u++)
+            H5MM_xfree(f->comp_mname[u]);
+        H5MM_xfree(f->comp_mname);
+    }
+    H5MM_xfree(f->memb_offset);
+    H5MM_xfree(f->dims);
+    if (f->nat_super_type && H5T_close_real(f->nat_super_type) < 0)
+        HDONE_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "cannot close datatype");
+    if (f->super_owned && f->super_type && H5T_close(f->super_type) < 0)
+        HDONE_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "cannot close datatype");
+    H5MM_xfree(f);
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__native_pop() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__get_native_atomic
+ *
+ * Purpose:     Returns the native type of a datatype that has no nested
+ *              datatypes.
  *
  * Return:      Success:        Returns the native data type if successful.
  *
- *              Failure:        negative
+ *              Failure:        NULL
  *
  *-------------------------------------------------------------------------
  */
 static H5T_t *
-H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_align, size_t *offset,
-                     size_t *comp_size)
+H5T__get_native_atomic(H5T_t *dtype, H5T_class_t h5_class, size_t size, H5T_direction_t direction,
+                       size_t *struct_align, size_t *offset, size_t *comp_size)
 {
-    H5T_t  *super_type;       /* Super type of VL, array and enum datatypes */
-    H5T_t  *nat_super_type;   /* Native form of VL, array & enum super datatype */
-    H5T_t  *new_type  = NULL; /* New native datatype */
-    H5T_t  *memb_type = NULL; /* Datatype of member */
-    H5T_t **memb_list = NULL; /* List of compound member IDs */
-    size_t *memb_offset =
-        NULL; /* List of member offsets in compound type, including member size and alignment */
-    char      **comp_mname     = NULL; /* List of member names in compound type */
-    char       *memb_name      = NULL; /* Enum's member name */
-    void       *memb_value     = NULL; /* Enum's member value */
-    void       *tmp_memb_value = NULL; /* Enum's member value */
-    hsize_t    *dims           = NULL; /* Dimension sizes for array */
-    H5T_class_t h5_class;              /* Class of datatype to make native */
-    size_t      size;                  /* Size of datatype to make native */
-    size_t      prec;                  /* Precision of datatype to make native */
-    int         snmemb;                /* Number of members in compound & enum types */
-    unsigned    nmemb = 0;             /* Number of members in compound & enum types */
-    unsigned    u;                     /* Local index variable */
-    H5T_t      *ret_value = NULL;      /* Return value */
+    size_t prec;             /* Precision of datatype to make native */
+    H5T_t *ret_value = NULL; /* Return value */
 
     FUNC_ENTER_PACKAGE
-
-    assert(dtype);
-
-    if (H5T_NO_CLASS == (h5_class = H5T_get_class(dtype, false)))
-        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "not a valid class");
-
-    if (0 == (size = H5T_get_size(dtype)))
-        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "not a valid size");
 
     switch (h5_class) {
         case H5T_INTEGER: {
@@ -247,268 +350,11 @@ H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_ali
         } /* end case */
         break;
 
-        case H5T_COMPOUND: {
-            size_t children_size = 0; /* Total size of compound members */
-            size_t children_st_align =
-                0; /* The max alignment among compound members.  This'll be the compound alignment */
-
-            if ((snmemb = H5T_get_nmembers(dtype)) <= 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "compound data type doesn't have any member");
-            H5_CHECKED_ASSIGN(nmemb, unsigned, snmemb, int);
-
-            if (NULL == (memb_list = (H5T_t **)H5MM_calloc(nmemb * sizeof(H5T_t *))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-            if (NULL == (memb_offset = (size_t *)H5MM_calloc(nmemb * sizeof(size_t))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-            if (NULL == (comp_mname = (char **)H5MM_calloc(nmemb * sizeof(char *))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-
-            /* Construct child compound type and retrieve a list of their IDs, offsets, total size, and
-             * alignment for compound type. */
-            for (u = 0; u < nmemb; u++) {
-                if (NULL == (memb_type = H5T_get_member_type(dtype, u)))
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "member type retrieval failed");
-
-                if (NULL == (comp_mname[u] = H5T__get_member_name(dtype, u)))
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "member type retrieval failed");
-
-                if (NULL == (memb_list[u] = H5T__get_native_type(memb_type, direction, &children_st_align,
-                                                                 &(memb_offset[u]), &children_size)))
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "member identifier retrieval failed");
-
-                if (H5T_close_real(memb_type) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot close datatype");
-            } /* end for */
-
-            /* The alignment for whole compound type */
-            if (children_st_align && children_size % children_st_align)
-                children_size += children_st_align - (children_size % children_st_align);
-
-            /* Construct new compound type based on native type */
-            if (NULL == (new_type = H5T__create(H5T_COMPOUND, children_size)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot create a compound type");
-
-            /* Insert members for the new compound type */
-            for (u = 0; u < nmemb; u++)
-                if (H5T__insert(new_type, comp_mname[u], memb_offset[u], memb_list[u]) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot insert member to compound datatype");
-
-            /* Update size, offset and compound alignment for parent in the case of
-             * nested compound type.  The alignment for a compound type as one field in
-             * a compound type is the biggest compound alignment among all its members.
-             * e.g. in the structure
-             *    typedef struct s1 {
-             *        char            c;
-             *        int             i;
-             *        s2              st;
-             *        unsigned long long       l;
-             *    } s1;
-             *    typedef struct s2 {
-             *        short           c2;
-             *        long            l2;
-             *        long long       ll2;
-             *    } s2;
-             * The alignment for ST in S1 is the biggest structure alignment of all the
-             * members of S2, which is probably the LL2 of 'long long'. -SLU 2010/4/28
-             */
-            if (H5T__cmp_offset(comp_size, offset, children_size, (size_t)1, children_st_align,
-                                struct_align) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
-
-            /* Close member data type */
-            for (u = 0; u < nmemb; u++) {
-                if (H5T_close_real(memb_list[u]) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot close datatype");
-
-                /* Free member names in list */
-                comp_mname[u] = (char *)H5MM_xfree(comp_mname[u]);
-            } /* end for */
-
-            /* Free lists for members */
-            memb_list   = (H5T_t **)H5MM_xfree(memb_list);
-            memb_offset = (size_t *)H5MM_xfree(memb_offset);
-            comp_mname  = (char **)H5MM_xfree(comp_mname);
-
-            ret_value = new_type;
-        } /* end case */
-        break;
-
-        case H5T_ENUM: {
-            H5T_path_t *tpath; /* Type conversion info    */
-
-            /* Don't need to do anything special for alignment, offset since the ENUM type usually is integer.
-             */
-
-            /* Retrieve base type for enumerated type */
-            if (NULL == (super_type = H5T_get_super(dtype)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to get base type for enumerate type");
-            if (NULL == (nat_super_type =
-                             H5T__get_native_type(super_type, direction, struct_align, offset, comp_size)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "base native type retrieval failed");
-
-            /* Allocate room for the enum values */
-            if (NULL == (tmp_memb_value = H5MM_calloc(H5T_get_size(super_type))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-            if (NULL == (memb_value = H5MM_calloc(H5T_get_size(nat_super_type))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-
-            /* Construct new enum type based on native type */
-            if (NULL == (new_type = H5T__enum_create(nat_super_type)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create enum type");
-
-            /* Find the conversion function */
-            if (NULL == (tpath = H5T_path_find(super_type, nat_super_type)))
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL,
-                            "unable to convert between src and dst data types");
-
-            /* Retrieve member info and insert members into new enum type */
-            if ((snmemb = H5T_get_nmembers(dtype)) <= 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "enumerate data type doesn't have any member");
-            H5_CHECKED_ASSIGN(nmemb, unsigned, snmemb, int);
-            for (u = 0; u < nmemb; u++) {
-                if (NULL == (memb_name = H5T__get_member_name(dtype, u)))
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member name");
-                if (H5T__get_member_value(dtype, u, tmp_memb_value) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member value");
-                H5MM_memcpy(memb_value, tmp_memb_value, H5T_get_size(super_type));
-
-                if (H5T_convert(tpath, super_type, nat_super_type, (size_t)1, (size_t)0, (size_t)0,
-                                memb_value, NULL) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member value");
-
-                if (H5T__enum_insert(new_type, memb_name, memb_value) < 0)
-                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot insert member");
-                memb_name = (char *)H5MM_xfree(memb_name);
-            }
-            memb_value     = H5MM_xfree(memb_value);
-            tmp_memb_value = H5MM_xfree(tmp_memb_value);
-
-            if (H5T_close(nat_super_type) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "can't close datatype");
-            if (H5T_close(super_type) < 0)
-                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTCLOSEOBJ, NULL, "can't close datatype");
-
-            ret_value = new_type;
-        } /* end case */
-        break;
-
-        case H5T_ARRAY: {
-            int      sarray_rank; /* Array's rank */
-            unsigned array_rank;  /* Array's rank */
-            hsize_t  nelems       = 1;
-            size_t   super_offset = 0;
-            size_t   super_size   = 0;
-            size_t   super_align  = 0;
-
-            /* Retrieve dimension information for array data type */
-            if ((sarray_rank = H5T__get_array_ndims(dtype)) <= 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get dimension rank");
-            H5_CHECKED_ASSIGN(array_rank, unsigned, sarray_rank, int);
-            if (NULL == (dims = (hsize_t *)H5MM_malloc(array_rank * sizeof(hsize_t))))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-            if (H5T__get_array_dims(dtype, dims) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get dimension size");
-
-            /* Retrieve base type for array type */
-            if (NULL == (super_type = H5T_get_super(dtype)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to get parent type for array type");
-            if (NULL == (nat_super_type = H5T__get_native_type(super_type, direction, &super_align,
-                                                               &super_offset, &super_size)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
-
-            /* Close super type */
-            if (H5T_close_real(super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            /* Create a new array type based on native type */
-            if (NULL == (new_type = H5T__array_create(nat_super_type, array_rank, dims)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create array type");
-
-            /* Close base type */
-            if (H5T_close_real(nat_super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            for (u = 0; u < array_rank; u++)
-                nelems *= dims[u];
-            H5_CHECK_OVERFLOW(nelems, hsize_t, size_t);
-            if (H5T__cmp_offset(comp_size, offset, super_size, (size_t)nelems, super_align, struct_align) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
-
-            dims = (hsize_t *)H5MM_xfree(dims);
-
-            ret_value = new_type;
-        } /* end case */
-        break;
-
-        case H5T_VLEN: {
-            size_t vl_align   = 0;
-            size_t vl_size    = 0;
-            size_t super_size = 0;
-
-            /* Retrieve base type for variable-length type */
-            if (NULL == (super_type = H5T_get_super(dtype)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to get parent type for VL type");
-            /* Don't need alignment, offset information if this VL isn't a field of compound type.  If it
-             * is, go to a few steps below to compute the information directly. */
-            if (NULL ==
-                (nat_super_type = H5T__get_native_type(super_type, direction, NULL, NULL, &super_size)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
-
-            /* Close super type */
-            if (H5T_close_real(super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            /* Create a new variable-length type based on native type */
-            if (NULL == (new_type = H5T__vlen_create(nat_super_type)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create VL type");
-
-            /* Close base type */
-            if (H5T_close_real(nat_super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            /* Update size, offset and compound alignment for parent compound type directly. */
-            vl_align = H5T_HVL_ALIGN_g;
-            vl_size  = sizeof(hvl_t);
-
-            if (H5T__cmp_offset(comp_size, offset, vl_size, (size_t)1, vl_align, struct_align) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
-
-            ret_value = new_type;
-        } /* end case */
-        break;
-
-        case H5T_COMPLEX: {
-            size_t super_offset = 0;
-            size_t super_size   = 0;
-            size_t super_align  = 0;
-
-            /* Retrieve base type for complex number type */
-            if (NULL == (super_type = H5T_get_super(dtype)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to get parent type for complex number type");
-
-            if (NULL == (nat_super_type = H5T__get_native_type(super_type, direction, &super_align,
-                                                               &super_offset, &super_size)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
-
-            /* Close super type */
-            if (H5T_close_real(super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            /* Create a new complex number type based on native type */
-            if (NULL == (new_type = H5T__complex_create(nat_super_type)))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create complex number type");
-
-            /* Close base type */
-            if (H5T_close_real(nat_super_type) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_CLOSEERROR, NULL, "cannot close datatype");
-
-            if (H5T__cmp_offset(comp_size, offset, new_type->shared->size, 1, super_align, struct_align) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
-
-            ret_value = new_type;
-        } /* end case */
-        break;
-
+        case H5T_COMPOUND:
+        case H5T_ENUM:
+        case H5T_ARRAY:
+        case H5T_VLEN:
+        case H5T_COMPLEX:
         case H5T_NO_CLASS:
         case H5T_NCLASSES:
         default:
@@ -516,32 +362,369 @@ H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_ali
     } /* end switch */
 
 done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5T__get_native_atomic() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__get_native_type
+ *
+ * Purpose:     Returns the native type of a datatype.
+ *
+ *              Nested datatypes (compound members and the base types of
+ *              enum, array, VL and complex datatypes) are converted depth
+ *              first on a chain of heap frames instead of the C stack, so
+ *              the nesting depth of a datatype cannot overflow the C stack.
+ *              Each frame does what one level of the former recursion did,
+ *              in the same order.  Nested datatypes are read in place
+ *              rather than copied, so memory stays linear in the size of
+ *              the datatype.
+ *
+ * Return:      Success:        Returns the native data type if successful.
+ *
+ *              Failure:        negative
+ *
+ *-------------------------------------------------------------------------
+ */
+static H5T_t *
+H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_align, size_t *offset,
+                     size_t *comp_size)
+{
+    H5T_native_frame_t *top       = NULL; /* Frame of the datatype being converted */
+    H5T_t              *result    = NULL; /* Native type of the frame popped last */
+    H5T_t              *new_type  = NULL; /* New native datatype of the current frame */
+    char               *memb_name = NULL; /* Enum's member name */
+    void               *memb_value     = NULL; /* Enum's member value */
+    void               *tmp_memb_value = NULL; /* Enum's member value */
+    H5T_t              *ret_value      = NULL; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    assert(dtype);
+
+    if (H5T__native_push(&top, dtype, false, struct_align, offset, comp_size) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL, "can't start native type conversion");
+
+    while (top) {
+        H5T_native_frame_t *f = top;
+
+        assert(NULL == new_type);
+
+        switch (f->phase) {
+            case H5T_NATIVE_PHASE_ENTER: {
+                size_t size; /* Size of datatype to make native */
+
+                if (H5T_NO_CLASS == (f->h5_class = H5T_get_class(f->dtype, false)))
+                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "not a valid class");
+
+                if (0 == (size = H5T_get_size(f->dtype)))
+                    HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "not a valid size");
+
+                switch (f->h5_class) {
+                    case H5T_COMPOUND: {
+                        int snmemb; /* Number of members */
+
+                        if ((snmemb = H5T_get_nmembers(f->dtype)) <= 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "compound data type doesn't have any member");
+                        H5_CHECKED_ASSIGN(f->nmemb, unsigned, snmemb, int);
+
+                        if (NULL == (f->memb_list = (H5T_t **)H5MM_calloc(f->nmemb * sizeof(H5T_t *))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+                        if (NULL == (f->memb_offset = (size_t *)H5MM_calloc(f->nmemb * sizeof(size_t))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+                        if (NULL == (f->comp_mname = (char **)H5MM_calloc(f->nmemb * sizeof(char *))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+
+                        f->u     = 0;
+                        f->phase = H5T_NATIVE_PHASE_MEMBER;
+                    } /* end case */
+                    break;
+
+                    case H5T_ENUM:
+                        /* Don't need to do anything special for alignment, offset since the ENUM type
+                         * usually is integer.
+                         */
+
+                        /* Retrieve base type for enumerated type.  It is a copy, as it always was,
+                         * because H5T_path_find() and H5T_convert() see it: a transient one inside a
+                         * compound member, as the former member copy was.  The base type of an enum
+                         * is an integer, so the copy is not deep.
+                         */
+                        if (NULL ==
+                            (f->super_type = H5T_copy(f->dtype->shared->parent,
+                                                      f->in_member ? H5T_COPY_TRANSIENT : H5T_COPY_ALL)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "unable to get base type for enumerate type");
+                        f->super_owned = true;
+                        f->phase = H5T_NATIVE_PHASE_SUPER_DONE;
+                        if (H5T__native_push(&top, f->super_type, false, f->struct_align, f->offset,
+                                             f->comp_size) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "base native type retrieval failed");
+                        break;
+
+                    case H5T_ARRAY: {
+                        int sarray_rank; /* Array's rank */
+
+                        /* Retrieve dimension information for array data type */
+                        if ((sarray_rank = H5T__get_array_ndims(f->dtype)) <= 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get dimension rank");
+                        H5_CHECKED_ASSIGN(f->array_rank, unsigned, sarray_rank, int);
+                        if (NULL == (f->dims = (hsize_t *)H5MM_malloc(f->array_rank * sizeof(hsize_t))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+                        if (H5T__get_array_dims(f->dtype, f->dims) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get dimension size");
+
+                        /* Retrieve base type for array type */
+                        if (NULL == (f->super_type = f->dtype->shared->parent))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "unable to get parent type for array type");
+                        f->phase = H5T_NATIVE_PHASE_SUPER_DONE;
+                        if (H5T__native_push(&top, f->super_type, false, &f->super_align, &f->super_offset,
+                                             &f->super_size) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
+                    } /* end case */
+                    break;
+
+                    case H5T_VLEN:
+                        /* Retrieve base type for variable-length type */
+                        if (NULL == (f->super_type = f->dtype->shared->parent))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to get parent type for VL type");
+                        /* Don't need alignment, offset information if this VL isn't a field of compound
+                         * type.  If it is, go to a few steps below to compute the information directly. */
+                        f->phase = H5T_NATIVE_PHASE_SUPER_DONE;
+                        if (H5T__native_push(&top, f->super_type, false, NULL, NULL, &f->super_size) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
+                        break;
+
+                    case H5T_COMPLEX:
+                        /* Retrieve base type for complex number type */
+                        if (NULL == (f->super_type = f->dtype->shared->parent))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "unable to get parent type for complex number type");
+                        f->phase = H5T_NATIVE_PHASE_SUPER_DONE;
+                        if (H5T__native_push(&top, f->super_type, false, &f->super_align, &f->super_offset,
+                                             &f->super_size) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "parent native type retrieval failed");
+                        break;
+
+                    case H5T_INTEGER:
+                    case H5T_FLOAT:
+                    case H5T_STRING:
+                    case H5T_TIME:
+                    case H5T_BITFIELD:
+                    case H5T_OPAQUE:
+                    case H5T_REFERENCE:
+                    case H5T_NO_CLASS:
+                    case H5T_NCLASSES:
+                    default:
+                        if (NULL == (new_type = H5T__get_native_atomic(f->dtype, f->h5_class, size, direction,
+                                                                       f->struct_align, f->offset,
+                                                                       f->comp_size)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot retrieve native type");
+                        break;
+                } /* end switch */
+            }     /* end case */
+            break;
+
+            case H5T_NATIVE_PHASE_MEMBER:
+                if (f->u < f->nmemb) {
+                    /* Construct child compound type and retrieve a list of their IDs, offsets, total size,
+                     * and alignment for compound type. */
+                    f->memb_type = f->dtype->shared->u.compnd.memb[f->u].type;
+
+                    if (NULL == (f->comp_mname[f->u] = H5T__get_member_name(f->dtype, f->u)))
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "member type retrieval failed");
+
+                    f->phase = H5T_NATIVE_PHASE_MEMBER_DONE;
+                    if (H5T__native_push(&top, f->memb_type, true, &f->children_st_align,
+                                         &(f->memb_offset[f->u]), &f->children_size) < 0)
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "member identifier retrieval failed");
+                }
+                else {
+                    unsigned u;
+
+                    /* The alignment for whole compound type */
+                    if (f->children_st_align && f->children_size % f->children_st_align)
+                        f->children_size += f->children_st_align - (f->children_size % f->children_st_align);
+
+                    /* Construct new compound type based on native type */
+                    if (NULL == (new_type = H5T__create(H5T_COMPOUND, f->children_size)))
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot create a compound type");
+
+                    /* Insert members for the new compound type */
+                    for (u = 0; u < f->nmemb; u++)
+                        if (H5T__insert(new_type, f->comp_mname[u], f->memb_offset[u], f->memb_list[u]) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "cannot insert member to compound datatype");
+
+                    /* Update size, offset and compound alignment for parent in the case of
+                     * nested compound type.  The alignment for a compound type as one field in
+                     * a compound type is the biggest compound alignment among all its members.
+                     */
+                    if (H5T__cmp_offset(f->comp_size, f->offset, f->children_size, (size_t)1,
+                                        f->children_st_align, f->struct_align) < 0)
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
+
+                    /* Close member data types and free member names */
+                    for (u = 0; u < f->nmemb; u++) {
+                        if (H5T_close_real(f->memb_list[u]) < 0) {
+                            f->memb_list[u] = NULL;
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot close datatype");
+                        }
+                        f->memb_list[u] = NULL;
+                    } /* end for */
+                }
+                break;
+
+            case H5T_NATIVE_PHASE_MEMBER_DONE:
+                assert(result);
+                f->memb_list[f->u] = result;
+                result             = NULL;
+
+                f->memb_type = NULL;
+
+                f->u++;
+                f->phase = H5T_NATIVE_PHASE_MEMBER;
+                break;
+
+            case H5T_NATIVE_PHASE_SUPER_DONE:
+                assert(result);
+                f->nat_super_type = result;
+                result            = NULL;
+
+                switch (f->h5_class) {
+                    case H5T_ENUM: {
+                        H5T_path_t *tpath;  /* Type conversion info    */
+                        int         snmemb; /* Number of members */
+                        unsigned    nmemb;
+                        unsigned    u;
+
+                        /* Allocate room for the enum values */
+                        if (NULL == (tmp_memb_value = H5MM_calloc(H5T_get_size(f->super_type))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+                        if (NULL == (memb_value = H5MM_calloc(H5T_get_size(f->nat_super_type))))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
+
+                        /* Construct new enum type based on native type */
+                        if (NULL == (new_type = H5T__enum_create(f->nat_super_type)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create enum type");
+
+                        /* Find the conversion function */
+                        if (NULL == (tpath = H5T_path_find(f->super_type, f->nat_super_type)))
+                            HGOTO_ERROR(H5E_DATATYPE, H5E_CANTINIT, NULL,
+                                        "unable to convert between src and dst data types");
+
+                        /* Retrieve member info and insert members into new enum type */
+                        if ((snmemb = H5T_get_nmembers(f->dtype)) <= 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
+                                        "enumerate data type doesn't have any member");
+                        H5_CHECKED_ASSIGN(nmemb, unsigned, snmemb, int);
+                        for (u = 0; u < nmemb; u++) {
+                            if (NULL == (memb_name = H5T__get_member_name(f->dtype, u)))
+                                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member name");
+                            if (H5T__get_member_value(f->dtype, u, tmp_memb_value) < 0)
+                                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member value");
+                            H5MM_memcpy(memb_value, tmp_memb_value, H5T_get_size(f->super_type));
+
+                            if (H5T_convert(tpath, f->super_type, f->nat_super_type, (size_t)1, (size_t)0,
+                                            (size_t)0, memb_value, NULL) < 0)
+                                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot get member value");
+
+                            if (H5T__enum_insert(new_type, memb_name, memb_value) < 0)
+                                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot insert member");
+                            memb_name = (char *)H5MM_xfree(memb_name);
+                        }
+                        memb_value     = H5MM_xfree(memb_value);
+                        tmp_memb_value = H5MM_xfree(tmp_memb_value);
+                    } /* end case */
+                    break;
+
+                    case H5T_ARRAY: {
+                        hsize_t  nelems = 1;
+                        unsigned u;
+
+                        /* Create a new array type based on native type */
+                        if (NULL == (new_type = H5T__array_create(f->nat_super_type, f->array_rank, f->dims)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create array type");
+
+                        for (u = 0; u < f->array_rank; u++)
+                            nelems *= f->dims[u];
+                        H5_CHECK_OVERFLOW(nelems, hsize_t, size_t);
+                        if (H5T__cmp_offset(f->comp_size, f->offset, f->super_size, (size_t)nelems,
+                                            f->super_align, f->struct_align) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
+                    } /* end case */
+                    break;
+
+                    case H5T_VLEN:
+                        /* Create a new variable-length type based on native type */
+                        if (NULL == (new_type = H5T__vlen_create(f->nat_super_type)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create VL type");
+
+                        /* Update size, offset and compound alignment for parent compound type directly. */
+                        if (H5T__cmp_offset(f->comp_size, f->offset, sizeof(hvl_t), (size_t)1,
+                                            H5T_HVL_ALIGN_g, f->struct_align) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
+                        break;
+
+                    case H5T_COMPLEX:
+                        /* Create a new complex number type based on native type */
+                        if (NULL == (new_type = H5T__complex_create(f->nat_super_type)))
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "unable to create complex number type");
+
+                        if (H5T__cmp_offset(f->comp_size, f->offset, new_type->shared->size, 1,
+                                            f->super_align, f->struct_align) < 0)
+                            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot compute compound offset");
+                        break;
+
+                    case H5T_NO_CLASS:
+                    case H5T_INTEGER:
+                    case H5T_FLOAT:
+                    case H5T_TIME:
+                    case H5T_STRING:
+                    case H5T_BITFIELD:
+                    case H5T_OPAQUE:
+                    case H5T_REFERENCE:
+                    case H5T_COMPOUND:
+                    case H5T_NCLASSES:
+                    default:
+                        assert(0 && "datatype class without a base type");
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "datatype class without a base type");
+                } /* end switch */
+                break;
+
+            default:
+                assert(0 && "invalid native type phase");
+                HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "invalid native type phase");
+        } /* end switch */
+
+        /* A finished frame hands its native type to the frame it is nested in */
+        if (new_type) {
+            if (H5T__native_pop(&top) < 0) {
+                result   = new_type;
+                new_type = NULL;
+                HGOTO_ERROR(H5E_DATATYPE, H5E_CANTFREE, NULL, "cannot release native type frame");
+            }
+            result   = new_type;
+            new_type = NULL;
+        }
+    } /* end while */
+
+    ret_value = result;
+    result    = NULL;
+
+done:
     /* Error cleanup */
-    if (NULL == ret_value) {
-        if (new_type)
-            if (H5T_close_real(new_type) < 0)
-                HDONE_ERROR(H5E_DATATYPE, H5E_CLOSEERROR, NULL, "unable to release datatype");
-
-        /* Free lists for members */
-        if (memb_list) {
-            for (u = 0; u < nmemb; u++)
-                if (memb_list[u] && H5T_close_real(memb_list[u]) < 0)
-                    HDONE_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot close datatype");
-
-            memb_list = (H5T_t **)H5MM_xfree(memb_list);
-        } /* end if */
-        memb_offset = (size_t *)H5MM_xfree(memb_offset);
-        if (comp_mname) {
-            for (u = 0; u < nmemb; u++)
-                if (comp_mname[u])
-                    H5MM_xfree(comp_mname[u]);
-            comp_mname = (char **)H5MM_xfree(comp_mname);
-        } /* end if */
-        memb_name      = (char *)H5MM_xfree(memb_name);
-        memb_value     = H5MM_xfree(memb_value);
-        tmp_memb_value = H5MM_xfree(tmp_memb_value);
-        dims           = (hsize_t *)H5MM_xfree(dims);
-    } /* end if */
+    if (new_type && H5T_close_real(new_type) < 0)
+        HDONE_ERROR(H5E_DATATYPE, H5E_CLOSEERROR, NULL, "unable to release datatype");
+    if (result && H5T_close_real(result) < 0)
+        HDONE_ERROR(H5E_DATATYPE, H5E_CLOSEERROR, NULL, "unable to release datatype");
+    while (top)
+        if (H5T__native_pop(&top) < 0)
+            HDONE_ERROR(H5E_DATATYPE, H5E_CANTFREE, NULL, "cannot release native type frame");
+    H5MM_xfree(memb_name);
+    H5MM_xfree(memb_value);
+    H5MM_xfree(tmp_memb_value);
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__get_native_type() */

@@ -4919,7 +4919,7 @@ test_named(hid_t fapl)
         goto error;
 
     /* Reopen file with read only access */
-    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
         goto error;
 
     /* Verify that H5Tcommit2 returns an error */
@@ -11206,7 +11206,7 @@ test_latest(void)
         FAIL_STACK_ERROR;
 
     /* Check that datatype has been encoded/decoded correctly */
-    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
         FAIL_STACK_ERROR;
 
     /* Open the dataytpe for query */
@@ -13246,7 +13246,7 @@ test_deprec(hid_t fapl)
         FAIL_STACK_ERROR;
 
     /* Reopen file with read only access */
-    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+    if ((file = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
         goto error;
 
     /* Verify that H5Tcommit2 returns an error */
@@ -14366,9 +14366,10 @@ error:
 #undef VERANAME
 #undef VERTNAME
 
-/* Nesting depth and buffer size (levels of 8 byte headers plus a leaf) of the deep datatype tests */
+/* Nesting depth and buffer size (levels of up to 11 bytes: an 8 byte header plus a compound member's
+ * name and offset, then a leaf) of the deep datatype tests */
 #define DTYPE_DEEP_LEVELS   4096
-#define DTYPE_DEEP_BUF_SIZE (DTYPE_DEEP_LEVELS * 8 + 1024)
+#define DTYPE_DEEP_BUF_SIZE (DTYPE_DEEP_LEVELS * 11 + 1024)
 
 /* Helpers to hand-assemble raw datatype messages for the structural bounds tests */
 static size_t
@@ -14688,6 +14689,201 @@ done:
     HDremove(filename);
     return ok;
 }
+
+/* Build a valid deep chain in 'buf' (H5Tencode() envelope included): 'levels' variable-length wrappers
+ * (or one-member compounds when 'compound' is set) around a little-endian integer of 'leaf_size' bytes.
+ * Returns the message length. */
+static size_t
+dtype_put_deep_chain(uint8_t *buf, bool compound, int levels, uint32_t leaf_size)
+{
+    size_t pos = 2;
+
+    buf[0] = H5O_DTYPE_ID;
+    buf[1] = 0; /* H5T_ENCODE_VERSION */
+    for (int i = 0; i < levels; i++) {
+        if (compound) {
+            pos        = dtype_put_hdr(buf, pos, 3, (unsigned)H5T_COMPOUND, 1, leaf_size);
+            buf[pos++] = 'a';
+            buf[pos++] = 0;
+            buf[pos++] = 0;
+        }
+        else
+            pos = dtype_put_hdr(buf, pos, 1, (unsigned)H5T_VLEN, 0, 16);
+    }
+    return dtype_put_int(buf, pos, compound ? 3 : 1, leaf_size);
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_deep_nesting_operations
+ *
+ * Purpose:     Check that the datatype operations that walk nested
+ *              datatypes (copy, comparison, class detection, native type
+ *              lookup, and storing a datatype in a dataset and reopening
+ *              it) work on deeply nested datatypes without overflowing
+ *              the C stack, and give the same answers as for shallow
+ *              datatypes.
+ *
+ * Return:      Success:        0
+ *              Failure:        number of errors
+ *-------------------------------------------------------------------------
+ */
+typedef struct {
+    int    i;
+    double d;
+} dtype_deep_native_t;
+
+static int
+test_deep_nesting_operations(void)
+{
+    uint8_t *buf    = NULL;
+    hid_t    deep   = H5I_INVALID_HID;
+    hid_t    deep2  = H5I_INVALID_HID;
+    hid_t    other  = H5I_INVALID_HID;
+    hid_t    copy   = H5I_INVALID_HID;
+    hid_t    native = H5I_INVALID_HID;
+    hid_t    file   = H5I_INVALID_HID;
+    hid_t    space  = H5I_INVALID_HID;
+    hid_t    dset   = H5I_INVALID_HID;
+    hid_t    dtype  = H5I_INVALID_HID;
+    size_t   len;
+    char     filename[1024];
+
+    TESTING("operations on deeply nested datatypes");
+
+    if (NULL == (buf = (uint8_t *)malloc(DTYPE_DEEP_BUF_SIZE)))
+        TEST_ERROR;
+
+    for (int compound = 0; compound < 2; compound++) {
+        /* Two separately decoded copies of the same chain, and one whose leaf differs */
+        len = dtype_put_deep_chain(buf, (bool)compound, DTYPE_DEEP_LEVELS, 4);
+        if ((deep = H5Tdecode2(buf, len)) < 0)
+            FAIL_PUTS_ERROR("decode of a deeply nested datatype failed");
+        if ((deep2 = H5Tdecode2(buf, len)) < 0)
+            FAIL_PUTS_ERROR("decode of a deeply nested datatype failed");
+        len = dtype_put_deep_chain(buf, (bool)compound, DTYPE_DEEP_LEVELS, 8);
+        if ((other = H5Tdecode2(buf, len)) < 0)
+            FAIL_PUTS_ERROR("decode of a deeply nested datatype failed");
+
+        /* Copy */
+        if ((copy = H5Tcopy(deep)) < 0)
+            FAIL_PUTS_ERROR("copy of a deeply nested datatype failed");
+
+        /* Compare */
+        if (H5Tequal(deep, deep2) <= 0)
+            FAIL_PUTS_ERROR("deeply nested datatypes decoded from the same message are not equal");
+        if (H5Tequal(deep, copy) <= 0)
+            FAIL_PUTS_ERROR("a deeply nested datatype is not equal to its copy");
+        if (H5Tequal(deep, other) != 0)
+            FAIL_PUTS_ERROR("deeply nested datatypes with different leaves are equal");
+
+        /* Detect a class that only the innermost datatype has, and one that is absent */
+        if (H5Tdetect_class(copy, H5T_INTEGER) <= 0)
+            FAIL_PUTS_ERROR("integer at the bottom of a deeply nested datatype was not detected");
+        if (H5Tdetect_class(copy, H5T_FLOAT) != 0)
+            FAIL_PUTS_ERROR("absent float class was detected in a deeply nested datatype");
+
+        /* Native type of the copy must be equal to the native type of the original */
+        if ((native = H5Tget_native_type(copy, H5T_DIR_DEFAULT)) < 0)
+            FAIL_PUTS_ERROR("native type of a deeply nested datatype failed");
+        if (H5Tdetect_class(native, H5T_INTEGER) <= 0)
+            FAIL_PUTS_ERROR("native type of a deeply nested datatype lost its integer");
+        if (H5Tclose(native) < 0)
+            TEST_ERROR;
+        native = H5I_INVALID_HID;
+
+        /* Store the datatype in a dataset and reopen the dataset, which copies the datatype */
+        h5_fixname(FILENAME[19], H5P_DEFAULT, filename, sizeof filename);
+        if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if ((space = H5Screate(H5S_SCALAR)) < 0)
+            TEST_ERROR;
+        if ((dset = H5Dcreate2(file, "deep", deep, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+            FAIL_PUTS_ERROR("create of a dataset with a deeply nested datatype failed");
+        if (H5Dclose(dset) < 0 || H5Sclose(space) < 0 || H5Fclose(file) < 0)
+            TEST_ERROR;
+        dset = space = file = H5I_INVALID_HID;
+        if ((file = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
+            TEST_ERROR;
+        if ((dset = H5Dopen2(file, "deep", H5P_DEFAULT)) < 0)
+            FAIL_PUTS_ERROR("open of a dataset with a deeply nested datatype failed");
+        if ((dtype = H5Dget_type(dset)) < 0)
+            FAIL_PUTS_ERROR("datatype of a dataset with a deeply nested datatype failed");
+        if (H5Tequal(dtype, deep) <= 0)
+            FAIL_PUTS_ERROR("reopened deeply nested datatype is not equal to the original");
+        if (H5Tclose(dtype) < 0 || H5Dclose(dset) < 0 || H5Fclose(file) < 0)
+            TEST_ERROR;
+        dtype = dset = file = H5I_INVALID_HID;
+
+        if (H5Tclose(copy) < 0 || H5Tclose(other) < 0 || H5Tclose(deep2) < 0 || H5Tclose(deep) < 0)
+            TEST_ERROR;
+        copy = other = deep2 = deep = H5I_INVALID_HID;
+    }
+
+    /* Shallow positive controls: the same operations give the same answers on shallow datatypes */
+    {
+        hid_t cmpd = H5I_INVALID_HID;
+        hid_t vl   = H5I_INVALID_HID;
+
+        if ((cmpd = H5Tcreate(H5T_COMPOUND, 16)) < 0)
+            TEST_ERROR;
+        if (H5Tinsert(cmpd, "i", 0, H5T_STD_I32LE) < 0 || H5Tinsert(cmpd, "d", 8, H5T_IEEE_F64BE) < 0)
+            TEST_ERROR;
+        if ((vl = H5Tvlen_create(cmpd)) < 0)
+            TEST_ERROR;
+        if ((copy = H5Tcopy(vl)) < 0)
+            TEST_ERROR;
+        if (H5Tequal(vl, copy) <= 0)
+            FAIL_PUTS_ERROR("a shallow datatype is not equal to its copy");
+        if (H5Tequal(vl, cmpd) != 0)
+            FAIL_PUTS_ERROR("a variable-length datatype is equal to its base type");
+        if (H5Tdetect_class(copy, H5T_FLOAT) <= 0 || H5Tdetect_class(copy, H5T_INTEGER) <= 0)
+            FAIL_PUTS_ERROR("member class of a shallow datatype was not detected");
+        if (H5Tdetect_class(copy, H5T_ENUM) != 0)
+            FAIL_PUTS_ERROR("absent enum class was detected in a shallow datatype");
+        if ((native = H5Tget_native_type(copy, H5T_DIR_DEFAULT)) < 0)
+            TEST_ERROR;
+        {
+            hid_t  nbase  = H5Tget_super(native);
+            size_t nsize  = nbase >= 0 ? H5Tget_size(nbase) : 0;
+            int    noff_d = nbase >= 0 ? H5Tget_member_index(nbase, "d") : -1;
+
+            if (nbase < 0 || nsize != sizeof(dtype_deep_native_t) || noff_d < 0 ||
+                H5Tget_member_offset(nbase, (unsigned)noff_d) != HOFFSET(dtype_deep_native_t, d)) {
+                if (nbase >= 0)
+                    H5Tclose(nbase);
+                H5Tclose(vl);
+                H5Tclose(cmpd);
+                FAIL_PUTS_ERROR("native layout of a shallow compound changed");
+            }
+            H5Tclose(nbase);
+        }
+        if (H5Tclose(native) < 0 || H5Tclose(copy) < 0 || H5Tclose(vl) < 0 || H5Tclose(cmpd) < 0)
+            TEST_ERROR;
+        native = copy = H5I_INVALID_HID;
+    }
+
+    H5Fdelete(filename, H5P_DEFAULT);
+    free(buf);
+    PASSED();
+    return 0;
+
+error:
+    free(buf);
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(dtype);
+        H5Dclose(dset);
+        H5Sclose(space);
+        H5Fclose(file);
+        H5Tclose(native);
+        H5Tclose(copy);
+        H5Tclose(other);
+        H5Tclose(deep2);
+        H5Tclose(deep);
+    }
+    H5E_END_TRY
+    return 1;
+} /* end test_deep_nesting_operations() */
 
 /*-------------------------------------------------------------------------
  * Function:    test_decode_structural_bounds
@@ -15396,6 +15592,7 @@ main(void)
 
     nerrors += test_complex_type_versionbounds();
     nerrors += test_decode_structural_bounds();
+    nerrors += test_deep_nesting_operations();
 
     if (nerrors) {
         printf("***** %lu FAILURE%s! *****\n", nerrors, 1 == nerrors ? "" : "S");
