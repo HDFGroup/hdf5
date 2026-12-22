@@ -2955,9 +2955,9 @@ done:
 
 /* Growable stack of datatypes still to be examined */
 typedef struct H5T_pending_t {
-    const H5T_t **stack;                          /* Active storage (inline_stack or heap) */
-    size_t        n;                              /* Entries in use */
-    size_t        nalloc;                         /* Entries available */
+    const H5T_t **stack;                            /* Active storage (inline_stack or heap) */
+    size_t        n;                                /* Entries in use */
+    size_t        nalloc;                           /* Entries available */
     const H5T_t  *inline_stack[H5T_PENDING_INLINE]; /* Initial storage */
 } H5T_pending_t;
 
@@ -4301,7 +4301,7 @@ done:
 static H5T_t *
 H5T__copy_begin(const H5T_t *old_dt, H5T_t *old_dt_mut, H5T_copy_mode_t mode, bool *reopened)
 {
-    H5T_t        *new_dt      = NULL; /* New datatype */
+    H5T_t        *new_dt      = NULL;  /* New datatype */
     H5T_shared_t *reopened_fo = NULL;  /* Pointer to reopened existing named datatype */
     bool          oh_opened   = false; /* Whether the object header was opened here */
     bool          fo_inserted = false; /* Whether the datatype was inserted into the open objects */
@@ -4536,10 +4536,10 @@ done:
 static H5T_t *
 H5T__copy_tree(const H5T_t *old_root, H5T_t *old_root_mut, H5T_copy_mode_t mode)
 {
-    H5T_copy_frame_t  inline_stack[H5T_COPY_INLINE_FRAMES]; /* Frames kept on the C stack */
-    H5T_copy_frame_t *stack           = inline_stack;       /* Active frame stack */
-    size_t            nalloc          = H5T_COPY_INLINE_FRAMES; /* Frames available in 'stack' */
-    size_t            nframes         = 0;                      /* Frames in use */
+    H5T_copy_frame_t  inline_stack[H5T_COPY_INLINE_FRAMES];          /* Frames kept on the C stack */
+    H5T_copy_frame_t *stack           = inline_stack;                /* Active frame stack */
+    size_t            nalloc          = H5T_COPY_INLINE_FRAMES;      /* Frames available in 'stack' */
+    size_t            nframes         = 0;                           /* Frames in use */
     bool              set_memory_type = (H5T_COPY_MODE_ALL != mode); /* Convert into a memory type */
     H5T_t            *root            = NULL;                        /* New root datatype */
     H5T_t            *ret_value       = NULL;                        /* Return value */
@@ -4710,7 +4710,7 @@ H5T__copy_tree(const H5T_t *old_root, H5T_t *old_root_mut, H5T_copy_mode_t mode)
                 break;
 
             case H5T_COPY_PHASE_MEMBER_DONE: {
-                unsigned i   = f->u;                                   /* Member just copied */
+                unsigned i   = f->u;                                  /* Member just copied */
                 H5T_t   *tmp = new_dt->shared->u.compnd.memb[i].type; /* Its new datatype */
                 unsigned j;
                 int      old_match;
@@ -4782,8 +4782,8 @@ H5T__copy_tree(const H5T_t *old_root, H5T_t *old_root_mut, H5T_copy_mode_t mode)
                     HGOTO_ERROR(H5E_DATATYPE, H5E_OVERFLOW, NULL, "datatype copy stack too large");
 
                 if (stack == inline_stack) {
-                    if (NULL == (new_stack = (H5T_copy_frame_t *)H5MM_malloc(2 * nalloc *
-                                                                              sizeof(H5T_copy_frame_t))))
+                    if (NULL ==
+                        (new_stack = (H5T_copy_frame_t *)H5MM_malloc(2 * nalloc * sizeof(H5T_copy_frame_t))))
                         HGOTO_ERROR(H5E_DATATYPE, H5E_CANTALLOC, NULL,
                                     "memory allocation failed for datatype copy stack");
                     H5MM_memcpy(new_stack, inline_stack, nframes * sizeof(H5T_copy_frame_t));
@@ -5609,7 +5609,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                 HGOTO_DONE(1);
 
             /* Build an index for each type so the names are sorted */
-            if (NULL == (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.compnd.nmembs * sizeof(unsigned))) ||
+            if (NULL ==
+                    (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.compnd.nmembs * sizeof(unsigned))) ||
                 NULL == (f->idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.compnd.nmembs * sizeof(unsigned))))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
             for (u = 0; u < dt1->shared->u.compnd.nmembs; u++)
@@ -5624,8 +5625,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                         if (strcmp(dt1->shared->u.compnd.memb[f->idx1[j]].name,
                                    dt1->shared->u.compnd.memb[f->idx1[j + 1]].name) > 0) {
                             unsigned tmp_idx = f->idx1[j];
-                            f->idx1[j]          = f->idx1[j + 1];
-                            f->idx1[j + 1]      = tmp_idx;
+                            f->idx1[j]       = f->idx1[j + 1];
+                            f->idx1[j + 1]   = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5636,8 +5637,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                         if (strcmp(dt2->shared->u.compnd.memb[f->idx2[j]].name,
                                    dt2->shared->u.compnd.memb[f->idx2[j + 1]].name) > 0) {
                             unsigned tmp_idx = f->idx2[j];
-                            f->idx2[j]          = f->idx2[j + 1];
-                            f->idx2[j + 1]      = tmp_idx;
+                            f->idx2[j]       = f->idx2[j + 1];
+                            f->idx2[j + 1]   = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5682,7 +5683,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
             } /* end else */
 
             /* Build an index for each type so the names are sorted */
-            if (NULL == (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.enumer.nmembs * sizeof(unsigned))) ||
+            if (NULL ==
+                    (f->idx1 = (unsigned *)H5MM_malloc(dt1->shared->u.enumer.nmembs * sizeof(unsigned))) ||
                 NULL == (f->idx2 = (unsigned *)H5MM_malloc(dt2->shared->u.enumer.nmembs * sizeof(unsigned))))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, 0, "memory allocation failed");
             for (u = 0; u < dt1->shared->u.enumer.nmembs; u++)
@@ -5696,8 +5698,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                         if (strcmp(dt1->shared->u.enumer.name[f->idx1[j]],
                                    dt1->shared->u.enumer.name[f->idx1[j + 1]]) > 0) {
                             unsigned tmp_idx = f->idx1[j];
-                            f->idx1[j]          = f->idx1[j + 1];
-                            f->idx1[j + 1]      = tmp_idx;
+                            f->idx1[j]       = f->idx1[j + 1];
+                            f->idx1[j + 1]   = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5714,8 +5716,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                         if (strcmp(dt2->shared->u.enumer.name[f->idx2[j]],
                                    dt2->shared->u.enumer.name[f->idx2[j + 1]]) > 0) {
                             unsigned tmp_idx = f->idx2[j];
-                            f->idx2[j]          = f->idx2[j + 1];
-                            f->idx2[j + 1]      = tmp_idx;
+                            f->idx2[j]       = f->idx2[j + 1];
+                            f->idx2[j + 1]   = tmp_idx;
                             swapped          = true;
                         }
                 }
@@ -5725,10 +5727,10 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
             /* I don't quite trust the code above yet :-)  --RPM */
             if (dt1->shared->u.enumer.nmembs > 0) {
                 for (u = 0; u < dt1->shared->u.enumer.nmembs - 1; u++) {
-                    assert(
-                        strcmp(dt1->shared->u.enumer.name[f->idx1[u]], dt1->shared->u.enumer.name[f->idx1[u + 1]]));
-                    assert(
-                        strcmp(dt2->shared->u.enumer.name[f->idx2[u]], dt2->shared->u.enumer.name[f->idx2[u + 1]]));
+                    assert(strcmp(dt1->shared->u.enumer.name[f->idx1[u]],
+                                  dt1->shared->u.enumer.name[f->idx1[u + 1]]));
+                    assert(strcmp(dt2->shared->u.enumer.name[f->idx2[u]],
+                                  dt2->shared->u.enumer.name[f->idx2[u + 1]]));
                 }
             }
 #endif
@@ -5766,7 +5768,8 @@ H5T__cmp_level(H5T_cmp_frame_t *f, bool superset)
                     /* Check for exact member name match when not doing
                      * "superset" comparison
                      */
-                    tmp = strcmp(dt1->shared->u.enumer.name[f->idx1[u]], dt2->shared->u.enumer.name[f->idx2[u]]);
+                    tmp = strcmp(dt1->shared->u.enumer.name[f->idx1[u]],
+                                 dt2->shared->u.enumer.name[f->idx2[u]]);
                     if (tmp < 0)
                         HGOTO_DONE(-1);
                     if (tmp > 0)
@@ -6039,8 +6042,8 @@ H5T_cmp(const H5T_t *dt1, const H5T_t *dt2, bool superset)
      * which is the order the recursive version used.  The first nonzero result ends the comparison.
      */
     while (st.n > 0) {
-        H5T_cmp_frame_t *f   = &st.stack[st.n - 1];
-        const H5T_t     *c1  = NULL, *c2 = NULL; /* Pair to compare before 'f' resumes */
+        H5T_cmp_frame_t *f  = &st.stack[st.n - 1];
+        const H5T_t     *c1 = NULL, *c2 = NULL; /* Pair to compare before 'f' resumes */
         int              tmp = 0;
 
         switch (f->phase) {

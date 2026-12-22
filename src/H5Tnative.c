@@ -127,15 +127,15 @@ typedef struct H5T_native_frame_t {
     H5T_class_t        h5_class;
 
     /* Base type of enum, array, VL and complex datatypes */
-    H5T_t  *super_type;     /* Base type (borrowed from 'dtype', or a copy for enums) */
-    bool     super_owned;   /* Whether 'super_type' is a copy that must be closed */
-    bool     in_member;     /* Nested in a compound member, which was formerly a transient copy */
-    H5T_t  *nat_super_type; /* Its native form (owned) */
-    size_t  super_offset;
-    size_t  super_size;
-    size_t  super_align;
-    hsize_t *dims;          /* Array dimensions */
-    unsigned array_rank;    /* Array rank */
+    H5T_t   *super_type;     /* Base type (borrowed from 'dtype', or a copy for enums) */
+    bool     super_owned;    /* Whether 'super_type' is a copy that must be closed */
+    bool     in_member;      /* Nested in a compound member, which was formerly a transient copy */
+    H5T_t   *nat_super_type; /* Its native form (owned) */
+    size_t   super_offset;
+    size_t   super_size;
+    size_t   super_align;
+    hsize_t *dims;       /* Array dimensions */
+    unsigned array_rank; /* Array rank */
 
     /* Compound members */
     H5T_t   *memb_type;         /* Member being converted (borrowed from 'dtype') */
@@ -196,7 +196,7 @@ done:
 static herr_t
 H5T__native_pop(H5T_native_frame_t **top)
 {
-    H5T_native_frame_t *f         = *top;
+    H5T_native_frame_t *f = *top;
     unsigned            u;
     herr_t              ret_value = SUCCEED;
 
@@ -389,10 +389,10 @@ static H5T_t *
 H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_align, size_t *offset,
                      size_t *comp_size)
 {
-    H5T_native_frame_t *top       = NULL; /* Frame of the datatype being converted */
-    H5T_t              *result    = NULL; /* Native type of the frame popped last */
-    H5T_t              *new_type  = NULL; /* New native datatype of the current frame */
-    char               *memb_name = NULL; /* Enum's member name */
+    H5T_native_frame_t *top            = NULL; /* Frame of the datatype being converted */
+    H5T_t              *result         = NULL; /* Native type of the frame popped last */
+    H5T_t              *new_type       = NULL; /* New native datatype of the current frame */
+    char               *memb_name      = NULL; /* Enum's member name */
     void               *memb_value     = NULL; /* Enum's member value */
     void               *tmp_memb_value = NULL; /* Enum's member value */
     H5T_t              *ret_value      = NULL; /* Return value */
@@ -456,7 +456,7 @@ H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_ali
                             HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL,
                                         "unable to get base type for enumerate type");
                         f->super_owned = true;
-                        f->phase = H5T_NATIVE_PHASE_SUPER_DONE;
+                        f->phase       = H5T_NATIVE_PHASE_SUPER_DONE;
                         if (H5T__native_push(&top, f->super_type, false, f->struct_align, f->offset,
                                              f->comp_size) < 0)
                             HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "base native type retrieval failed");
@@ -517,9 +517,9 @@ H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_ali
                     case H5T_NO_CLASS:
                     case H5T_NCLASSES:
                     default:
-                        if (NULL == (new_type = H5T__get_native_atomic(f->dtype, f->h5_class, size, direction,
-                                                                       f->struct_align, f->offset,
-                                                                       f->comp_size)))
+                        if (NULL ==
+                            (new_type = H5T__get_native_atomic(f->dtype, f->h5_class, size, direction,
+                                                               f->struct_align, f->offset, f->comp_size)))
                             HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot retrieve native type");
                         break;
                 } /* end switch */
