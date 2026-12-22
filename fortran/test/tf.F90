@@ -313,6 +313,7 @@ CONTAINS
 !DEC$if defined(BUILD_HDF5_TEST_DLL)
 !DEC$attributes dllexport :: h5_exit_f
 !DEC$endif
+    USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY : OUTPUT_UNIT
     IMPLICIT NONE
     INTEGER, INTENT(IN) :: status         ! Return code
 
@@ -325,6 +326,8 @@ CONTAINS
        END SUBROUTINE h5_exit_c
     END INTERFACE
 
+    ! Write out buffered Fortran output before C exit() ends the program
+    FLUSH(OUTPUT_UNIT)
     CALL h5_exit_c(status)
 
   END SUBROUTINE h5_exit_f
