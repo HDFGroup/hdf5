@@ -194,6 +194,8 @@ H5_DLL herr_t H5T__conv_order_opt(const H5T_t *src, const H5T_t *dst, H5T_cdata_
 
 /* Utility functions */
 H5_DLL herr_t H5T__reverse_order(uint8_t *rev, uint8_t *s, const H5T_t *dtype);
+H5_DLL herr_t H5T__conv_check_float(const H5T_t *dt);
+H5_DLL herr_t H5T__conv_check_complex(const H5T_t *dt);
 
 /* Debugging functions */
 H5_DLL herr_t H5T__print_path_stats(H5T_path_t *path, int *nprint /*in,out*/);

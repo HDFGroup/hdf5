@@ -181,8 +181,9 @@ H5T__reverse_order(uint8_t *rev, uint8_t *s, const H5T_t *dtype)
 {
     H5T_order_t order;
     size_t      size;
+    herr_t      ret_value = SUCCEED;
 
-    FUNC_ENTER_PACKAGE_NOERR
+    FUNC_ENTER_PACKAGE
 
     assert(s);
     assert(dtype);
@@ -194,6 +195,9 @@ H5T__reverse_order(uint8_t *rev, uint8_t *s, const H5T_t *dtype)
         order = dtype->shared->u.atomic.order;
     else
         order = dtype->shared->parent->shared->u.atomic.order;
+
+    if (H5T_ORDER_VAX == order && (size % 2) != 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "VAX byte order requires an even datatype size");
 
     if (H5T_ORDER_VAX == order) {
         for (size_t i = 0; i < size; i += 2) {
@@ -221,7 +225,8 @@ H5T__reverse_order(uint8_t *rev, uint8_t *s, const H5T_t *dtype)
             rev[i] = s[i];
     }
 
-    FUNC_LEAVE_NOAPI(SUCCEED)
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
 }
 
 /*-------------------------------------------------------------------------
@@ -336,6 +341,8 @@ H5T__conv_order(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                     break;
 
                 case H5T_FLOAT:
+                    if (H5T__conv_check_float(src) < 0 || H5T__conv_check_float(dst) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point datatype");
                     if (src->shared->u.atomic.u.f.sign != dst->shared->u.atomic.u.f.sign ||
                         src->shared->u.atomic.u.f.epos != dst->shared->u.atomic.u.f.epos ||
                         src->shared->u.atomic.u.f.esize != dst->shared->u.atomic.u.f.esize ||
@@ -351,6 +358,9 @@ H5T__conv_order(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                 case H5T_COMPLEX: {
                     const H5T_shared_t *src_base_sh = src->shared->parent->shared;
                     const H5T_shared_t *dst_base_sh = dst->shared->parent->shared;
+
+                    if (H5T__conv_check_complex(src) < 0 || H5T__conv_check_complex(dst) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number datatype");
 
                     if (src_base_sh->u.atomic.u.f.sign != dst_base_sh->u.atomic.u.f.sign ||
                         src_base_sh->u.atomic.u.f.epos != dst_base_sh->u.atomic.u.f.epos ||
@@ -513,6 +523,8 @@ H5T__conv_order_opt(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                     break;
 
                 case H5T_FLOAT:
+                    if (H5T__conv_check_float(src) < 0 || H5T__conv_check_float(dst) < 0)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point datatype");
                     if (src->shared->u.atomic.u.f.sign != dst->shared->u.atomic.u.f.sign ||
                         src->shared->u.atomic.u.f.epos != dst->shared->u.atomic.u.f.epos ||
                         src->shared->u.atomic.u.f.esize != dst->shared->u.atomic.u.f.esize ||
@@ -871,3 +883,96 @@ H5T__conv_order_opt(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
 done:
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5T__conv_order_opt() */
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__conv_check_float
+ *
+ * Purpose:     Check that the layout of a floating-point datatype is
+ *              self-consistent, so conversion routines can't index outside
+ *              of its elements.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5T__conv_check_float(const H5T_t *dt)
+{
+    const H5T_atomic_t *atomic;
+    herr_t              ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(dt);
+
+    if (H5T_FLOAT != dt->shared->type)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "not a floating-point datatype");
+    atomic = &dt->shared->u.atomic;
+
+    if (H5T_ORDER_VAX == atomic->order && (dt->shared->size % 2) != 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "VAX byte order requires an even datatype size");
+    if (0 == dt->shared->size || dt->shared->size > SIZE_MAX / 8)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL, "invalid floating-point datatype size");
+    if (0 == atomic->prec)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "floating-point precision is zero");
+    if (atomic->offset >= dt->shared->size * 8 || atomic->prec > dt->shared->size * 8 - atomic->offset)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "floating-point offset+precision out of bounds");
+    if (0 == atomic->u.f.esize || 0 == atomic->u.f.msize)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "exponent or mantissa size is zero");
+
+    /* All fields must lie within the significant bits [offset, offset + prec) */
+    if (atomic->u.f.sign < atomic->offset || atomic->u.f.sign - atomic->offset >= atomic->prec)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "sign bit outside the significant bits");
+    if (atomic->u.f.epos < atomic->offset || atomic->u.f.epos - atomic->offset > atomic->prec ||
+        atomic->u.f.esize > atomic->prec - (atomic->u.f.epos - atomic->offset))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "exponent field outside the significant bits");
+    if (atomic->u.f.mpos < atomic->offset || atomic->u.f.mpos - atomic->offset > atomic->prec ||
+        atomic->u.f.msize > atomic->prec - (atomic->u.f.mpos - atomic->offset))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADRANGE, FAIL, "mantissa field outside the significant bits");
+
+    /* Fields are in bounds now, so the end positions below can't overflow */
+    if (H5_RANGE_OVERLAP(atomic->u.f.sign, atomic->u.f.sign, atomic->u.f.epos,
+                         (atomic->u.f.epos + atomic->u.f.esize) - 1))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "exponent and sign positions overlap");
+    if (H5_RANGE_OVERLAP(atomic->u.f.sign, atomic->u.f.sign, atomic->u.f.mpos,
+                         (atomic->u.f.mpos + atomic->u.f.msize) - 1))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "mantissa and sign positions overlap");
+    if (H5_RANGE_OVERLAP(atomic->u.f.epos, (atomic->u.f.epos + atomic->u.f.esize) - 1, atomic->u.f.mpos,
+                         (atomic->u.f.mpos + atomic->u.f.msize) - 1))
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "mantissa and exponent positions overlap");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    H5T__conv_check_complex
+ *
+ * Purpose:     Check that a complex number datatype has a floating-point
+ *              base type of exactly half its size.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5T__conv_check_complex(const H5T_t *dt)
+{
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    assert(dt);
+
+    if (H5T_COMPLEX != dt->shared->type || NULL == dt->shared->parent)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "not a complex number datatype");
+    if (H5T_FLOAT != dt->shared->parent->shared->type)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADTYPE, FAIL, "complex number base datatype is not floating-point");
+    if (dt->shared->parent->shared->size > SIZE_MAX / 2 ||
+        dt->shared->size != 2 * dt->shared->parent->shared->size)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADSIZE, FAIL,
+                    "complex number datatype size does not match base datatype");
+    if (H5T__conv_check_float(dt->shared->parent) < 0)
+        HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number base datatype");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}

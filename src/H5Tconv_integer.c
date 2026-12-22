@@ -885,7 +885,7 @@ padding:
                 size_t  tsize = dst_p->shared->size;
                 assert(0 == tsize % 2);
 
-                for (size_t i = 0; i < tsize; i += 4) {
+                for (size_t i = 0; i < tsize / 2; i += 2) {
                     tmp1 = d[i];
                     tmp2 = d[i + 1];
 
@@ -963,6 +963,8 @@ H5T__conv_i_f(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata, const 
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "destination size is too large");
             if (8 * sizeof(hsize_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_float(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid floating-point destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
@@ -1031,6 +1033,8 @@ H5T__conv_i_complex(const H5T_t *src_p, const H5T_t *dst_p, H5T_cdata_t *cdata,
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "destination datatype size is too large");
             if (8 * sizeof(hsize_t) - 1 < dst_atomic.u.f.esize)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "exponent field is too large");
+            if (H5T__conv_check_complex(dst_p) < 0)
+                HGOTO_ERROR(H5E_DATATYPE, H5E_BADVALUE, FAIL, "invalid complex number destination datatype");
             cdata->need_bkg = H5T_BKG_NO;
 
             break;
