@@ -1337,8 +1337,7 @@ endif ()
 
 #-----------------------------------------------------------------------------
 # Set LINK_LIBS_SETTINGS: linker-flag-formatted version of LINK_LIBS +
-# LINK_COMP_LIBS for libhdf5.settings and H5build_settings.c. Set before src,
-# where H5build_settings.c is generated.
+# LINK_COMP_LIBS for libhdf5.settings and H5build_settings.c.
 #-----------------------------------------------------------------------------
 include (${HDF_CONFIG_DIR}/HDF5Pkgconfig.cmake)
 
@@ -1494,6 +1493,19 @@ if (EXISTS "${HDF5_SOURCE_DIR}/c++" AND IS_DIRECTORY "${HDF5_SOURCE_DIR}/c++")
     endif ()
   endif ()
 endif ()
+
+#-----------------------------------------------------------------------------
+# Generate the H5build_settings.c file, a source of the library in src/. It is
+# generated here, after the Fortran and C++ compilers and flags it reports
+# have been set. BYTESEX is also used for libhdf5.settings.
+#-----------------------------------------------------------------------------
+if (H5_WORDS_BIGENDIAN)
+  set (BYTESEX big-endian)
+else ()
+  set (BYTESEX little-endian)
+endif ()
+H5_SET_LANG_SETTINGS ()
+configure_file (${HDF5_SRC_DIR}/H5build_settings.cmake.c.in ${HDF5_SRC_BINARY_DIR}/H5build_settings.c ESCAPE_QUOTES @ONLY)
 
 #-----------------------------------------------------------------------------
 # Generate the H5pubconf.h file containing user settings needed by compilation

@@ -46,8 +46,8 @@ Languages:
 
                         Fortran: @HDF5_BUILD_FORTRAN@
                Fortran Compiler: @H5_FORTRAN_COMPILER@
-                  Fortran Flags: @CMAKE_Fortran_FLAGS@ @HDF5_BUILD_MODE_Fortran_FLAGS@
-               H5 Fortran Flags: @HDF5_CMAKE_Fortran_FLAGS@
+                  Fortran Flags: @H5_FORTRAN_FLAGS@
+               H5 Fortran Flags: @H5_FORTRAN_H5_FLAGS@
                AM Fortran Flags: @AM_FCFLAGS@
          Shared Fortran Library: @H5_FORTRAN_SHARED_LIB@
          Static Fortran Library: @H5_FORTRAN_STATIC_LIB@

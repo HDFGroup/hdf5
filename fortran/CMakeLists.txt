@@ -43,6 +43,12 @@ if (H5_HAVE_PARALLEL)
   endif ()
 endif ()
 
+# For libhdf5.settings and H5build_settings.c, which are configured at the top
+# level, where these Fortran variables are not visible
+set (H5_FORTRAN_COMPILER "${CMAKE_Fortran_COMPILER} ${CMAKE_Fortran_COMPILER_VERSION}" PARENT_SCOPE)
+set (H5_FORTRAN_FLAGS "${CMAKE_Fortran_FLAGS} ${HDF5_BUILD_MODE_Fortran_FLAGS}" PARENT_SCOPE)
+set (H5_FORTRAN_H5_FLAGS "${HDF5_CMAKE_Fortran_FLAGS}" PARENT_SCOPE)
+
 #-----------------------------------------------------------------------------
 # Traverse source subdirectory
 #-----------------------------------------------------------------------------
