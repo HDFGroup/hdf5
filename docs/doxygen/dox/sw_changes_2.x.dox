@@ -34,7 +34,7 @@ the HDF5 source code tree in the release_docs directory.
 
 \subsubsection subsubsec_rel_spec_2x_change_231versus230 Release 2.3.1 versus Release 2.3.0
 
-There are no changes in public APIs in HDF5 2.3.1.
+This is a bugfix release and there are no changes affecting public APIs in HDF5 2.3.1.
 
 \subsubsection subsubsec_rel_spec_2x_change_230versus22 Release 2.3.0 versus Release 2.2.0
 
