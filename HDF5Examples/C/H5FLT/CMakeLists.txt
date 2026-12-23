@@ -207,54 +207,23 @@ if (H5EXAMPLE_BUILD_TESTING)
       set_tests_properties (${EXAMPLE_VARNAME}_${testname}-clearall PROPERTIES DEPENDS ${last_test})
     endif ()
     set (last_test "${EXAMPLE_VARNAME}_${testname}-clearall")
-    if (DISABLE_H5PL_ENCODER)
-      add_test (
-          NAME ${EXAMPLE_VARNAME}_${testname}-ERR
-          COMMAND "${CMAKE_COMMAND}"
-              -D "TEST_PROGRAM=$<TARGET_FILE:${EXAMPLE_VARNAME}_${testname}>"
-              -D "TEST_ARGS:STRING=${ARGN}"
-              -D "TEST_FOLDER=${PROJECT_BINARY_DIR}"
-              -D "TEST_EXPECT=1"
-              -D "TEST_MASK_ERROR=true"
-              -D "TEST_OUTPUT=${testname}.out"
-              -D "TEST_REFERENCE=${testname}.tst"
-              -D "TEST_ENV_VAR=HDF5_PLUGIN_PATH"
-              -D "TEST_ENV_VALUE=${H5EXAMPLE_HDF5_PLUGIN_PATH}"
-              -D "TEST_SKIP_COMPARE=1"
-              -D "TEST_ERRREF=1"
-              -D "GREP_ERRREF=Filter present but encoding disabled"
-              -D "TEST_LIBRARY_DIRECTORY=${CMAKE_TEST_LIB_DIRECTORY}"
-              -P "${H5EXAMPLE_RESOURCES_DIR}/runTest.cmake"
-      )
-      set_tests_properties (${EXAMPLE_VARNAME}_${testname}-ERR PROPERTIES
-          DEPENDS ${EXAMPLE_VARNAME}_${testname}-clearall
-      )
-      add_test (
-          NAME ${EXAMPLE_VARNAME}_${testname}
-          COMMAND "${CMAKE_COMMAND}"
-              -E copy_if_different
-              "${PROJECT_SOURCE_DIR}/tfiles/${testname}.h5" "${PROJECT_BINARY_DIR}/${testname}.h5"
-      )
-      set_tests_properties (${EXAMPLE_VARNAME}_${testname} PROPERTIES DEPENDS ${EXAMPLE_VARNAME}_${testname}-ERR)
-    else ()
-      add_test (
-          NAME ${EXAMPLE_VARNAME}_${testname}
-          COMMAND "${CMAKE_COMMAND}"
-              -D "TEST_PROGRAM=$<TARGET_FILE:${EXAMPLE_VARNAME}_${testname}>"
-              -D "TEST_ARGS:STRING=${ARGN}"
-              -D "TEST_FOLDER=${PROJECT_BINARY_DIR}"
-              -D "TEST_EXPECT=0"
-              -D "TEST_OUTPUT=${testname}.out"
-              -D "TEST_REFERENCE=${testname}.tst"
-              -D "TEST_ENV_VAR=HDF5_PLUGIN_PATH"
-              -D "TEST_ENV_VALUE=${H5EXAMPLE_HDF5_PLUGIN_PATH}"
-              -D "TEST_LIBRARY_DIRECTORY=${CMAKE_TEST_LIB_DIRECTORY}"
-              -P "${H5EXAMPLE_RESOURCES_DIR}/runTest.cmake"
-      )
-      set_tests_properties (${EXAMPLE_VARNAME}_${testname} PROPERTIES
-          DEPENDS ${EXAMPLE_VARNAME}_${testname}-clearall
-      )
-    endif ()
+    add_test (
+        NAME ${EXAMPLE_VARNAME}_${testname}
+        COMMAND "${CMAKE_COMMAND}"
+            -D "TEST_PROGRAM=$<TARGET_FILE:${EXAMPLE_VARNAME}_${testname}>"
+            -D "TEST_ARGS:STRING=${ARGN}"
+            -D "TEST_FOLDER=${PROJECT_BINARY_DIR}"
+            -D "TEST_EXPECT=0"
+            -D "TEST_OUTPUT=${testname}.out"
+            -D "TEST_REFERENCE=${testname}.tst"
+            -D "TEST_ENV_VAR=HDF5_PLUGIN_PATH"
+            -D "TEST_ENV_VALUE=${H5EXAMPLE_HDF5_PLUGIN_PATH}"
+            -D "TEST_LIBRARY_DIRECTORY=${CMAKE_TEST_LIB_DIRECTORY}"
+            -P "${H5EXAMPLE_RESOURCES_DIR}/runTest.cmake"
+    )
+    set_tests_properties (${EXAMPLE_VARNAME}_${testname} PROPERTIES
+        DEPENDS ${EXAMPLE_VARNAME}_${testname}-clearall
+    )
     set (last_test "${EXAMPLE_VARNAME}_${testname}")
     if (HDF5_PROVIDES_TOOLS)
       if ("${ARGN}" STREQUAL "FILTERALL")
