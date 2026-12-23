@@ -53,6 +53,13 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed conversions between enumeration datatypes with different members
+
+   Converting between two enumeration datatypes gave wrong values if the destination had a
+   member that is not in the source and sorts before the others by name. If a member of
+   the source was missing in the destination, the conversion succeeded or read past the
+   end of an array instead of returning an error.
+
 ## Parallel Library
 
 ## Fortran Library

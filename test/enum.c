@@ -774,6 +774,112 @@ error:
     return 1;
 }
 
+/*-------------------------------------------------------------------------
+ * Function:    test_enum_conv_mismatched_members
+ *
+ * Purpose:     Verify enum-to-enum conversion when destination has extra
+ *              lexicographically earlier members, disjoint members, or
+ *              fewer members than the source enum.
+ *
+ * Return:      Success:        0
+ *              Failure:        1
+ *-------------------------------------------------------------------------
+ */
+static int
+test_enum_conv_mismatched_members(void)
+{
+    hid_t src = H5I_INVALID_HID;
+    hid_t dst = H5I_INVALID_HID;
+
+    TESTING("enum conversion with mismatched member sets");
+
+    /* Subset -> superset where dst has a lexicographically earlier member */
+    {
+        int v1 = 10, v2 = 20;
+        int d0 = 999, d1 = 100, d2 = 200;
+        int buf[2] = {10, 20};
+
+        if ((src = H5Tenum_create(H5T_NATIVE_INT)) < 0)
+            TEST_ERROR;
+        if (H5Tenum_insert(src, "ALPHA", &v1) < 0 || H5Tenum_insert(src, "BETA", &v2) < 0)
+            TEST_ERROR;
+        if ((dst = H5Tenum_create(H5T_NATIVE_INT)) < 0)
+            TEST_ERROR;
+        if (H5Tenum_insert(dst, "AAA", &d0) < 0 || H5Tenum_insert(dst, "ALPHA", &d1) < 0 ||
+            H5Tenum_insert(dst, "BETA", &d2) < 0)
+            TEST_ERROR;
+        if (H5Tconvert(src, dst, 2, buf, NULL, H5P_DEFAULT) < 0)
+            TEST_ERROR;
+        if (buf[0] != 100 || buf[1] != 200)
+            TEST_ERROR;
+        if (H5Tclose(src) < 0 || H5Tclose(dst) < 0)
+            TEST_ERROR;
+        src = dst = H5I_INVALID_HID;
+    }
+
+    /* Disjoint enums must fail conversion rather than silently mis-mapping */
+    {
+        int    v1 = 1, d1 = 999;
+        int    buf[1] = {1};
+        herr_t status;
+
+        if ((src = H5Tenum_create(H5T_NATIVE_INT)) < 0 || (dst = H5Tenum_create(H5T_NATIVE_INT)) < 0)
+            TEST_ERROR;
+        if (H5Tenum_insert(src, "ONLY_SRC", &v1) < 0 || H5Tenum_insert(dst, "ONLY_DST", &d1) < 0)
+            TEST_ERROR;
+        H5E_BEGIN_TRY
+        {
+            status = H5Tconvert(src, dst, 1, buf, NULL, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+        if (status >= 0)
+            TEST_ERROR;
+        if (H5Tclose(src) < 0 || H5Tclose(dst) < 0)
+            TEST_ERROR;
+        src = dst = H5I_INVALID_HID;
+    }
+
+    /* Source with more members than destination (> initial nalloc=16) must not OOB read */
+    {
+        int    v      = 0;
+        int    buf[2] = {0, 19};
+        char   mname[16];
+        herr_t status;
+
+        if ((src = H5Tenum_create(H5T_NATIVE_INT)) < 0 || (dst = H5Tenum_create(H5T_NATIVE_INT)) < 0)
+            TEST_ERROR;
+        if (H5Tenum_insert(dst, "M00", &v) < 0)
+            TEST_ERROR;
+        for (int i = 0; i < 20; i++) {
+            snprintf(mname, sizeof(mname), "M%02d", i);
+            if (H5Tenum_insert(src, mname, &i) < 0)
+                TEST_ERROR;
+        }
+        H5E_BEGIN_TRY
+        {
+            status = H5Tconvert(src, dst, 2, buf, NULL, H5P_DEFAULT);
+        }
+        H5E_END_TRY
+        if (status >= 0)
+            TEST_ERROR;
+        if (H5Tclose(src) < 0 || H5Tclose(dst) < 0)
+            TEST_ERROR;
+        src = dst = H5I_INVALID_HID;
+    }
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(src);
+        H5Tclose(dst);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
 int
 main(void)
 {
@@ -798,6 +904,7 @@ main(void)
     nerrors += test_value_dsnt_exist();
     nerrors += test_funcs();
     nerrors += test_compound_insert_empty_enum();
+    nerrors += test_enum_conv_mismatched_members();
 
     if (H5Fclose(fid) < 0)
         goto error;

@@ -112,7 +112,7 @@ H5T__conv_enum_init(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata, cons
             HGOTO_DONE(SUCCEED);
 
         src_sh     = priv->src_copy->shared;
-        dst_sh     = priv->src_copy->shared;
+        dst_sh     = priv->dst_copy->shared;
         src_nmembs = src_sh->u.enumer.nmembs;
         dst_nmembs = dst_sh->u.enumer.nmembs;
 
@@ -130,11 +130,10 @@ H5T__conv_enum_init(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata, cons
          */
         H5T__sort_name(priv->src_copy, NULL);
         H5T__sort_name(priv->dst_copy, NULL);
-        for (size_t i = 0, j = 0; i < src_nmembs && j < dst_nmembs; i++, j++) {
+        for (size_t i = 0, j = 0; i < src_nmembs; i++, j++) {
             char *src_name = src_sh->u.enumer.name[i];
-            char *dst_name = dst_sh->u.enumer.name[j];
 
-            while (j < dst_nmembs && strcmp(src_name, dst_name) != 0)
+            while (j < dst_nmembs && strcmp(src_name, dst_sh->u.enumer.name[j]) != 0)
                 j++;
 
             if (j >= dst_nmembs)
