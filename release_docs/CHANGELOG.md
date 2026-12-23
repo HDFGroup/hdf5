@@ -1,4 +1,4 @@
-HDF5 version 2.3.0 released on 2026-11-24
+HDF5 version 2.3.1 released on 2026-12-23
 
 # 🔺 HDF5 Changelog
 All notable changes to this project will be documented in this file. This document describes the differences between this release and the previous
@@ -22,7 +22,7 @@ For releases prior to version 2.0.0, please see the release.txt file and for mor
 * [Platforms Tested](CHANGELOG.md#%EF%B8%8F-platforms-tested)
 * [Known Problems](CHANGELOG.md#-known-problems)
 
-# 🔆 Executive Summary: HDF5 Version 2.3.0
+# 🔆 Executive Summary: HDF5 Version 2.3.1
 
 ## Performance Enhancements:
 
@@ -30,15 +30,38 @@ For releases prior to version 2.0.0, please see the release.txt file and for mor
 
 ## Enhanced Features:
 
+## Security:
+
+- Implemented a byte cursor structure and associated functions for safely reading from in-memory
+  buffers to avoid heap buffer overflow issues
+
+- Fixed the following CVE issues:
+
+   - [CVE-2026-120759](https://www.cve.org/CVERecord?id=CVE-2026-120759)
+   - [CVE-2026-120760](https://www.cve.org/CVERecord?id=CVE-2026-120760)
+   - [CVE-2026-159030](https://www.cve.org/CVERecord?id=CVE-2026-159030)
+   - [CVE-2026-159040](https://www.cve.org/CVERecord?id=CVE-2026-159040)
+   - [CVE-2026-159041](https://www.cve.org/CVERecord?id=CVE-2026-159041)
+   - [CVE-2026-159042](https://www.cve.org/CVERecord?id=CVE-2026-159042)
+   - [CVE-2026-159043](https://www.cve.org/CVERecord?id=CVE-2026-159043)
+   - [CVE-2026-159044](https://www.cve.org/CVERecord?id=CVE-2026-159044)
+   - [CVE-2026-159045](https://www.cve.org/CVERecord?id=CVE-2026-159045)
+   - [CVE-2026-159087](https://www.cve.org/CVERecord?id=CVE-2026-159087)
+
 ## Java Enhancements:
 
 ## Acknowledgements:
 
-We would like to thank the many HDF5 community members who contributed to this release of HDF5.
+- We would like to thank the many HDF5 community members who contributed to this release of HDF5.
+
+- This material is based upon work supported by the U.S. National Science Foundation under Federal
+Award No. 2534078. Any opinions, findings, and conclusions or recommendations expressed in this
+material are those of the author(s) and do not necessarily reflect the views of the National
+Science Foundation.
 
 ## Changelog and release information:
 
-The full list of changes in this release can be found in [CHANGELOG.md](https://github.com/HDFGroup/hdf5/blob/2.3.0/release_docs/CHANGELOG.md).
+The full list of changes in this release can be found in [CHANGELOG.md](https://github.com/HDFGroup/hdf5/blob/2.3.1/release_docs/CHANGELOG.md).
 
 Information about a specific HDF5 release can be found at https://support.hdfgroup.org/documentation/hdf5/latest/release_specific_info.html.
 
@@ -58,6 +81,14 @@ Information about a specific HDF5 release can be found at https://support.hdfgro
 ## Configuration
 
 ## Library
+
+### Implemented a byte cursor structure and associated functions for safely reading from in-memory buffers
+
+   Various library functions were updated to make use of a byte cursor structure to avoid
+   heap buffer overflow issues when reading untrusted data from a file. Checking of buffer
+   bounds was also added to several places where it was missing. Several reported security
+   vulnerabilities were fixed with the new byte cursor structure (see the Security section
+   above).
 
 ## Parallel Library
 
@@ -120,8 +151,8 @@ Fixes GitHub issues #6993 and #6994
    spans against node capacities and image lengths, and fixing a double-free on
    initialization failure in H5B2__hdr_init().
 
-   Addresses 16 advisories
-   
+   Addressed several reported security vulnerabilities (see Security section above)
+
 ### Fixed virtual dataset I/O when a mapping selects elements outside its source dataset
 
 A virtual dataset mapping can select elements outside the extent of its source
@@ -186,6 +217,8 @@ Fixes GitHub issue #6757.
 ### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
 
    The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
+
+   Addressed several reported security vulnerabilities (see Security section above)
 
 ### Fixed conversion of small negative floating-point values to signed integers
 
