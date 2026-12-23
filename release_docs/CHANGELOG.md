@@ -97,6 +97,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    See also GitHub issues #578 and #583.
 
+### Fixed a buffer overflow in H5Tget_native_type() for some enumerated datatypes
+
+   The values of an enumerated datatype's members were copied to a buffer with the size of
+   the native base type before they were converted. If the base type is larger than the
+   native type that is chosen for it, for example a 4-byte integer with a precision of 16
+   bits, they were written past the end of the buffer. `h5dump` calls `H5Tget_native_type()`
+   for every dataset that it prints, so printing a dataset with such a datatype was enough.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened

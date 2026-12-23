@@ -12263,6 +12263,98 @@ error:
 }
 
 /*-------------------------------------------------------------------------
+ * Function:    test_enum_native_small_prec
+ *
+ * Purpose:     Tests getting the native type of an enum datatype whose
+ *              base type has a precision that is smaller than its size,
+ *              so that the native base type is smaller than the base type.
+ *
+ * Return:      Success:    0
+ *              Failure:    number of errors
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_enum_native_small_prec(void)
+{
+    hid_t       base_type   = H5I_INVALID_HID;
+    hid_t       enum_type   = H5I_INVALID_HID;
+    hid_t       native_type = H5I_INVALID_HID;
+    hid_t       native_base = H5I_INVALID_HID;
+    int         vals[3]     = {0, 1, 1000};
+    char       *name        = NULL;
+    const char *names[3]    = {"ZERO", "ONE", "THOUSAND"};
+
+    TESTING("native type of enum with small precision in base type");
+
+    /* An int with the precision of a short */
+    if ((base_type = H5Tcopy(H5T_NATIVE_INT)) < 0)
+        TEST_ERROR;
+    if (H5Tset_precision(base_type, H5Tget_precision(H5T_NATIVE_SHORT)) < 0)
+        TEST_ERROR;
+    if (H5Tget_size(base_type) != sizeof(int))
+        TEST_ERROR;
+
+    if ((enum_type = H5Tenum_create(base_type)) < 0)
+        TEST_ERROR;
+    for (size_t i = 0; i < 3; i++)
+        if (H5Tenum_insert(enum_type, names[i], &vals[i]) < 0)
+            TEST_ERROR;
+
+    if ((native_type = H5Tget_native_type(enum_type, H5T_DIR_DEFAULT)) < 0)
+        TEST_ERROR;
+
+    /* The native type is an enum of shorts with the same members */
+    if ((native_base = H5Tget_super(native_type)) < 0)
+        TEST_ERROR;
+    if (H5Tequal(native_base, H5T_NATIVE_SHORT) != true)
+        TEST_ERROR;
+    if (H5Tget_nmembers(native_type) != 3)
+        TEST_ERROR;
+    for (size_t i = 0; i < 3; i++) {
+        short val = -1;
+
+        if (NULL == (name = H5Tget_member_name(native_type, (unsigned)i)))
+            TEST_ERROR;
+        if (strcmp(name, names[i]) != 0)
+            TEST_ERROR;
+        H5free_memory(name);
+        name = NULL;
+
+        if (H5Tget_member_value(native_type, (unsigned)i, &val) < 0)
+            TEST_ERROR;
+        if (val != (short)vals[i])
+            TEST_ERROR;
+    }
+
+    if (H5Tclose(native_base) < 0)
+        TEST_ERROR;
+    if (H5Tclose(native_type) < 0)
+        TEST_ERROR;
+    if (H5Tclose(enum_type) < 0)
+        TEST_ERROR;
+    if (H5Tclose(base_type) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5free_memory(name);
+        H5Tclose(native_base);
+        H5Tclose(native_type);
+        H5Tclose(enum_type);
+        H5Tclose(base_type);
+    }
+    H5E_END_TRY
+
+    return 1;
+}
+
+/*-------------------------------------------------------------------------
  * Function:    test_named_indirect_reopen
  *
  * Purpose:     Tests that open named datatypes can be reopened indirectly
@@ -14419,6 +14511,7 @@ main(void)
     nerrors += test_delete_obj_named_fileid(fapl);
     nerrors += test_set_order_compound(fapl);
     nerrors += test_enum_member_order();
+    nerrors += test_enum_native_small_prec();
     nerrors += test_str_create();
 #ifndef H5_NO_DEPRECATED_SYMBOLS
     nerrors += test_deprec(fapl);
