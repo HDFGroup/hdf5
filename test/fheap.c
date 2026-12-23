@@ -13406,7 +13406,8 @@ test_filtered_huge(hid_t fapl, H5HF_create_t *cparam, fheap_test_param_t *tparam
     size_t             id_len;                       /* Size of fractal heap IDs */
     h5_stat_size_t     empty_size;                   /* Size of a file with an empty heap */
     h5_stat_size_t     file_size;                    /* Size of file currently */
-    unsigned char     *heap_id = NULL;               /* Heap ID for object */
+    unsigned char     *heap_id     = NULL;           /* Heap ID for object */
+    unsigned char     *bad_heap_id = NULL;           /* Heap ID with a wrong object size */
     size_t             obj_size;                     /* Size of object */
     size_t             robj_size;                    /* Size of object read */
     unsigned char      obj_type;                     /* Type of storage for object */
@@ -13523,6 +13524,37 @@ test_filtered_huge(hid_t fapl, H5HF_create_t *cparam, fheap_test_param_t *tparam
     if (memcmp(shared_wobj_g, shared_robj_g, obj_size) != 0)
         TEST_ERROR;
 
+    /* A heap ID that directly accesses a filtered 'huge' object holds both the size of the object
+     * in the file and its size in memory. Check that reading an object fails if the size in memory
+     * doesn't match the data, as that is the size that callers allocate their buffers with.
+     */
+    if (huge_ids_direct) {
+        uint8_t *size_p; /* Pointer to the object's size in memory, in the heap ID */
+        herr_t   ret;    /* Return value */
+
+        /* Copy the heap ID and make the object one byte smaller */
+        /* (the size follows the flag byte, the address, the size in the file and the filter mask) */
+        if (NULL == (bad_heap_id = (unsigned char *)H5MM_malloc(tparam->actual_id_len)))
+            TEST_ERROR;
+        memcpy(bad_heap_id, heap_id, tparam->actual_id_len);
+        size_p = bad_heap_id + 1 + H5F_SIZEOF_ADDR(f) + H5F_SIZEOF_SIZE(f) + 4;
+        H5F_ENCODE_LENGTH(f, size_p, obj_size - 1);
+
+        if (H5HF_get_obj_len(fh, bad_heap_id, &robj_size) < 0)
+            FAIL_STACK_ERROR;
+        if (robj_size != obj_size - 1)
+            TEST_ERROR;
+        H5E_BEGIN_TRY
+        {
+            ret = H5HF_read(fh, bad_heap_id, shared_robj_g);
+        }
+        H5E_END_TRY
+        if (ret >= 0)
+            TEST_ERROR;
+
+        bad_heap_id = (unsigned char *)H5MM_xfree(bad_heap_id);
+    } /* end if */
+
     /* Delete individual objects, if we won't be deleting the entire heap later */
     if (tparam->del_dir != FHEAP_DEL_HEAP) {
         /* Remove object from heap */
@@ -13580,6 +13612,7 @@ test_filtered_huge(hid_t fapl, H5HF_create_t *cparam, fheap_test_param_t *tparam
 error:
     H5E_BEGIN_TRY
     {
+        H5MM_xfree(bad_heap_id);
         H5MM_xfree(heap_id);
         if (fh)
             H5HF_close(fh);
