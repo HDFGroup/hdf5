@@ -322,11 +322,23 @@ public class H5 implements java.io.Serializable {
      *
      *  load native library
      */
-    public static void loadH5Lib()
+    public static synchronized void loadH5Lib()
     {
         // Make sure that the library is loaded only once
         if (isLibraryLoaded)
             return;
+
+        try {
+            Hdf5NativeLoader.loadBundledDependenciesBeforeHdf5();
+            if (Hdf5NativeLoader.bundledHdf5LoadSucceeded())
+                log.info("Loaded bundled hdf5 from " + Hdf5NativeLoader.bundledHdf5Path());
+        }
+        catch (NoClassDefFoundError err) {
+            log.debug("Bundled HDF5 native libraries not loaded: " + err.getMessage());
+        }
+        catch (Throwable err) {
+            log.warn("Bundled HDF5 native libraries not loaded", err);
+        }
 
         try {
             H5.H5open();
