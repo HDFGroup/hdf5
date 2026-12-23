@@ -1015,8 +1015,8 @@ H5_DLL herr_t H5O_msg_get_flags(const H5O_loc_t *loc, unsigned type_id, uint8_t 
 /* Object metadata flush/refresh routines */
 H5_DLL herr_t H5O_flush(H5O_loc_t *oloc, hid_t obj_id);
 H5_DLL herr_t H5O_flush_common(H5O_loc_t *oloc, hid_t obj_id);
-H5_DLL herr_t H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid);
-H5_DLL herr_t H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc,
+H5_DLL herr_t H5O_refresh_metadata(H5O_loc_t *oloc, hid_t oid, void **obj_ptr);
+H5_DLL void  *H5O_refresh_metadata_reopen(hid_t oid, hid_t apl_id, H5G_loc_t *obj_loc,
                                           H5VL_connector_t *connector, bool start_swmr);
 
 /* Object copying routines */

@@ -3914,14 +3914,16 @@ H5D__virtual_refresh_source_dset(H5D_t **dset)
     if (H5D__refresh(*dset, temp_id) < 0)
         HGOTO_ERROR(H5E_DATASET, H5E_CANTFLUSH, FAIL, "unable to refresh source dataset");
 
+done:
     /* Discard the identifier & replace the dataset */
     if (NULL == (vol_obj = (H5VL_object_t *)H5I_remove(temp_id)))
-        HGOTO_ERROR(H5E_DATASET, H5E_CANTREMOVE, FAIL, "can't unregister source dataset ID");
-    if (NULL == (*dset = (H5D_t *)H5VL_object_unwrap(vol_obj)))
-        HGOTO_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't retrieve library object from VOL object");
-    H5VL_OBJ_DATA_RESET(vol_obj);
+        HDONE_ERROR(H5E_DATASET, H5E_CANTREMOVE, FAIL, "can't unregister source dataset ID");
+    else {
+        if (NULL == (*dset = (H5D_t *)H5VL_object_unwrap(vol_obj)))
+            HDONE_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't retrieve library object from VOL object");
+        H5VL_OBJ_DATA_RESET(vol_obj);
+    }
 
-done:
     if (vol_obj && H5VL_free_object(vol_obj) < 0)
         HDONE_ERROR(H5E_DATASET, H5E_CANTDEC, FAIL, "unable to free VOL object");
 
