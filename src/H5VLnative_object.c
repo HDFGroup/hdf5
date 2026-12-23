@@ -417,7 +417,7 @@ H5VL__native_object_specific(void *obj, const H5VL_loc_params_t *loc_params,
 
         case H5VL_OBJECT_REFRESH: {
             /* Refresh the metadata */
-            if (H5O_refresh_metadata(loc.oloc, args->args.refresh.obj_id) < 0)
+            if (H5O_refresh_metadata(loc.oloc, args->args.refresh.obj_id, NULL) < 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, FAIL, "unable to refresh object");
 
             break;
