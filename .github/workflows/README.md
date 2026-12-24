@@ -41,6 +41,8 @@ There are a few that only get triggered manually.
 - java-examples-maven-test.yml comprehensive Java examples testing with Maven artifacts
 
 ## Triggered Workflows
+- obs-release.yml updates the Linux packages in the openSUSE Build Service when a release is published (needs the OBS_USER and OBS_SSH_KEY secrets)
+- obs-status.yml checks the packages in the openSUSE Build Service daily and keeps an issue open while there is a problem
 - clang-format-check.yml runs clang-format and reports issues
 - call-workflows.yml
 - codespell.yml checks spelling
