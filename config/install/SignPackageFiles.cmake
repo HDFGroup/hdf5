@@ -22,7 +22,7 @@ foreach (targetfile IN LISTS target_list)
         )
         execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
           sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256
-          /dlib "Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
+          /dlib "$ENV{DLIBDIR}/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
           ${targetfile}
           COMMAND_ERROR_IS_FATAL ANY
         )

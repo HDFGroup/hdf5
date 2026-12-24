@@ -159,7 +159,7 @@ jobs:
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -Version 1.0.151 -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -176,6 +176,7 @@ jobs:
         env:
           BINSIGN: ${{ needs.check-secret.outputs.sign-state }}
           SIGNTOOLDIR: ${{ github.workspace }}/Microsoft.Windows.SDK.BuildTools/bin/10.0.22621.0/x64
+          DLIBDIR: ${{ github.workspace }}/Microsoft.ArtifactSigning.Client/bin/x64
         run: |
           cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
           major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
@@ -328,7 +329,7 @@ jobs:
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -Version 1.0.151 -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -353,6 +354,7 @@ jobs:
         env:
           BINSIGN: ${{ needs.check-secret.outputs.sign-state }}
           SIGNTOOLDIR: ${{ github.workspace }}/Microsoft.Windows.SDK.BuildTools/bin/10.0.22621.0/arm64
+          DLIBDIR: ${{ github.workspace }}/Microsoft.ArtifactSigning.Client/bin/x64
         run: |
           cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
           cmake --workflow --preset=${{ inputs.preset_name }}-MSVC-ARM64 --fresh
@@ -960,7 +962,7 @@ jobs:
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -Version 1.0.151 -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -977,6 +979,7 @@ jobs:
         env:
           BINSIGN: ${{ needs.check-secret.outputs.sign-state }}
           SIGNTOOLDIR: ${{ github.workspace }}/Microsoft.Windows.SDK.BuildTools/bin/10.0.22621.0/x64
+          DLIBDIR: ${{ github.workspace }}/Microsoft.ArtifactSigning.Client/bin/x64
         run: |
           cd "${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}"
           major=$(grep '^#define H5_VERS_MAJOR' src/H5public.h | awk '{print $3}')
@@ -1348,7 +1351,7 @@ jobs:
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -Version 1.0.151 -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -1375,6 +1378,7 @@ jobs:
         env:
           BINSIGN: ${{ needs.check-secret.outputs.sign-state }}
           SIGNTOOLDIR: ${{ github.workspace }}/Microsoft.Windows.SDK.BuildTools/bin/10.0.22621.0/x64
+          DLIBDIR: ${{ github.workspace }}/Microsoft.ArtifactSigning.Client/bin/x64
         run: |
           call "%ONEAPI_VARS%" || exit /b 1
           cmake --preset=${{ inputs.preset_name }}-Intel --fresh -DH5_DEFAULT_PLUGINDIR="C:\\Program Files\\HDF_Group\\HDF5\\${{ steps.h5-version.outputs.H5_VERSION }}\\lib\\plugin;%%ALLUSERSPROFILE%%\\hdf5\\lib\\plugin" || exit /b 1
