@@ -46,7 +46,7 @@ test_H5_bcursor_init(void)
 
     ret = H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor);
     if (ret < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -75,7 +75,7 @@ test_H5_bcursor_init_size_unknown(void)
 
     ret = H5_bcursor_init_size_unknown(buf, &byte_cursor);
     if (ret < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -95,24 +95,24 @@ test_H5_bcursor_get_buf_ptr(void)
     TESTING("H5_bcursor_get_buf_ptr()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_get_buf_ptr(&byte_cursor) != buf)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&byte_cursor_size_unknown) != buf)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_skip(&byte_cursor, 5) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_skip(&byte_cursor_size_unknown, 5) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_get_buf_ptr(&byte_cursor) != buf + 5)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&byte_cursor_size_unknown) != buf + 5)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -132,25 +132,25 @@ test_H5_bcursor_get_num_bytes(void)
     TESTING("H5_bcursor_get_num_bytes()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_get_num_bytes(&byte_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&byte_cursor_size_unknown) != SIZE_MAX)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++) {
         if (H5_bcursor_skip(&byte_cursor, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5_bcursor_skip(&byte_cursor_size_unknown, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
         if (H5_bcursor_get_num_bytes(&byte_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE - i - 1)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5_bcursor_get_num_bytes(&byte_cursor_size_unknown) != SIZE_MAX)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
     }
 
     PASSED();
@@ -171,36 +171,36 @@ test_H5_bcursor_get_position(void)
     TESTING("H5_bcursor_get_position()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_get_position(&byte_cursor) != 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor_size_unknown) != 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++) {
         if (H5_bcursor_skip(&byte_cursor, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5_bcursor_skip(&byte_cursor_size_unknown, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
         if (H5_bcursor_get_position(&byte_cursor) != i + 1)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5_bcursor_get_position(&byte_cursor_size_unknown) != i + 1)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
     }
 
     if (H5_bcursor_seek(&byte_cursor, 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_seek(&byte_cursor_size_unknown, 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_get_position(&byte_cursor) != 1)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor_size_unknown) != 1)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -220,31 +220,31 @@ test_H5_bcursor_has_num_bytes(void)
     TESTING("H5_bcursor_has_num_bytes()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (!H5_bcursor_has_num_bytes(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE))
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (!H5_bcursor_has_num_bytes(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE))
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++) {
         if (H5_bcursor_skip(&byte_cursor, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5_bcursor_skip(&byte_cursor_size_unknown, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
         if (!H5_bcursor_has_num_bytes(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE - i - 1))
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (!H5_bcursor_has_num_bytes(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE - i - 1))
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
     }
 
     if (H5_bcursor_has_num_bytes(&byte_cursor, 1))
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (!H5_bcursor_has_num_bytes(&byte_cursor_size_unknown, 1))
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -270,9 +270,9 @@ test_H5_bcursor_split(void)
         buf[i] = (uint8_t)i;
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -283,7 +283,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_split(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE + 1, &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -294,10 +294,10 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_split(&byte_cursor_size_unknown, SIZE_MAX, &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_split(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor), &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor))
@@ -306,7 +306,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, BYTE_CURSOR_TEST_COMMON_SIZE, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor) != 0)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE)
@@ -316,7 +316,7 @@ test_H5_bcursor_split(void)
 
     if (H5_bcursor_split(&byte_cursor_size_unknown, H5_bcursor_get_num_bytes(&byte_cursor_size_unknown),
                          &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor_size_unknown))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor_size_unknown))
@@ -325,7 +325,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, BYTE_CURSOR_TEST_COMMON_SIZE, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor_size_unknown) != 0)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE)
@@ -334,9 +334,9 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE - 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_split(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor), &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor))
@@ -345,7 +345,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor) != BYTE_CURSOR_TEST_COMMON_SIZE - 1)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != 1)
@@ -354,10 +354,10 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE - 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_split(&byte_cursor_size_unknown, H5_bcursor_get_num_bytes(&byte_cursor_size_unknown),
                          &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor_size_unknown))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != H5_bcursor_get_num_bytes(&byte_cursor_size_unknown))
@@ -366,7 +366,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor_size_unknown) != BYTE_CURSOR_TEST_COMMON_SIZE - 1)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != 1)
@@ -375,9 +375,9 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_split(&byte_cursor, 1, &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != 1)
@@ -386,7 +386,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor) != 0)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != 1)
@@ -395,9 +395,9 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor_size_unknown, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_split(&byte_cursor_size_unknown, 1, &sub_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_buf_ptr(&sub_cursor) != H5_bcursor_get_buf_ptr(&byte_cursor_size_unknown))
         TEST_ERROR;
     if (H5_bcursor_get_num_bytes(&sub_cursor) != 1)
@@ -406,7 +406,7 @@ test_H5_bcursor_split(void)
         TEST_ERROR;
 
     if (H5_bcursor_read(&sub_cursor, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_get_position(&byte_cursor) != 0)
         TEST_ERROR;
     if (H5_bcursor_get_position(&sub_cursor) != 1)
@@ -437,34 +437,34 @@ test_H5_bcursor_memcmp(void)
         buf[i] = ref_buf[i] = (uint8_t)i;
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_memcmp(&byte_cursor, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE, &memcmp_ret) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp_ret)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_memcmp(&byte_cursor_size_unknown, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE, &memcmp_ret) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp_ret)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_skip(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE / 2) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_skip(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE / 2) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_memcmp(&byte_cursor, ref_buf + (BYTE_CURSOR_TEST_COMMON_SIZE / 2),
                           H5_bcursor_get_num_bytes(&byte_cursor), &memcmp_ret) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp_ret)
         TEST_ERROR;
 
     if (H5_bcursor_memcmp(&byte_cursor_size_unknown, ref_buf + (BYTE_CURSOR_TEST_COMMON_SIZE / 2),
                           BYTE_CURSOR_TEST_COMMON_SIZE - (BYTE_CURSOR_TEST_COMMON_SIZE / 2), &memcmp_ret) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp_ret)
         TEST_ERROR;
 
@@ -487,9 +487,9 @@ test_H5_bcursor_strnlen(void)
     TESTING("H5_bcursor_strnlen()");
 
     if (H5_bcursor_init((const uint8_t *)buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown((const uint8_t *)buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     strncpy(buf, "test_string", BYTE_CURSOR_TEST_COMMON_SIZE);
     buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1] = '\0';
@@ -555,20 +555,20 @@ test_H5_bcursor_strncpy(void)
     TESTING("H5_bcursor_strncpy()");
 
     if (H5_bcursor_init((const uint8_t *)buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown((const uint8_t *)buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     strncpy(buf, "test_string", BYTE_CURSOR_TEST_COMMON_SIZE);
     buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1] = '\0';
 
     if (H5_bcursor_strncpy(&byte_cursor, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != strcmp(buf, ref_buf))
         TEST_ERROR;
 
     if (H5_bcursor_strncpy(&byte_cursor_size_unknown, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != strcmp(buf, ref_buf))
         TEST_ERROR;
 
@@ -612,9 +612,9 @@ test_H5_bcursor_strndup(void)
     TESTING("H5_bcursor_strndup()");
 
     if (H5_bcursor_init((const uint8_t *)buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown((const uint8_t *)buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     strncpy(buf, "test_string", BYTE_CURSOR_TEST_COMMON_SIZE);
     buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1] = '\0';
@@ -711,9 +711,9 @@ test_H5_bcursor_read(void)
     TESTING("H5_bcursor_read()");
 
     if (H5_bcursor_init(buf, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
         buf[i] = (uint8_t)i;
@@ -739,45 +739,45 @@ test_H5_bcursor_read(void)
     /* Above skipped for byte cursor of unknown size */
 
     if (H5_bcursor_read(&byte_cursor, 0, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_read(&byte_cursor_size_unknown, 0, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_read(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp(buf, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE))
         TEST_ERROR;
 
     if (H5_bcursor_read(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp(buf, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE))
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_read(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE - 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp(buf, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE - 1))
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor_size_unknown, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_read(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE - 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (0 != memcmp(buf, ref_buf, BYTE_CURSOR_TEST_COMMON_SIZE - 1))
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE - 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_read(&byte_cursor, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (ref_buf[0] != buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1])
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE - 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_read(&byte_cursor_size_unknown, 1, ref_buf) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (ref_buf[0] != buf[BYTE_CURSOR_TEST_COMMON_SIZE - 1])
         TEST_ERROR;
 
@@ -800,14 +800,14 @@ test_H5_bcursor_skip(void)
     TESTING("H5_bcursor_skip()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_skip(&byte_cursor, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_skip(&byte_cursor_size_unknown, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -818,7 +818,7 @@ test_H5_bcursor_skip(void)
         TEST_ERROR;
 
     if (H5_bcursor_skip(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE + 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -832,11 +832,11 @@ test_H5_bcursor_skip(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
         if (H5_bcursor_skip(&byte_cursor, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
         if (H5_bcursor_skip(&byte_cursor_size_unknown, 1) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -847,7 +847,7 @@ test_H5_bcursor_skip(void)
         TEST_ERROR;
 
     if (H5_bcursor_skip(&byte_cursor_size_unknown, 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 
@@ -868,19 +868,19 @@ test_H5_bcursor_seek(void)
     TESTING("H5_bcursor_seek()");
 
     if (H5_bcursor_init(buf, BYTE_CURSOR_TEST_COMMON_SIZE, &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_seek(&byte_cursor_size_unknown, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor, BYTE_CURSOR_TEST_COMMON_SIZE) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_seek(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -891,7 +891,7 @@ test_H5_bcursor_seek(void)
         TEST_ERROR;
 
     if (H5_bcursor_seek(&byte_cursor_size_unknown, BYTE_CURSOR_TEST_COMMON_SIZE + 1) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -905,11 +905,11 @@ test_H5_bcursor_seek(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
         if (H5_bcursor_seek(&byte_cursor, i) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_COMMON_SIZE; i++)
         if (H5_bcursor_seek(&byte_cursor_size_unknown, i) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
 
     PASSED();
 
@@ -933,9 +933,9 @@ test_H5_bcursor_decode_u16(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (uint16_t)i;
@@ -944,14 +944,14 @@ test_H5_bcursor_decode_u16(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u16(&byte_cursor, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint16_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u16(&byte_cursor_size_unknown, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint16_t)i)
             TEST_ERROR;
     }
@@ -988,9 +988,9 @@ test_H5_bcursor_decode_u32(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (uint32_t)i;
@@ -999,14 +999,14 @@ test_H5_bcursor_decode_u32(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u32(&byte_cursor, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint32_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u32(&byte_cursor_size_unknown, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint32_t)i)
             TEST_ERROR;
     }
@@ -1043,9 +1043,9 @@ test_H5_bcursor_decode_var_u32(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (uint32_t)i;
@@ -1054,14 +1054,14 @@ test_H5_bcursor_decode_var_u32(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_var_u32(&byte_cursor, sizeof(uint32_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint32_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_var_u32(&byte_cursor_size_unknown, sizeof(uint32_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint32_t)i)
             TEST_ERROR;
     }
@@ -1098,9 +1098,9 @@ test_H5_bcursor_decode_u64(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (uint64_t)i;
@@ -1109,14 +1109,14 @@ test_H5_bcursor_decode_u64(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u64(&byte_cursor, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint64_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_u64(&byte_cursor_size_unknown, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint64_t)i)
             TEST_ERROR;
     }
@@ -1153,9 +1153,9 @@ test_H5_bcursor_decode_var_u64(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (uint64_t)i;
@@ -1164,14 +1164,14 @@ test_H5_bcursor_decode_var_u64(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_var_u64(&byte_cursor, sizeof(uint64_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint64_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_var_u64(&byte_cursor_size_unknown, sizeof(uint64_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (uint64_t)i)
             TEST_ERROR;
     }
@@ -1208,9 +1208,9 @@ test_H5_bcursor_decode_i32(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (int32_t)i;
@@ -1219,14 +1219,14 @@ test_H5_bcursor_decode_i32(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_i32(&byte_cursor, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (int32_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_i32(&byte_cursor_size_unknown, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (int32_t)i)
             TEST_ERROR;
     }
@@ -1263,9 +1263,9 @@ test_H5_bcursor_decode_i64(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (int64_t)i;
@@ -1274,14 +1274,14 @@ test_H5_bcursor_decode_i64(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_i64(&byte_cursor, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (int64_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_i64(&byte_cursor_size_unknown, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (int64_t)i)
             TEST_ERROR;
     }
@@ -1323,9 +1323,9 @@ test_H5_bcursor_decode_file_addr(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (haddr_t)i;
@@ -1334,14 +1334,14 @@ test_H5_bcursor_decode_file_addr(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_addr(&byte_cursor, f, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (haddr_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_addr(&byte_cursor_size_unknown, f, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (haddr_t)i)
             TEST_ERROR;
     }
@@ -1357,7 +1357,7 @@ test_H5_bcursor_decode_file_addr(void)
     /* Above skipped for byte cursor of unknown size */
 
     if (H5F_fake_free(f) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     f = NULL;
 
     PASSED();
@@ -1389,9 +1389,9 @@ test_H5_bcursor_decode_file_addr_len(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         entry = (haddr_t)i;
@@ -1400,14 +1400,14 @@ test_H5_bcursor_decode_file_addr_len(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_addr_len(&byte_cursor, H5F_SIZEOF_ADDR(f), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (haddr_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_addr_len(&byte_cursor_size_unknown, H5F_SIZEOF_ADDR(f), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (haddr_t)i)
             TEST_ERROR;
     }
@@ -1423,7 +1423,7 @@ test_H5_bcursor_decode_file_addr_len(void)
     /* Above skipped for byte cursor of unknown size */
 
     if (H5F_fake_free(f) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     f = NULL;
 
     PASSED();
@@ -1451,9 +1451,9 @@ test_H5_bcursor_decode_file_hsize(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     if (NULL == (f = H5F_fake_alloc(3)))
         FAIL_STACK_ERROR;
@@ -1475,7 +1475,7 @@ test_H5_bcursor_decode_file_hsize(void)
         TEST_ERROR;
 
     if (H5F_fake_free(f) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     f = NULL;
 
     if (NULL == (f = H5F_fake_alloc(0)))
@@ -1488,14 +1488,14 @@ test_H5_bcursor_decode_file_hsize(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_hsize(&byte_cursor, f, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (hsize_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_file_hsize(&byte_cursor_size_unknown, f, &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (hsize_t)i)
             TEST_ERROR;
     }
@@ -1511,7 +1511,7 @@ test_H5_bcursor_decode_file_hsize(void)
     /* Above skipped for byte cursor of unknown size */
 
     if (H5F_fake_free(f) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     f = NULL;
 
     PASSED();
@@ -1538,9 +1538,9 @@ test_H5_bcursor_decode_len(void)
 
     buf_ptr = (uint8_t *)buf;
     if (H5_bcursor_init(buf_ptr, sizeof(buf), &byte_cursor) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5_bcursor_init_size_unknown(buf_ptr, &byte_cursor_size_unknown) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     H5E_BEGIN_TRY
     {
@@ -1565,14 +1565,14 @@ test_H5_bcursor_decode_len(void)
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_len(&byte_cursor, sizeof(size_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (size_t)i)
             TEST_ERROR;
     }
 
     for (size_t i = 0; i < BYTE_CURSOR_TEST_ENC_DEC_NELEM; i++) {
         if (H5_bcursor_decode_len(&byte_cursor_size_unknown, sizeof(size_t), &entry) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (entry != (size_t)i)
             TEST_ERROR;
     }
