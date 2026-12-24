@@ -47,8 +47,11 @@ H5TEST_DLLVAR MPI_Info h5_io_info_g; /* MPI INFO object for IO */
  * If a test passes, fails, or is skipped then the PASSED(), H5_FAILED(), or
  * SKIPPED() macro should be called.  After H5_FAILED() or SKIPPED() the caller
  * should print additional information to stdout indented by at least four
- * spaces.  If the h5_errors() is used for automatic error handling then
- * the H5_FAILED() macro is invoked automatically when an API function fails.
+ * spaces.
+ *
+ * h5_errors() calls H5_FAILED() automatically when a public API call fails.
+ * H5_FAILED() prints and counts only the first failure in each test, so it
+ * is safe to call again.  TESTING(), PASSED(), and SKIPPED() reset this.
  */
 #define TESTING(WHAT)                                                                                        \
     do {                                                                                                     \
@@ -85,6 +88,8 @@ H5TEST_DLLVAR MPI_Info h5_io_info_g; /* MPI INFO object for IO */
         puts("*WARNING*");                                                                                   \
         fflush(stdout);                                                                                      \
     } while (0)
+
+/* Used when a test condition is skipped */
 #define SKIPPED()                                                                                            \
     do {                                                                                                     \
         puts(" -SKIP-");                                                                                     \
@@ -92,23 +97,65 @@ H5TEST_DLLVAR MPI_Info h5_io_info_g; /* MPI INFO object for IO */
         n_tests_skipped_g++;                                                                                 \
         h5_failure_reported_g = false;                                                                       \
     } while (0)
-#define PUTS_ERROR(s)                                                                                        \
-    do {                                                                                                     \
-        puts(s);                                                                                             \
-        AT();                                                                                                \
-        goto error;                                                                                          \
-    } while (0)
+
+/*
+ * Failure macros. All of them jump to the enclosing function's `error` label.
+ *
+ * h5_test_init() installs h5_errors(), which prints the error stack whenever a
+ * public API call fails. It does not run for internal (H5X_foo) calls, or
+ * while automatic error printing is off (e.g., inside H5E_BEGIN_TRY).
+ *
+ * So the question is: is there an error stack that nobody has printed yet?
+ *
+ *   No:  use TEST_ERROR
+ *   Yes: use FAIL_STACK_ERROR
+ */
+
+/* Report a failure and its location. Use after:
+ *
+ *  - public API calls
+ *  - value checks and C library calls
+ *  - calls that should have failed but succeeded
+ *  - internal functions that cannot push errors (e.g., H5B2_get_nrec)
+ *  - test helpers that report their own failures. The caller's location is
+ *    added below the helper's, like a backtrace.
+ */
 #define TEST_ERROR                                                                                           \
     do {                                                                                                     \
         H5_FAILED();                                                                                         \
         AT();                                                                                                \
         goto error;                                                                                          \
     } while (0)
-#define STACK_ERROR                                                                                          \
+
+/* Like TEST_ERROR, but also prints the string `s` */
+#define FAIL_PUTS_ERROR(s)                                                                                   \
     do {                                                                                                     \
-        H5Eprint2(H5E_DEFAULT, stdout);                                                                      \
+        H5_FAILED();                                                                                         \
+        AT();                                                                                                \
+        puts(s);                                                                                             \
         goto error;                                                                                          \
     } while (0)
+
+/* Prints `s` and the location, but does not report a failure. Use in helpers
+ * whose caller reports it.
+ */
+#define PUTS_ERROR(s)                                                                                        \
+    do {                                                                                                     \
+        puts(s);                                                                                             \
+        AT();                                                                                                \
+        goto error;                                                                                          \
+    } while (0)
+
+/* Like TEST_ERROR, but also prints the error stack. Use after:
+ *
+ *  - internal calls that can push errors, including checks like `!= 1` that
+ *    also catch the failure return, and results saved in a variable
+ *  - test helpers that can fail in an internal call without reporting it
+ *  - any library call that failed unexpectedly while automatic error printing
+ *    was off
+ *
+ * Use it before making another API call, which may clear the stack.
+ */
 #define FAIL_STACK_ERROR                                                                                     \
     do {                                                                                                     \
         H5_FAILED();                                                                                         \
@@ -116,11 +163,13 @@ H5TEST_DLLVAR MPI_Info h5_io_info_g; /* MPI INFO object for IO */
         H5Eprint2(H5E_DEFAULT, stdout);                                                                      \
         goto error;                                                                                          \
     } while (0)
-#define FAIL_PUTS_ERROR(s)                                                                                   \
+
+/* Prints the error stack only: no location, and does not report a failure.
+ * Use in helpers whose caller reports it.
+ */
+#define STACK_ERROR                                                                                          \
     do {                                                                                                     \
-        H5_FAILED();                                                                                         \
-        AT();                                                                                                \
-        puts(s);                                                                                             \
+        H5Eprint2(H5E_DEFAULT, stdout);                                                                      \
         goto error;                                                                                          \
     } while (0)
 
@@ -156,6 +205,10 @@ H5TEST_DLLVAR MPI_Info h5_io_info_g; /* MPI INFO object for IO */
  * this label to skip to the next part of the multi-part test. The PART_ERROR
  * macro also increments the error count so that the END_MULTIPART macro
  * knows to skip to the test's 'error' label once all test parts have finished.
+ *
+ * PART_ERROR counts the failure but prints nothing, so print a message first
+ * (e.g., with H5_FAILED()). PART_TEST_ERROR is the multi-part version of
+ * TEST_ERROR: it also prints *FAILED* and the location.
  */
 #define PART_BEGIN(part_name) {
 #define PART_END(part_name)                                                                                  \

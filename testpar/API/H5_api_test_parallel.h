@@ -34,6 +34,9 @@
 #define PARALLEL_TEST_FILE_NAME "H5_api_test_parallel.h5"
 extern char H5_api_test_parallel_filename[];
 
+/* Redefine the h5test.h test macros so that only the main process prints. See
+ * h5test.h for when to use each failure macro.
+ */
 #undef TESTING
 #undef TESTING_2
 #undef PASSED
