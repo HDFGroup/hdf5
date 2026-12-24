@@ -1613,7 +1613,12 @@ H5A__dense_build_table_cb(const H5A_t *attr, void *_udata)
     /* check arguments */
     assert(attr);
     assert(atable);
-    assert(atable->num_attrs < atable->max_attrs);
+
+    /* The table has the size of the number of records in the header of the name index. Don't
+     * rely on that being the number of records that are in the nodes of the index. */
+    if (atable->num_attrs >= atable->max_attrs)
+        HGOTO_ERROR(H5E_ATTR, H5E_BADVALUE, H5_ITER_ERROR,
+                    "more attributes in name index than its number of records");
 
     /* Allocate attribute for entry in the table */
     if (NULL == (atable->attrs[atable->num_attrs] = H5FL_CALLOC(H5A_t)))
@@ -1674,8 +1679,9 @@ H5A__dense_build_table(H5F_t *f, const H5O_ainfo_t *ainfo, H5_index_t idx_type, 
     if (nrec > 0) {
         H5A_attr_iter_op_t attr_op; /* Attribute operator */
 
-        /* Check for overflow on the downcast */
-        H5_CHECK_OVERFLOW(nrec, /* From: */ hsize_t, /* To: */ size_t);
+        /* Check for overflow of the size of the table */
+        if (nrec > SIZE_MAX / sizeof(H5A_t *))
+            HGOTO_ERROR(H5E_ATTR, H5E_BADVALUE, FAIL, "number of attributes is too large");
 
         /* Allocate the table to store the attributes */
         if (NULL == (atable->attrs = (H5A_t **)H5FL_SEQ_CALLOC(H5A_t_ptr, (size_t)nrec)))
@@ -1691,6 +1697,11 @@ H5A__dense_build_table(H5F_t *f, const H5O_ainfo_t *ainfo, H5_index_t idx_type, 
         if (H5A__dense_iterate(f, (hid_t)0, ainfo, H5_INDEX_NAME, H5_ITER_NATIVE, (hsize_t)0, NULL, &attr_op,
                                atable) < 0)
             HGOTO_ERROR(H5E_ATTR, H5E_CANTINIT, FAIL, "error building attribute table");
+
+        /* Check that the name index had the number of records that its header has */
+        if (atable->num_attrs != atable->max_attrs)
+            HGOTO_ERROR(H5E_ATTR, H5E_BADVALUE, FAIL,
+                        "fewer attributes in name index than its number of records");
 
         /* Sort attribute table in correct iteration order */
         if (H5A__attr_sort_table(atable, idx_type, order) < 0)

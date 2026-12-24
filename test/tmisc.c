@@ -30,6 +30,7 @@
 #include "H5srcdir.h"
 #include "H5Dpkg.h"      /* Datasets                 */
 #include "H5Tpkg.h"      /* Datatypes                */
+#include "H5FLprivate.h" /* Free Lists               */
 #include "H5MMprivate.h" /* Memory                   */
 
 /* Definitions for misc. test #1 */
@@ -350,6 +351,7 @@ typedef struct {
 #define MISC39_FILE "type_conversion_path_table_issue.h5"
 #define MISC40_FILE "set_est_link_info.h5"
 #define MISC41_FILE "obj_props_intermediate.h5"
+#define MISC42_FILE "bad_dense_nrec.h5"
 
 /****************************************************************
 **
@@ -7137,6 +7139,144 @@ test_misc41(void)
 
 /****************************************************************
 **
+**  test_misc42(): Test that iterating over the links or the
+**  attributes of a group fails if the name index of its dense
+**  storage has a number of records in its header that differs from
+**  the number of records in its nodes. The table for iterating in
+**  the order of the names is allocated with the first number and
+**  filled with the second number of entries.
+**
+****************************************************************/
+static herr_t
+test_misc42_link_cb(hid_t H5_ATTR_UNUSED group, const char H5_ATTR_UNUSED *name,
+                    const H5L_info2_t H5_ATTR_UNUSED *info, void H5_ATTR_UNUSED *op_data)
+{
+    return H5_ITER_CONT;
+}
+
+static herr_t
+test_misc42_attr_cb(hid_t H5_ATTR_UNUSED loc_id, const char H5_ATTR_UNUSED *name,
+                    const H5A_info_t H5_ATTR_UNUSED *info, void H5_ATTR_UNUSED *op_data)
+{
+    return H5_ITER_CONT;
+}
+
+static void
+test_misc42(void)
+{
+    const char *testfile = H5_get_srcdir_filename(MISC42_FILE); /* Corrected test file name */
+    bool        vol_is_native;
+    bool        driver_is_default_compatible;
+    hid_t       fid = H5I_INVALID_HID;
+    hid_t       gid = H5I_INVALID_HID;
+    herr_t      ret;
+
+    /* Output message about test being performed */
+    MESSAGE(5, ("Testing dense storage with inconsistent number of records in name index\n"));
+
+    /* Check if native VOL is being used */
+    CHECK(h5_using_native_vol(H5P_DEFAULT, H5I_INVALID_HID, &vol_is_native), FAIL, "h5_using_native_vol");
+    if (!vol_is_native) {
+        MESSAGE(5, (" -- SKIPPED --\n"));
+        return;
+    }
+
+    ret = h5_driver_is_default_vfd_compatible(H5P_DEFAULT, &driver_is_default_compatible);
+    CHECK(ret, FAIL, "h5_driver_is_default_vfd_compatible");
+    if (!driver_is_default_compatible) {
+        MESSAGE(5, (" -- SKIPPED --\n"));
+        return;
+    }
+
+    fid = H5Fopen(testfile, H5F_ACC_RDONLY, H5P_DEFAULT);
+    CHECK(fid, H5I_INVALID_HID, "H5Fopen");
+
+    /* Name index of links with more records in its nodes than in its header */
+    gid = H5Gopen2(fid, "links_more", H5P_DEFAULT);
+    CHECK(gid, H5I_INVALID_HID, "H5Gopen2");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Literate2(gid, H5_INDEX_NAME, H5_ITER_INC, NULL, test_misc42_link_cb, NULL);
+    }
+    H5E_END_TRY
+    VERIFY(ret, FAIL, "H5Literate2");
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+
+    /* Name index of links with fewer records in its nodes than in its header */
+    gid = H5Gopen2(fid, "links_fewer", H5P_DEFAULT);
+    CHECK(gid, H5I_INVALID_HID, "H5Gopen2");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Literate2(gid, H5_INDEX_NAME, H5_ITER_INC, NULL, test_misc42_link_cb, NULL);
+    }
+    H5E_END_TRY
+    VERIFY(ret, FAIL, "H5Literate2");
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+
+    /* Name index of attributes with more records in its nodes than in its header */
+    gid = H5Gopen2(fid, "attrs_more", H5P_DEFAULT);
+    CHECK(gid, H5I_INVALID_HID, "H5Gopen2");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Aiterate2(gid, H5_INDEX_NAME, H5_ITER_INC, NULL, test_misc42_attr_cb, NULL);
+    }
+    H5E_END_TRY
+    VERIFY(ret, FAIL, "H5Aiterate2");
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+
+    /* Name index of attributes with fewer records in its nodes than in its header */
+    gid = H5Gopen2(fid, "attrs_fewer", H5P_DEFAULT);
+    CHECK(gid, H5I_INVALID_HID, "H5Gopen2");
+    H5E_BEGIN_TRY
+    {
+        ret = H5Aiterate2(gid, H5_INDEX_NAME, H5_ITER_INC, NULL, test_misc42_attr_cb, NULL);
+    }
+    H5E_END_TRY
+    VERIFY(ret, FAIL, "H5Aiterate2");
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose");
+
+} /* end test_misc42() */
+
+/****************************************************************
+**
+**  test_misc43(): Test that allocating a block from a free list
+**  fails if the size of the block and the header that the free
+**  list adds before it overflows. The size wrapped around to a few
+**  bytes before, and a block of that size was returned.
+**
+****************************************************************/
+H5FL_BLK_DEFINE_STATIC(misc43_blk);
+
+static void
+test_misc43(void)
+{
+    uint8_t *blk;
+
+    /* Output message about test being performed */
+    MESSAGE(5, ("Testing free list block allocation with a size that overflows\n"));
+
+    /* (the error is on the error stack without an API call that clears or prints it) */
+    blk = H5FL_BLK_MALLOC(misc43_blk, SIZE_MAX);
+    CHECK_PTR_NULL(blk, "H5FL_BLK_MALLOC");
+    H5Eclear2(H5E_DEFAULT);
+
+    /* A block of an ordinary size is still allocated */
+    blk = H5FL_BLK_MALLOC(misc43_blk, (size_t)64);
+    CHECK_PTR(blk, "H5FL_BLK_MALLOC");
+    blk = H5FL_BLK_FREE(misc43_blk, blk);
+    CHECK_PTR_NULL(blk, "H5FL_BLK_FREE");
+
+} /* end test_misc43() */
+
+/****************************************************************
+**
 **  test_misc(): Main misc. test routine.
 **
 ****************************************************************/
@@ -7211,6 +7351,8 @@ test_misc(void H5_ATTR_UNUSED *params)
     test_misc39(); /* Test for type conversion path table issue */
     test_misc40(); /* Ensure H5Pset_est_link_info() handles large values */
     test_misc41(); /* Test object properties propagated to intermediate groups */
+    test_misc42(); /* Test dense storage with inconsistent number of records in name index */
+    test_misc43(); /* Test free list block allocation with a size that overflows */
 
 } /* test_misc() */
 
