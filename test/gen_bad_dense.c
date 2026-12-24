@@ -181,6 +181,7 @@ main(void)
     FILE       *fp  = NULL;
     uint8_t    *buf = NULL;
     long        size;
+    int         ret;
 
     /* Dense attribute storage needs the 1.8 file format */
     if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
@@ -251,7 +252,10 @@ main(void)
         TEST_ERROR;
     if (fwrite(buf, 1, (size_t)size, fp) != (size_t)size)
         TEST_ERROR;
-    if (fclose(fp) != 0)
+    /* (the stream is closed even if fclose() fails, don't close it again) */
+    ret = fclose(fp);
+    fp  = NULL;
+    if (ret != 0)
         TEST_ERROR;
     free(buf);
 

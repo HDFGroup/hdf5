@@ -30,6 +30,7 @@
 #include "H5srcdir.h"
 #include "H5Dpkg.h"      /* Datasets                 */
 #include "H5Tpkg.h"      /* Datatypes                */
+#include "H5FLprivate.h" /* Free Lists               */
 #include "H5MMprivate.h" /* Memory                   */
 
 /* Definitions for misc. test #1 */
@@ -7245,6 +7246,37 @@ test_misc42(void)
 
 /****************************************************************
 **
+**  test_misc43(): Test that allocating a block from a free list
+**  fails if the size of the block and the header that the free
+**  list adds before it overflows. The size wrapped around to a few
+**  bytes before, and a block of that size was returned.
+**
+****************************************************************/
+H5FL_BLK_DEFINE_STATIC(misc43_blk);
+
+static void
+test_misc43(void)
+{
+    uint8_t *blk;
+
+    /* Output message about test being performed */
+    MESSAGE(5, ("Testing free list block allocation with a size that overflows\n"));
+
+    /* (the error is on the error stack without an API call that clears or prints it) */
+    blk = H5FL_BLK_MALLOC(misc43_blk, SIZE_MAX);
+    CHECK_PTR_NULL(blk, "H5FL_BLK_MALLOC");
+    H5Eclear2(H5E_DEFAULT);
+
+    /* A block of an ordinary size is still allocated */
+    blk = H5FL_BLK_MALLOC(misc43_blk, (size_t)64);
+    CHECK_PTR(blk, "H5FL_BLK_MALLOC");
+    blk = H5FL_BLK_FREE(misc43_blk, blk);
+    CHECK_PTR_NULL(blk, "H5FL_BLK_FREE");
+
+} /* end test_misc43() */
+
+/****************************************************************
+**
 **  test_misc(): Main misc. test routine.
 **
 ****************************************************************/
@@ -7320,6 +7352,7 @@ test_misc(void H5_ATTR_UNUSED *params)
     test_misc40(); /* Ensure H5Pset_est_link_info() handles large values */
     test_misc41(); /* Test object properties propagated to intermediate groups */
     test_misc42(); /* Test dense storage with inconsistent number of records in name index */
+    test_misc43(); /* Test free list block allocation with a size that overflows */
 
 } /* test_misc() */
 
