@@ -41,17 +41,25 @@
 /* Library Private Typedefs */
 /****************************/
 
+/* Free function for library ID classes. The ID code sets *released to false
+ * before calling it. If freeing the object fails but the object is gone
+ * anyway, the function sets *released to true, so the object's ID is removed
+ * even though the failure is still reported. (Application ID classes use
+ * the public H5I_free_t instead.)
+ */
+typedef herr_t (*H5I_lib_free_t)(void *obj, void **request, bool *released);
+
 typedef struct H5I_class_t {
-    H5I_type_t type;      /* Class "value" for the type */
-    unsigned   flags;     /* Class behavior flags */
-    unsigned   reserved;  /* Number of reserved IDs for this type */
-                          /* [A specific number of type entries may be
-                           * reserved to enable "constant" values to be
-                           * handed out which are valid IDs in the type,
-                           * but which do not map to any data structures
-                           * and are not allocated dynamically later.]
-                           */
-    H5I_free_t free_func; /* Free function for object's of this type */
+    H5I_type_t type;          /* Class "value" for the type */
+    unsigned   flags;         /* Class behavior flags */
+    unsigned   reserved;      /* Number of reserved IDs for this type */
+                              /* [A specific number of type entries may be
+                               * reserved to enable "constant" values to be
+                               * handed out which are valid IDs in the type,
+                               * but which do not map to any data structures
+                               * and are not allocated dynamically later.]
+                               */
+    H5I_lib_free_t free_func; /* Free function for object's of this type */
 } H5I_class_t;
 
 /*****************************/

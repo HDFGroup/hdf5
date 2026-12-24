@@ -84,7 +84,7 @@ typedef struct {
 
 static herr_t H5G__open_oid(H5G_t *grp);
 static herr_t H5G__visit_cb(const H5O_link_t *lnk, void *_udata);
-static herr_t H5G__close_cb(void *grp_vol_obj, void **request);
+static herr_t H5G__close_cb(void *grp_vol_obj, void **request, bool *released);
 
 /*********************/
 /* Package Variables */
@@ -257,7 +257,7 @@ H5G_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5G__close_cb(void *grp_vol_obj, void **request)
+H5G__close_cb(void *grp_vol_obj, void **request, bool H5_ATTR_UNUSED *released)
 {
     H5VL_object_t *grp_vol_obj_p = (H5VL_object_t *)grp_vol_obj;
     herr_t         ret_value     = SUCCEED; /* Return value */
