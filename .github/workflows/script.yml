@@ -276,6 +276,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Set file base name (MacOS_latest)
         id: set-file-base
@@ -502,6 +503,7 @@ jobs:
         with:
           java-version: 21
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Install CMake
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1

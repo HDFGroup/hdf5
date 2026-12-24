@@ -132,6 +132,7 @@ jobs:
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: ${{ matrix.implementation == 'ffm' && 'oracle' || 'temurin' }}
+          verify-signature: ${{ matrix.implementation != 'ffm' }}
           java-version: ${{ matrix.implementation == 'ffm' && '25' || matrix.java-version }}
 
       - name: Setup jextract (FFM builds only)

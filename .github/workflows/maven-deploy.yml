@@ -238,6 +238,7 @@ jobs:
         with:
           java-version: '11'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Quick artifact validation
         run: |
@@ -337,6 +338,7 @@ jobs:
         with:
           java-version: '11'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Create Maven settings.xml
         run: |

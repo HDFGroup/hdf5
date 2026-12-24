@@ -82,6 +82,7 @@ jobs:
         with:
           java-version: '11'
           distribution: 'temurin'
+          verify-signature: true
           cache: 'maven'
 
       - name: Install HDF5 native libraries
