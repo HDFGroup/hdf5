@@ -109,7 +109,7 @@ jobs:
           java-version: |
             ${{
               inputs.force_java_implementation == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
 
@@ -271,7 +271,7 @@ jobs:
           java-version: |
             ${{
               inputs.force_java_implementation == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
 

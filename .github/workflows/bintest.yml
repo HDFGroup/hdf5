@@ -41,7 +41,7 @@ jobs:
           java-version: |
             ${{
               inputs.save_binary == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
           distribution: ${{ inputs.save_binary == 'ffm' && 'oracle' || 'temurin' }}
@@ -124,7 +124,7 @@ jobs:
           java-version: |
             ${{
               inputs.save_binary == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
           distribution: ${{ inputs.save_binary == 'ffm' && 'oracle' || 'temurin' }}
@@ -178,7 +178,7 @@ jobs:
           java-version: |
             ${{
               inputs.save_binary == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
           distribution: ${{ inputs.save_binary == 'ffm' && 'oracle' || 'temurin' }}
@@ -246,7 +246,7 @@ jobs:
           java-version: |
             ${{
               inputs.save_binary == 'ffm' && '25' ||
-              inputs.java_version == 'latest' && '24' ||
+              inputs.java_version == 'latest' && '25' ||
               inputs.java_version
             }}
           distribution: ${{ inputs.save_binary == 'ffm' && 'oracle' || 'temurin' }}
