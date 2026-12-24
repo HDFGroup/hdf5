@@ -16,20 +16,34 @@ endif ()
 file (GLOB target_list LIST_DIRECTORIES false "${CPACK_TARGET_FILE_DIRECTORY}/lib/*" "${CPACK_TARGET_FILE_DIRECTORY}/bin/*" "${CPACK_TARGET_FILE_DIRECTORY}/plugin/*" "${CPACK_TARGET_FILE_DIRECTORY}/lib/plugin/*")
 foreach (targetfile IN LISTS target_list)
     if (WIN32)
+        set (FILES_TO_SKIP
+            concrt140.dll
+            msvcp140.dll
+            msvcp140_1.dll
+            msvcp140_2.dll
+            msvcp140_atomic_wait.dll
+            msvcp140_codecvt_ids.dll
+            vcruntime140.dll
+            vcruntime140_1.dll
+        )
+
         # Sign the targets
-        execute_process (
-          COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
-        )
-        execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
-          sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256
-          /dlib "$ENV{DLIBDIR}/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
-          ${targetfile}
-          COMMAND_ERROR_IS_FATAL ANY
-        )
-        execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
-          verify /v /debug /pa ${targetfile}
-          COMMAND_ERROR_IS_FATAL ANY
-        )
+        cmake_path(GET ${targetfile} FILENAME file_to_sign)
+        if (NOT file_to_sign IN_LIST FILES_TO_SKIP)
+            execute_process (
+              COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
+            )
+            execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
+              sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256
+              /dlib "$ENV{DLIBDIR}/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
+              ${targetfile}
+              COMMAND_ERROR_IS_FATAL ANY
+            )
+            execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
+              verify /v /debug /pa ${targetfile}
+              COMMAND_ERROR_IS_FATAL ANY
+            )
+        endif ()
     elseif (APPLE)
         # Sign the targets
         execute_process (
