@@ -720,7 +720,12 @@ H5G__dense_build_table_cb(const H5O_link_t *lnk, void *_udata)
     /* check arguments */
     assert(lnk);
     assert(udata);
-    assert(udata->curr_lnk < udata->ltable->nlinks);
+
+    /* The table has the size of the number of records in the header of the name index. Don't
+     * rely on that being the number of records that are in the nodes of the index. */
+    if (udata->curr_lnk >= udata->ltable->nlinks)
+        HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, H5_ITER_ERROR,
+                    "more links in name index than the number of links in the group");
 
     /* Copy link information */
     if (H5O_msg_copy(H5O_LINK_ID, lnk, &(udata->ltable->lnks[udata->curr_lnk])) == NULL)
@@ -760,7 +765,8 @@ H5G__dense_build_table(H5F_t *f, const H5O_linfo_t *linfo, H5_index_t idx_type, 
     assert(ltable);
 
     /* Set size of table */
-    H5_CHECK_OVERFLOW(linfo->nlinks, /* From: */ hsize_t, /* To: */ size_t);
+    if (linfo->nlinks > SIZE_MAX / sizeof(H5O_link_t))
+        HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL, "number of links in group is too large");
     ltable->nlinks = (size_t)linfo->nlinks;
 
     /* Allocate space for the table entries */
@@ -783,6 +789,11 @@ H5G__dense_build_table(H5F_t *f, const H5O_linfo_t *linfo, H5_index_t idx_type, 
         if (H5G__dense_iterate(f, linfo, H5_INDEX_NAME, H5_ITER_NATIVE, (hsize_t)0, NULL,
                                H5G__dense_build_table_cb, &udata) < 0)
             HGOTO_ERROR(H5E_SYM, H5E_CANTNEXT, FAIL, "error iterating over links");
+
+        /* Every entry in the table must have been set, the unset ones don't have a name */
+        if (udata.curr_lnk != ltable->nlinks)
+            HGOTO_ERROR(H5E_SYM, H5E_BADVALUE, FAIL,
+                        "fewer links in name index than the number of links in the group");
 
         /* Sort link table in correct iteration order */
         if (H5G__link_sort_table(ltable, idx_type, order) < 0)

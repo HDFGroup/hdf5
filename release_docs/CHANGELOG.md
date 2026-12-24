@@ -97,6 +97,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    See also GitHub issues #578 and #583.
 
+### Fixed a buffer overflow when iterating over the links or attributes of an object with dense storage
+
+   To iterate over links or attributes in the order of their names, the library builds a
+   table of them. The table was allocated with the number of records in the header of the
+   name index, a v2 B-tree, and filled with the records in its nodes. A corrupted file where
+   the nodes had more records wrote past the end of the table, and one where they had fewer
+   records could make the library read from a NULL pointer. Both now fail with an error.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
