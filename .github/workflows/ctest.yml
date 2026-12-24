@@ -155,11 +155,11 @@ jobs:
         run: 7z x ${{ steps.set-file-base.outputs.FILE_BASE }}.zip
         shell: bash
 
-      - name: Install TrustedSigning (Windows)
+      - name: Install SignTool and Artifact Signing (Windows)
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.Trusted.Signing.Client -Version 1.0.86 -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -186,14 +186,14 @@ jobs:
           cmake --workflow --preset=${{ inputs.preset_name }}-MSVC
         shell: bash
 
-      - name: Sign files with Trusted Signing
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      - name: Sign files with Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ secrets.AZURE_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+          signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
           certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
           files-folder: ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-MSVC
           files-folder-filter: msi
@@ -324,11 +324,11 @@ jobs:
         run: 7z x ${{ steps.set-file-base.outputs.FILE_BASE }}.zip
         shell: bash
 
-      - name: Install TrustedSigning (Windows ARM64)
+      - name: Install SignTool and Artifact Signing (Windows ARM64)
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.Trusted.Signing.Client -Version 1.0.86 -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -358,14 +358,14 @@ jobs:
           cmake --workflow --preset=${{ inputs.preset_name }}-MSVC-ARM64 --fresh
         shell: bash
 
-      - name: Sign files with Trusted Signing
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      - name: Sign files with Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ secrets.AZURE_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+          signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
           certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
           files-folder: ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-MSVC-ARM64
           files-folder-filter: msi
@@ -767,7 +767,6 @@ jobs:
           /usr/bin/xcrun stapler staple ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-macos-Clang/*.dmg
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
         shell: bash
-        continue-on-error: true
 
       - name: Publish binary (MacOS_latest)
         id: publish-ctest-binary
@@ -957,11 +956,11 @@ jobs:
         run: 7z x ${{ steps.set-file-base.outputs.FILE_BASE }}.zip
         shell: bash
 
-      - name: Install TrustedSigning (Windows)
+      - name: Install SignTool and Artifact Signing (Windows)
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.Trusted.Signing.Client -Version 1.0.86 -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -988,14 +987,14 @@ jobs:
           cmake --workflow --preset=${{ inputs.preset_name }}-MSVC-S3
         shell: bash
 
-      - name: Sign files with Trusted Signing
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      - name: Sign files with Artifact Signing
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ secrets.AZURE_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+          signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
           certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
           files-folder: ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-MSVC-S3
           files-folder-filter: msi
@@ -1345,11 +1344,11 @@ jobs:
         run: 7z x ${{ steps.set-file-base.outputs.FILE_BASE }}.zip
         shell: bash
 
-      - name: Install TrustedSigning (Windows)
+      - name: Install SignTool and Artifact Signing (Windows)
         run: |
             Invoke-WebRequest -Uri https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile .\nuget.exe
             .\nuget.exe install Microsoft.Windows.SDK.BuildTools -Version 10.0.22621.3233 -x
-            .\nuget.exe install Microsoft.Trusted.Signing.Client -Version 1.0.86 -x
+            .\nuget.exe install Microsoft.ArtifactSigning.Client -x
         shell: pwsh
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
@@ -1383,14 +1382,14 @@ jobs:
         working-directory: ${{ runner.workspace }}/hdf5/${{ steps.set-file-base.outputs.SOURCE_BASE }}
         shell: cmd
 
-      - name: Sign files with Trusted Signing (Windows_intel)
-        uses: azure/trusted-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+      - name: Sign files with Artifact Signing (Windows_intel)
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
           azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
           endpoint: ${{ secrets.AZURE_ENDPOINT }}
-          trusted-signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+          signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
           certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
           files-folder: ${{ runner.workspace }}/hdf5/build/${{ inputs.preset_name }}-Intel
           files-folder-filter: msi

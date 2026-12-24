@@ -17,23 +17,29 @@ file (GLOB target_list LIST_DIRECTORIES false "${CPACK_TARGET_FILE_DIRECTORY}/li
 foreach (targetfile IN LISTS target_list)
     if (WIN32)
         # Sign the targets
-        execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
-          sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256
-          /dlib "Microsoft.Trusted.Signing.Client/bin/x64/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
-          ${targetfile}
-        )
         execute_process (
           COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
         )
+        execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
+          sign /v /debug /fd SHA256 /tr http://timestamp.acs.microsoft.com /td SHA256
+          /dlib "Microsoft.ArtifactSigning.Client/bin/x64/Azure.CodeSigning.Dlib.dll" /dmdf ${CPACK_ORIG_SOURCE_DIR}/credentials.json
+          ${targetfile}
+          COMMAND_ERROR_IS_FATAL ANY
+        )
+        execute_process (COMMAND $ENV{SIGNTOOLDIR}/signtool
+          verify /v /debug /pa ${targetfile}
+          COMMAND_ERROR_IS_FATAL ANY
+        )
     elseif (APPLE)
         # Sign the targets
+        execute_process (
+          COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
+        )
         execute_process (COMMAND codesign
           --force --timestamp --options runtime --entitlements ${CPACK_ORIG_SOURCE_DIR}/config/install/distribution.entitlements 
           --verbose=4 --strict --sign "$ENV{SIGNER}"
           ${targetfile}
-        )
-        execute_process (
-          COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
+          COMMAND_ERROR_IS_FATAL ANY
         )
     else ()
         execute_process (
