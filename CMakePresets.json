@@ -213,6 +213,14 @@
           "type": "STRING",
           "value": "h5pl"
         },
+        "HDF5_FILTER_PLUGINS_GIT_URL": {
+          "type": "STRING",
+          "value": "https://github.com/HDFGroup/hdf5_plugins.git"
+        },
+        "HDF5_FILTER_PLUGINS_GIT_TAG": {
+          "type": "STRING",
+          "value": "master"
+        },
         "HDF5_FILTER_PLUGINS_TGZ_ORIGPATH": {
           "type": "STRING",
           "value": "https://github.com/HDFGroup/hdf5_plugins/releases/download/snapshot"

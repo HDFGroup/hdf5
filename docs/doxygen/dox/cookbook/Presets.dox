@@ -659,6 +659,8 @@ The ci-PluginsVars preset sets the following cache variables (see the https://\S
 \li  "HDF5_ENABLE_PLUGIN_SUPPORT": "ON"
 \li  "H5PL_ALLOW_EXTERNAL_SUPPORT": {"type": "STRING", "value": "TGZ"}
 \li  "HDF5_FILTER_PLUGINS_PACKAGE_NAME": {"type": "STRING", "value": "h5pl"}
+\li  "HDF5_FILTER_PLUGINS_GIT_URL": {"type": "STRING", "value": "https://github.com/HDFGroup/hdf5_plugins.git"}
+\li  "HDF5_FILTER_PLUGINS_GIT_TAG": {"type": "STRING", "value": "master"}
 \li  "HDF5_FILTER_PLUGINS_TGZ_ORIGPATH": {"type": "STRING", "value": "hdf5_plugins download"}
 \li  "HDF5_FILTER_PLUGINS_TGZ_NAME": {"type": "STRING", "value": "hdf5_plugins-master.tar.gz"}
 
