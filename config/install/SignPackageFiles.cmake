@@ -16,7 +16,7 @@ endif ()
 file (GLOB target_list LIST_DIRECTORIES false "${CPACK_TARGET_FILE_DIRECTORY}/lib/*" "${CPACK_TARGET_FILE_DIRECTORY}/bin/*" "${CPACK_TARGET_FILE_DIRECTORY}/plugin/*" "${CPACK_TARGET_FILE_DIRECTORY}/lib/plugin/*")
 foreach (targetfile IN LISTS target_list)
     if (WIN32)
-        set (FILES_TO_SKIP
+        set (_files_to_skip
             concrt140.dll
             msvcp140.dll
             msvcp140_1.dll
@@ -28,8 +28,8 @@ foreach (targetfile IN LISTS target_list)
         )
 
         # Sign the targets
-        cmake_path(GET ${targetfile} FILENAME file_to_sign)
-        if (NOT file_to_sign IN_LIST FILES_TO_SKIP)
+        cmake_path(GET targetfile FILENAME file_to_sign)
+        if (NOT file_to_sign IN_LIST _files_to_skip)
             execute_process (
               COMMAND ${CMAKE_COMMAND} -E echo "Signing the target ${targetfile}"
             )
