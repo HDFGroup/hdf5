@@ -289,6 +289,12 @@ H5FA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
     if (H5_bcursor_read(&byte_cursor, 1, &hdr->cparam.max_dblk_page_nelmts_bits) < 0)
         HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
 
+    /* Validate max_dblk_page_nelmts_bits to prevent undefined-behavior shift */
+    if (hdr->cparam.max_dblk_page_nelmts_bits >= (sizeof(size_t) * 8))
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL,
+                    "max_dblk_page_nelmts_bits %u exceeds addressable range",
+                    (unsigned)hdr->cparam.max_dblk_page_nelmts_bits);
+
     /* Array statistics */
 
     /* Number of elements */
