@@ -97,6 +97,15 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    See also GitHub issues #578 and #583.
 
+### Fixed a buffer overflow when reading a filtered 'huge' object from a fractal heap
+
+   A 'huge' object in a fractal heap with I/O filters has two sizes stored in the file: its
+   size in the file and its size in memory. Buffers were allocated with the size in memory,
+   but the data that came out of the filter pipeline was copied to them without comparing
+   its size to that. A corrupted file could use this to write past the end of a buffer on
+   the stack when an object with a shared object header message was opened. Reading the
+   object now fails if the two sizes differ.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened
