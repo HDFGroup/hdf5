@@ -349,7 +349,11 @@ H5T__get_native_type(H5T_t *dtype, H5T_direction_t direction, size_t *struct_ali
             /* Allocate room for the enum values */
             if (NULL == (tmp_memb_value = H5MM_calloc(H5T_get_size(super_type))))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
-            if (NULL == (memb_value = H5MM_calloc(H5T_get_size(nat_super_type))))
+            /* (the values are converted in place, so the buffer for that must have room for
+             *  a value of the base type, which can be larger than a value of the native type)
+             */
+            if (NULL ==
+                (memb_value = H5MM_calloc(MAX(H5T_get_size(super_type), H5T_get_size(nat_super_type)))))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, NULL, "cannot allocate memory");
 
             /* Construct new enum type based on native type */
