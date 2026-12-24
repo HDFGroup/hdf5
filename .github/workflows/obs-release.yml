@@ -1,0 +1,148 @@
+name: hdf5 OBS packages
+
+# Updates the Linux packages in the openSUSE Build Service project isv:HDFGroup
+# when a release is published. The commit to OBS starts the package builds.
+on:
+  # GitHub runs the copy of this file in the release's tag, so release branches
+  # need it too. "released" includes a pre-release changed to a release.
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: HDF5 release version (e.g., 2.3.1)
+        type: string
+        required: true
+      dry_run:
+        description: Prepare and show the update, but do not commit it
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obs-release
+
+jobs:
+  update-obs:
+    if: github.repository == 'HDFGroup/hdf5' && !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      reason: ${{ steps.update.outputs.reason }}
+    env:
+      VERSION: ${{ inputs.version || github.event.release.tag_name }}
+      DRY_RUN: ${{ inputs.dry_run || false }}
+      OBS_PROJECT: isv:HDFGroup
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get the release tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          gh release download "$VERSION" -R "$GITHUB_REPOSITORY" -D release \
+            -p "hdf5-$VERSION.tar.gz" -p "hdf5-$VERSION.sha256sums.txt"
+          cd release
+          grep -E "[ *]hdf5-$VERSION\.tar\.gz\$" "hdf5-$VERSION.sha256sums.txt" | sha256sum -c -
+
+      - name: Log in to OBS
+        env:
+          OBS_USER: ${{ secrets.OBS_USER }}
+          OBS_SSH_KEY: ${{ secrets.OBS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "$OBS_USER" ] || [ -z "$OBS_SSH_KEY" ]; then
+            echo "::error::Set the OBS_USER and OBS_SSH_KEY repository secrets"
+            exit 1
+          fi
+          pipx install osc==1.28.0
+          umask 077
+          printf '%s\n' "$OBS_SSH_KEY" > "$RUNNER_TEMP/obs_key"
+          ssh-keygen -y -P '' -f "$RUNNER_TEMP/obs_key" > "$RUNNER_TEMP/obs_key.pub"
+          cat > "$RUNNER_TEMP/oscrc" <<END
+          [general]
+          apiurl=https://api.opensuse.org
+
+          [https://api.opensuse.org]
+          user=$OBS_USER
+          pass=
+          sshkey=$RUNNER_TEMP/obs_key
+          credentials_mgr_class=osc.credentials.PlaintextConfigFileCredentialsManager
+          END
+          echo "OSC_CONFIG=$RUNNER_TEMP/oscrc" >> "$GITHUB_ENV"
+          OSC_CONFIG="$RUNNER_TEMP/oscrc" osc whois
+
+      - name: Update the packages
+        id: update
+        run: |
+          set -euo pipefail
+          mkdir obs
+          for p in hdf5 hdf5-rpm hdf5-deb; do
+            osc checkout -o "obs/$p" "$OBS_PROJECT" "$p"
+          done
+          if ! .github/scripts/obs-update.py "$VERSION" "release/hdf5-$VERSION.tar.gz" obs 2>&1 | tee update.log; then
+            echo "reason=$(tail -n 1 update.log)" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          for p in hdf5 hdf5-rpm hdf5-deb; do
+            (cd "obs/$p" && osc addremove && osc status)
+          done
+
+      - name: Commit to OBS
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          for p in hdf5 hdf5-rpm hdf5-deb; do
+            # A rerun skips packages that are already updated.
+            if [ -n "$(cd "obs/$p" && osc status)" ]; then
+              (cd "obs/$p" && osc commit -m "Update to HDF5 $VERSION")
+            fi
+          done
+          echo "Builds: https://build.opensuse.org/project/show/$OBS_PROJECT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the OBS key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/obs_key" "$RUNNER_TEMP/obs_key.pub" "$RUNNER_TEMP/oscrc"
+
+  report:
+    needs: update-obs
+    # Not failure(): that misses a job cancelled by its timeout.
+    if: always() && needs.update-obs.result != 'skipped' && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version || github.event.release.tag_name }}
+      REASON: ${{ needs.update-obs.outputs.reason }}
+      RESULT: ${{ needs.update-obs.result }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open or close the issue
+        run: |
+          set -euo pipefail
+          title="OBS package update to HDF5 $VERSION failed"
+          if [ "$RESULT" = success ]; then
+            .github/scripts/report-issue.sh close "$title"
+            exit 0
+          fi
+          {
+            echo "The Linux packages on OBS were not fully updated to HDF5 $VERSION."
+            echo
+            echo "Reason: ${REASON:-see the failed step in the run}"
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > body.md
+          .github/scripts/report-issue.sh open "$title" body.md

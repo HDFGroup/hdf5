@@ -174,6 +174,11 @@ If you use HDF5 in your research, please cite it. This repository includes a [`C
 [![OSS-Fuzz Status](https://oss-fuzz-build-logs.storage.googleapis.com/badges/hdf5.svg)](https://oss-fuzz-build-logs.storage.googleapis.com/index.html#hdf5)
 [![Link Checker Status](https://github.com/HDFGroup/hdf5/actions/workflows/linkchecker.yml/badge.svg)](https://github.com/HDFGroup/hdf5/actions/workflows/linkchecker.yml)
 
+### Linux Packages
+
+[![Linux package update](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/obs-release.yml?event=release&label=Linux%20package%20update)](https://github.com/HDFGroup/hdf5/actions/workflows/obs-release.yml?query=event%3Arelease)
+[![Linux package builds](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/obs-status.yml?branch=develop&label=Linux%20package%20builds)](https://github.com/HDFGroup/hdf5/actions/workflows/obs-status.yml?query=branch%3Adevelop)
+
 ### Integration Testing
 
 [![HDF-EOS5 build status](https://img.shields.io/github/actions/workflow/status/HDFGroup/hdf5/hdfeos5.yml?branch=develop&label=HDF-EOS5)](https://github.com/HDFGroup/hdf5/actions/workflows/hdfeos5.yml?query=branch%3Adevelop)

@@ -1,0 +1,61 @@
+name: hdf5 OBS status
+
+# Checks the Linux packages in the openSUSE Build Service project isv:HDFGroup
+# every day, and keeps an issue open while there is a problem.
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: obs-status
+
+jobs:
+  check:
+    if: github.repository == 'HDFGroup/hdf5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: Linux packages on OBS need attention
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the packages
+        id: check
+        run: |
+          set -euo pipefail
+          latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          code=0
+          .github/scripts/obs-status.py "$latest" > problems.md || code=$?
+          cat problems.md
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          # 2: no problems so far, but builds are running. Leave any issue as it is.
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ]
+
+      - name: Open or update the issue
+        if: failure()
+        run: |
+          set -euo pipefail
+          {
+            if [ -s problems.md ]; then cat problems.md; else echo "The check itself failed; see the run."; fi
+            echo
+            echo "Builds: https://build.opensuse.org/project/show/isv:HDFGroup"
+            echo "Checks: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/obs-status.yml"
+            echo
+            echo "If a package is behind the latest release, run the \"hdf5 OBS packages\" workflow from develop."
+          } > body.md
+          .github/scripts/report-issue.sh open "$TITLE" body.md
+
+      - name: Close the issue
+        if: success() && steps.check.outputs.code == '0'
+        run: .github/scripts/report-issue.sh close "$TITLE"
