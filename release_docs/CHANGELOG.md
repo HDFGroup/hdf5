@@ -30,6 +30,8 @@ For releases prior to version 2.0.0, please see the release.txt file and for mor
 
 ## Enhanced Features:
 
+## Security:
+
 ## Java Enhancements:
 
 ## Acknowledgements:
