@@ -210,8 +210,10 @@ For more information on the HDF5 versioning and backward and forward compatibili
     - Press "Run Workflow"
 9. Release hdf5_plugins following the same steps.
 10. Update the Linux packages in the [`isv:HDFGroup`](https://build.opensuse.org/project/show/isv:HDFGroup) project on the openSUSE Build Service.
-    - Update the openSUSE, Fedora/RHEL and Debian/Ubuntu `hdf5` packages to the `hdf5-X.Y.Z.tar.gz` release file, and check it against the checksum published with the release.
-    - Confirm that every build and its test suite pass on every repository before the packages are published.
+    - Changing the release status to Release starts `obs-release.yml`, which updates the openSUSE, Fedora/RHEL and Debian/Ubuntu `hdf5` packages and starts the builds. It needs to be on the release branch; otherwise run it by hand from `develop`. It opens an issue if it fails.
+    - If the library version (soname) changed, the workflow stops and the packages have to be updated by hand.
+    - If the release adds or removes library symbols, regenerate the Debian symbols files as described in `debian/README.source`. The build does not fail when they are out of date.
+    - Confirm that every build passes on every repository. OBS publishes the packages of each repository on its own when its builds finish. `obs-status.yml` checks daily and opens an issue if there is a problem.
     - Update [`docs/INSTALL_Linux_Packages.md`](../docs/INSTALL_Linux_Packages.md) only if a distribution release was added or dropped.
 
 ### 11. Add the contents of the CHANGELOG.md file in the release code to the HISTORY-X_Y file in the **support** branch, just below the introductory lines at the top of the HISTORY file.
