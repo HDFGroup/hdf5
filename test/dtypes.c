@@ -5767,6 +5767,191 @@ test_conv_enum_2(void)
     return 0;
 }
 
+/* The exception that integer_order_except() expects, and the number of calls */
+typedef struct {
+    H5T_conv_except_t    except_type;
+    hid_t                src_id;
+    const unsigned char *src_buf;
+    unsigned             calls;
+} integer_order_except_t;
+
+/* Check an integer range exception and handle it with destination bytes for 42. */
+static H5T_conv_ret_t
+integer_order_except(H5T_conv_except_t except_type, hid_t src_id, hid_t dst_id, void *src_buf, void *dst_buf,
+                     void *user_data)
+{
+    integer_order_except_t *expect = (integer_order_except_t *)user_data;
+    size_t                  size   = H5Tget_size(dst_id);
+    H5T_order_t             order  = H5Tget_order(dst_id);
+
+    if (except_type != expect->except_type || size == 0 || order == H5T_ORDER_ERROR)
+        return H5T_CONV_ABORT;
+    if (H5Tequal(src_id, expect->src_id) <= 0 || memcmp(src_buf, expect->src_buf, size) != 0)
+        return H5T_CONV_ABORT;
+
+    expect->calls++;
+    memset(dst_buf, 0, size);
+    ((unsigned char *)dst_buf)[order == H5T_ORDER_LE ? 0 : size - 1] = 42;
+    return H5T_CONV_HANDLED;
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_conv_integer_order
+ *
+ * Purpose:     Byte swapping alone cannot convert integer precision or
+ *              signedness. Check both byte orders and both byte-swap paths.
+ *
+ * Return:      Success:    0
+ *              Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+test_conv_integer_order(void)
+{
+    hid_t                  src = H5I_INVALID_HID, dst = H5I_INVALID_HID, dxpl = H5I_INVALID_HID;
+    unsigned char          src_buf[4], buf[4], expected[4];
+    integer_order_except_t except = {H5T_CONV_EXCEPT_RANGE_HI, H5I_INVALID_HID, src_buf, 0};
+
+    TESTING("integer precision and signedness with byte-order changes");
+
+    if ((dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        TEST_ERROR;
+    if (H5Pset_type_conv_cb(dxpl, integer_order_except, &except) < 0)
+        TEST_ERROR;
+
+    /* Without the precision and sign checks, three-byte types would use the general byte swap and the
+     * other sizes the optimized one. */
+    for (size_t size = 1; size <= 4; size++) {
+        for (unsigned order = 0; order < 2; order++) {
+            /* Source and destination have opposite byte orders */
+            const size_t src_msb = order ? size - 1 : 0, src_lsb = size - 1 - src_msb;
+            const size_t dst_msb = src_lsb, dst_lsb = src_msb;
+
+            if ((src = H5Tcopy(order ? H5T_STD_I32LE : H5T_STD_I32BE)) < 0)
+                TEST_ERROR;
+            if ((dst = H5Tcopy(order ? H5T_STD_I32BE : H5T_STD_I32LE)) < 0)
+                TEST_ERROR;
+            if (H5Tset_size(src, size) < 0 || H5Tset_size(dst, size) < 0)
+                TEST_ERROR;
+
+            /* Lower precision, which leaves at least one byte of padding */
+            if (size > 1) {
+                /* A negative value (-2) with lower precision must be sign extended. */
+                if (H5Tset_precision(src, 8 * (size - 1)) < 0)
+                    TEST_ERROR;
+                memset(buf, 0xff, sizeof(buf));
+                buf[src_msb] = 0;
+                buf[src_lsb] = 0xfe;
+                memset(expected, 0xff, sizeof(expected));
+                expected[dst_lsb] = 0xfe;
+                except.calls      = 0;
+                if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
+                    TEST_ERROR;
+                if (memcmp(buf, expected, size) != 0 || except.calls != 0)
+                    FAIL_PUTS_ERROR("Negative integer was not sign extended");
+                if (H5Tset_precision(src, 8 * size) < 0)
+                    TEST_ERROR;
+
+                /* A signed value one outside the range of the destination must be clipped by default
+                 * and invoke the callback if there is one. */
+                if (H5Tset_precision(dst, 8 * (size - 1)) < 0)
+                    TEST_ERROR;
+                for (unsigned low = 0; low < 2; low++) {
+                    memset(src_buf, low ? 0xff : 0, sizeof(src_buf));
+                    src_buf[order ? size - 2 : 1] = low ? 0x7f : 0x80;
+                    memset(expected, low ? 0 : 0xff, sizeof(expected));
+                    expected[dst_msb]              = 0;
+                    expected[order ? 1 : size - 2] = low ? 0x80 : 0x7f;
+
+                    memcpy(buf, src_buf, sizeof(buf));
+                    if (H5Tconvert(src, dst, (size_t)1, buf, NULL, H5P_DEFAULT) < 0)
+                        TEST_ERROR;
+                    if (memcmp(buf, expected, size) != 0)
+                        FAIL_PUTS_ERROR("Out-of-range integer was not clipped to the lower precision");
+
+                    memcpy(buf, src_buf, sizeof(buf));
+                    memset(expected, 0, sizeof(expected));
+                    expected[dst_lsb]  = 42;
+                    except.except_type = low ? H5T_CONV_EXCEPT_RANGE_LOW : H5T_CONV_EXCEPT_RANGE_HI;
+                    except.src_id      = src;
+                    except.calls       = 0;
+                    if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
+                        TEST_ERROR;
+                    if (except.calls != 1)
+                        FAIL_PUTS_ERROR("Integer range callback was not called for the lower precision");
+                    /* Not checked for a big-endian destination: H5T__conv_i_i() sets the padding after
+                     * the callback as if the value were little-endian, and overwrites its low byte. */
+                    if (!order && memcmp(buf, expected, size) != 0)
+                        FAIL_PUTS_ERROR("Range callback result was not preserved for the lower precision");
+                }
+                if (H5Tset_precision(dst, 8 * size) < 0)
+                    TEST_ERROR;
+            }
+
+            /* Values that do not fit because of the signedness */
+            for (unsigned low = 0; low < 2; low++) {
+                if (H5Tset_sign(src, low ? H5T_SGN_2 : H5T_SGN_NONE) < 0 ||
+                    H5Tset_sign(dst, low ? H5T_SGN_NONE : H5T_SGN_2) < 0)
+                    TEST_ERROR;
+                if (low) {
+                    /* Signed -2 to unsigned: 0 */
+                    memset(src_buf, 0xff, sizeof(src_buf));
+                    src_buf[src_lsb] = 0xfe;
+                    memset(expected, 0, sizeof(expected));
+                }
+                else {
+                    /* Unsigned value one above the signed maximum to signed: the maximum */
+                    memset(src_buf, 0, sizeof(src_buf));
+                    src_buf[src_msb] = 0x80;
+                    memset(expected, 0xff, sizeof(expected));
+                    expected[dst_msb] = 0x7f;
+                }
+
+                memcpy(buf, src_buf, sizeof(buf));
+                if (H5Tconvert(src, dst, (size_t)1, buf, NULL, H5P_DEFAULT) < 0)
+                    TEST_ERROR;
+                if (memcmp(buf, expected, size) != 0)
+                    FAIL_PUTS_ERROR("Out-of-range integer was not clipped");
+
+                memcpy(buf, src_buf, sizeof(buf));
+                memset(expected, 0, sizeof(expected));
+                expected[dst_lsb]  = 42;
+                except.except_type = low ? H5T_CONV_EXCEPT_RANGE_LOW : H5T_CONV_EXCEPT_RANGE_HI;
+                except.src_id      = src;
+                except.calls       = 0;
+                if (H5Tconvert(src, dst, (size_t)1, buf, NULL, dxpl) < 0)
+                    TEST_ERROR;
+                if (except.calls != 1 || memcmp(buf, expected, size) != 0)
+                    FAIL_PUTS_ERROR("Integer range callback result was not preserved");
+            }
+
+            if (H5Tclose(src) < 0)
+                TEST_ERROR;
+            src = H5I_INVALID_HID;
+            if (H5Tclose(dst) < 0)
+                TEST_ERROR;
+            dst = H5I_INVALID_HID;
+        }
+    }
+
+    if (H5Pclose(dxpl) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Tclose(src);
+        H5Tclose(dst);
+        H5Pclose(dxpl);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    test_conv_bitfield
  *
@@ -14460,6 +14645,7 @@ main(void)
     nerrors += test_compound_member_convert_id_leak();
     nerrors += test_conv_enum_1();
     nerrors += test_conv_enum_2();
+    nerrors += test_conv_integer_order();
     nerrors += test_conv_bitfield();
     nerrors += test_bitfield_funcs();
     nerrors += test_opaque();

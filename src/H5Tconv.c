@@ -331,6 +331,11 @@ H5T__conv_order(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "conversion not supported");
             switch (src->shared->type) {
                 case H5T_INTEGER:
+                    if (src->shared->u.atomic.prec != dst->shared->u.atomic.prec ||
+                        src->shared->u.atomic.u.i.sign != dst->shared->u.atomic.u.i.sign)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "conversion not supported");
+                    break;
+
                 case H5T_BITFIELD:
                     /* nothing to check */
                     break;
@@ -507,6 +512,11 @@ H5T__conv_order_opt(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                 HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "conversion not supported");
             switch (src->shared->type) {
                 case H5T_INTEGER:
+                    if (src->shared->u.atomic.prec != dst->shared->u.atomic.prec ||
+                        src->shared->u.atomic.u.i.sign != dst->shared->u.atomic.u.i.sign)
+                        HGOTO_ERROR(H5E_DATATYPE, H5E_UNSUPPORTED, FAIL, "conversion not supported");
+                    break;
+
                 case H5T_BITFIELD:
                 case H5T_REFERENCE:
                     /* nothing to check */
