@@ -10009,7 +10009,7 @@ corrupt_hdr_and_open(const char *filename, hid_t fapl, haddr_t bt2_addr, const u
     fp = NULL;
 
     if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (NULL == (f = (H5F_t *)H5VL_object(file)))
         FAIL_STACK_ERROR;
     if (H5AC_ignore_tags(f) < 0)
@@ -10032,7 +10032,7 @@ corrupt_hdr_and_open(const char *filename, hid_t fapl, haddr_t bt2_addr, const u
     if (bt2 && H5B2_close(bt2) < 0)
         FAIL_STACK_ERROR;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     return rejected;
 
@@ -10109,7 +10109,7 @@ test_corrupt_header(hid_t fapl, const H5B2_create_t *cparam)
     sizeof_addr = H5F_SIZEOF_ADDR(f);
     hdr_size    = H5B2_HEADER_SIZE_FILE(f);
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     nrec_off = 16 + sizeof_addr;
@@ -10314,7 +10314,7 @@ test_corrupt_child_nrec(hid_t fapl, const H5B2_create_t *cparam)
         FAIL_STACK_ERROR;
     bt2 = NULL;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     /* The record count of the first child follows its address */
@@ -10331,7 +10331,7 @@ test_corrupt_child_nrec(hid_t fapl, const H5B2_create_t *cparam)
 
     /* Any traversal must load the root internal node and fail there */
     if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (NULL == (f = (H5F_t *)H5VL_object(file)))
         FAIL_STACK_ERROR;
     if (H5AC_ignore_tags(f) < 0)
@@ -10351,7 +10351,7 @@ test_corrupt_child_nrec(hid_t fapl, const H5B2_create_t *cparam)
         FAIL_STACK_ERROR;
     bt2 = NULL;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     if (!rejected)
@@ -10420,28 +10420,28 @@ test_corrupt_attr_index(hid_t fapl)
 
     /* Dense attribute storage needs the latest file format */
     if ((fapl2 = H5Pcopy(fapl)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5Pset_libver_bounds(fapl2, H5F_LIBVER_LATEST, H5F_LIBVER_LATEST) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     h5_fixname(FILENAME[1], fapl, filename, sizeof(filename));
     if ((fcpl = H5Pcreate(H5P_FILE_CREATE)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, fcpl, fapl2)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (H5Pset_attr_phase_change(dcpl, 0, 0) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if ((sid = H5Screate(H5S_SCALAR)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if ((dset = H5Dcreate2(file, "d", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     for (u = 0; u < 20; u++) {
         snprintf(name, sizeof(name), "a%02u", u);
         if ((attr = H5Acreate2(dset, name, H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT)) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         if (H5Aclose(attr) < 0)
-            FAIL_STACK_ERROR;
+            TEST_ERROR;
         attr = H5I_INVALID_HID;
     }
 
@@ -10458,24 +10458,24 @@ test_corrupt_attr_index(hid_t fapl)
     nrec_off = 16 + H5F_SIZEOF_ADDR(f);
 
     if (H5Dclose(dset) < 0 || H5Sclose(sid) < 0 || H5Pclose(dcpl) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     dset = sid = dcpl = H5I_INVALID_HID;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     /* The unchanged file must iterate all 20 attributes */
     if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl2)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     idx   = 0;
     count = 0;
     if (H5Aiterate_by_name(file, "d", H5_INDEX_NAME, H5_ITER_INC, &idx, attr_count_cb, &count, H5P_DEFAULT) <
         0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (count != 20)
         TEST_ERROR;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     /* Root node record count 65535: the table is sized from the total */
@@ -10484,7 +10484,7 @@ test_corrupt_attr_index(hid_t fapl)
         TEST_ERROR;
 
     if ((file = H5Fopen(filename, H5F_ACC_RDONLY, fapl2)) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     H5E_BEGIN_TRY
     {
         idx    = 0;
@@ -10498,11 +10498,11 @@ test_corrupt_attr_index(hid_t fapl)
     if (status >= 0 || !found_check)
         TEST_ERROR;
     if (H5Fclose(file) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     file = H5I_INVALID_HID;
 
     if (H5Pclose(fcpl) < 0 || H5Pclose(fapl2) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
 
     PASSED();
 

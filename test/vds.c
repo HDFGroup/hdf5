@@ -12945,7 +12945,7 @@ test_dapl_values(hid_t fapl_id)
     if (H5D_VDS_LAST_AVAILABLE != view)
         TEST_ERROR;
     if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (gap_size != 123)
         TEST_ERROR;
 
@@ -12995,7 +12995,7 @@ test_dapl_values(hid_t fapl_id)
     if (H5D_VDS_LAST_AVAILABLE != view)
         TEST_ERROR;
     if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (gap_size != 123)
         TEST_ERROR;
 
@@ -13032,7 +13032,7 @@ test_dapl_values(hid_t fapl_id)
     if (H5D_VDS_LAST_AVAILABLE != view)
         TEST_ERROR;
     if (H5Pget_virtual_printf_gap(dapl_id2, &gap_size) < 0)
-        FAIL_STACK_ERROR;
+        TEST_ERROR;
     if (gap_size != 123)
         TEST_ERROR;
 
