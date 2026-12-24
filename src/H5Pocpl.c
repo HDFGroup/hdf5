@@ -1414,10 +1414,8 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
          * unsigned decode loop counter below. The encoded count is
          * attacker-controlled when a property list is decoded from an
          * untrusted buffer with H5Pdecode(). */
-        if (filter.cd_nelmts > (size_t)(SIZE_MAX / sizeof(unsigned)) ||
-            filter.cd_nelmts > (size_t)UINT_MAX)
-            HGOTO_ERROR(H5E_PLIST, H5E_OVERFLOW, FAIL,
-                        "filter cd_nelmts overflows allocation size");
+        if (filter.cd_nelmts > (size_t)(SIZE_MAX / sizeof(unsigned)) || filter.cd_nelmts > (size_t)UINT_MAX)
+            HGOTO_ERROR(H5E_PLIST, H5E_OVERFLOW, FAIL, "filter cd_nelmts overflows allocation size");
 
         if (filter.cd_nelmts) {
             if (NULL == (filter.cd_values = (unsigned *)H5MM_malloc(sizeof(unsigned) * filter.cd_nelmts)))
