@@ -465,11 +465,38 @@ out:
 }
 #endif /* H5_NO_DEPRECATED_SYMBOLS */
 
-/* A dummy search function for the next test */
 static int
-test_search_func(void H5_ATTR_UNUSED *ptr1, hid_t H5_ATTR_UNUSED id, void H5_ATTR_UNUSED *ptr2)
+test_search_func(void *obj, hid_t H5_ATTR_UNUSED id, void *key)
 {
-    return 0;
+    return obj == key;
+}
+
+/* Search for both objects so one search must pass a nonmatch, regardless of iteration order. */
+static int
+test_search(void)
+{
+    H5I_type_t type;
+    int        objects[2] = {0, 1};
+
+    type = H5Iregister_type2(0, NULL);
+    if (type == H5I_BADID)
+        return FAIL;
+
+    for (size_t i = 0; i < NELMTS(objects); i++)
+        if (H5Iregister(type, &objects[i]) < 0)
+            goto error;
+
+    for (size_t i = 0; i < NELMTS(objects); i++) {
+        void *found = H5Isearch(type, test_search_func, &objects[i]);
+
+        CHECK_PTR_EQ(found, &objects[i], "H5Isearch");
+    }
+
+    return H5Idestroy_type(type);
+
+error:
+    H5Idestroy_type(type);
+    return FAIL;
 }
 
 /* Ensure that public functions cannot access "predefined" ID types */
@@ -1727,6 +1754,8 @@ test_ids(void H5_ATTR_UNUSED *params)
 #endif /* H5_NO_DEPRECATED_SYMBOLS */
     if (id_predefined_test() < 0)
         TestErrPrintf("Predefined ID type test failed\n");
+    if (test_search() < 0)
+        TestErrPrintf("H5Isearch test failed\n");
     if (test_is_valid() < 0)
         TestErrPrintf("H5Iis_valid test failed\n");
     if (test_get_type() < 0)

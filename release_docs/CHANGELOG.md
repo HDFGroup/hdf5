@@ -83,6 +83,11 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed `H5Isearch` stopping after the first identifier
+
+If the first object did not match, `H5Isearch` returned `NULL` and reported
+an iteration error. It now continues searching when the callback returns zero.
+
 ### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
 
    `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing
