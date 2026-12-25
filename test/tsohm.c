@@ -3881,6 +3881,129 @@ test_sohm_reject_bad_count(void)
     CHECK_I(ret, "H5Pclose");
 } /* test_sohm_reject_bad_count */
 
+static void
+test_sohm_dset_set_extent_shared_dataspace(void)
+{
+    const char         *f_ext  = "tsohm_dset_extent_reg.h5";
+    const char         *f_null = "tsohm_dset_null_native_reg.h5";
+    hid_t               fcpl   = H5I_INVALID_HID;
+    hid_t               fapl   = H5I_INVALID_HID;
+    hid_t               fid    = H5I_INVALID_HID;
+    hid_t               gid    = H5I_INVALID_HID;
+    hid_t               sid    = H5I_INVALID_HID;
+    hid_t               dcpl   = H5I_INVALID_HID;
+    hid_t               d1     = H5I_INVALID_HID;
+    hid_t               d2     = H5I_INVALID_HID;
+    H5AC_cache_config_t cfg;
+    hsize_t             dims[2]  = {10, 10};
+    hsize_t             maxd[2]  = {H5S_UNLIMITED, H5S_UNLIMITED};
+    hsize_t             cdims[2] = {5, 5};
+    hsize_t             ndims[2] = {20, 10};
+    int                 i;
+    herr_t              ret;
+
+    MESSAGE(5, ("Testing H5Dset_extent on SOHM-shared dataspace (fresh and after OHDR eviction)\n"));
+
+    /* 1. Fresh SOHM-shared dataspace overwrite */
+    HDremove(f_ext);
+    fcpl = H5Pcreate(H5P_FILE_CREATE);
+    CHECK(fcpl, FAIL, "H5Pcreate fcpl");
+    ret = H5Pset_shared_mesg_nindexes(fcpl, 1);
+    CHECK(ret, FAIL, "H5Pset_shared_mesg_nindexes");
+    ret = H5Pset_shared_mesg_index(fcpl, 0, H5O_SHMESG_SDSPACE_FLAG, 10);
+    CHECK(ret, FAIL, "H5Pset_shared_mesg_index");
+    fapl = H5Pcreate(H5P_FILE_ACCESS);
+    CHECK(fapl, FAIL, "H5Pcreate fapl");
+    ret = H5Pset_libver_bounds(fapl, H5F_LIBVER_LATEST, H5F_LIBVER_LATEST);
+    CHECK(ret, FAIL, "H5Pset_libver_bounds");
+    fid = H5Fcreate(f_ext, H5F_ACC_TRUNC, fcpl, fapl);
+    CHECK(fid, FAIL, "H5Fcreate f_ext");
+    sid = H5Screate_simple(2, dims, maxd);
+    CHECK(sid, FAIL, "H5Screate_simple");
+    dcpl = H5Pcreate(H5P_DATASET_CREATE);
+    CHECK(dcpl, FAIL, "H5Pcreate dcpl");
+    ret = H5Pset_chunk(dcpl, 2, cdims);
+    CHECK(ret, FAIL, "H5Pset_chunk");
+    d1 = H5Dcreate2(fid, "d1", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+    CHECK(d1, FAIL, "H5Dcreate2 d1");
+    d2 = H5Dcreate2(fid, "d2", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+    CHECK(d2, FAIL, "H5Dcreate2 d2");
+    ret = H5Dset_extent(d2, ndims);
+    CHECK(ret, FAIL, "H5Dset_extent on SOHM-shared dataspace");
+    ret = H5Dclose(d2);
+    CHECK(ret, FAIL, "H5Dclose d2");
+    ret = H5Dclose(d1);
+    CHECK(ret, FAIL, "H5Dclose d1");
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose f_ext");
+    HDremove(f_ext);
+
+    /* 2. Reopened & MDC-evicted SOHM-shared dataspace dataset H5Dset_extent */
+    HDremove(f_null);
+    fid = H5Fcreate(f_null, H5F_ACC_TRUNC, fcpl, fapl);
+    CHECK(fid, FAIL, "H5Fcreate f_null");
+    d1 = H5Dcreate2(fid, "d1", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+    CHECK(d1, FAIL, "H5Dcreate2 d1");
+    d2 = H5Dcreate2(fid, "d2", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+    CHECK(d2, FAIL, "H5Dcreate2 d2");
+    ret = H5Dclose(d1);
+    CHECK(ret, FAIL, "H5Dclose d1");
+    ret = H5Dclose(d2);
+    CHECK(ret, FAIL, "H5Dclose d2");
+    for (i = 0; i < 80; i++) {
+        char nm[32];
+        snprintf(nm, sizeof(nm), "pad_%03d", i);
+        gid = H5Gcreate2(fid, nm, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+        CHECK(gid, FAIL, "H5Gcreate2 pad");
+        ret = H5Gclose(gid);
+        CHECK(ret, FAIL, "H5Gclose pad");
+    }
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose f_null");
+
+    cfg.version = H5AC__CURR_CACHE_CONFIG_VERSION;
+    ret         = H5Pget_mdc_config(fapl, &cfg);
+    CHECK(ret, FAIL, "H5Pget_mdc_config");
+    cfg.set_initial_size = true;
+    cfg.initial_size     = 8192;
+    cfg.min_size         = 8192;
+    cfg.max_size         = 8192;
+    cfg.incr_mode        = H5C_incr__off;
+    cfg.flash_incr_mode  = H5C_flash_incr__off;
+    cfg.decr_mode        = H5C_decr__off;
+    ret                  = H5Pset_mdc_config(fapl, &cfg);
+    CHECK(ret, FAIL, "H5Pset_mdc_config");
+
+    fid = H5Fopen(f_null, H5F_ACC_RDWR, fapl);
+    CHECK(fid, FAIL, "H5Fopen f_null");
+    d2 = H5Dopen2(fid, "d2", H5P_DEFAULT);
+    CHECK(d2, FAIL, "H5Dopen2 d2");
+    for (i = 0; i < 80; i++) {
+        char nm[32];
+        snprintf(nm, sizeof(nm), "pad_%03d", i);
+        gid = H5Gopen2(fid, nm, H5P_DEFAULT);
+        CHECK(gid, FAIL, "H5Gopen2 pad");
+        ret = H5Gclose(gid);
+        CHECK(ret, FAIL, "H5Gclose pad");
+    }
+    ret = H5Dset_extent(d2, ndims);
+    CHECK(ret, FAIL, "H5Dset_extent on evicted SOHM dataset");
+
+    ret = H5Dclose(d2);
+    CHECK(ret, FAIL, "H5Dclose d2");
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose f_null");
+    ret = H5Pclose(dcpl);
+    CHECK(ret, FAIL, "H5Pclose dcpl");
+    ret = H5Sclose(sid);
+    CHECK(ret, FAIL, "H5Sclose sid");
+    ret = H5Pclose(fapl);
+    CHECK(ret, FAIL, "H5Pclose fapl");
+    ret = H5Pclose(fcpl);
+    CHECK(ret, FAIL, "H5Pclose fcpl");
+    HDremove(f_null);
+}
+
 /****************************************************************
 **
 **  test_sohm(): Main Shared Object Header Message testing routine.
@@ -3905,6 +4028,9 @@ test_sohm(void H5_ATTR_UNUSED *params)
     /* Get the VFD to use */
     driver_name    = h5_get_test_driver_name();
     default_driver = h5_using_default_driver(driver_name);
+
+    if (default_driver)
+        test_sohm_dset_set_extent_shared_dataspace();
 
     test_sohm_fcpl();        /* Test SOHMs and file creation plists */
     test_sohm_fcpl_errors(); /* Bogus H5P* calls for SOHMs */
