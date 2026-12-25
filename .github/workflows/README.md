@@ -62,6 +62,7 @@ There are a few that only get triggered manually.
     * using system zlib
     * using zlibng
     * using no filters
+    * using HDF5_ENABLE_USING_MEMCHECKER=ON
     * in debug mode and -Werror compiler option
     * in release mode and -Werror compiler option
     * with minimum CMake Version 3.18

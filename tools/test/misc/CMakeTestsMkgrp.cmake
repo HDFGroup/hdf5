@@ -166,7 +166,12 @@ macro (ADD_H5_TEST testname)
       set_tests_properties (${vol_prefix}H5MKGRP-${testname} PROPERTIES
           DEPENDS ${vol_prefix}H5MKGRP-${testname}-clear-objects
       )
-    endif()
+    else ()
+      # Old output files must be removed before h5mkgrp runs
+      set_tests_properties (${vol_prefix}H5MKGRP-${testname} PROPERTIES
+          FIXTURES_REQUIRED clear_h5mkgrp
+      )
+    endif ()
 
     if (NOT "${vol}" STREQUAL "native")
       set_tests_properties (${vol_prefix}H5MKGRP-${testname} PROPERTIES
@@ -266,6 +271,7 @@ if (HDF5_ENABLE_USING_MEMCHECKER)
           h5mkgrp_nested_mult_lp.h5
   )
   set_tests_properties (H5MKGRP-clearall-objects PROPERTIES
+      FIXTURES_SETUP clear_h5mkgrp
       WORKING_DIRECTORY "${PROJECT_BINARY_DIR}/testfiles"
   )
 endif ()
