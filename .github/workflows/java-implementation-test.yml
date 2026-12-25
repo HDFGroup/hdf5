@@ -128,6 +128,9 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
+      - name: Link preinstalled JDKs (macOS arm64)
+        uses: ./.github/actions/link-macos-jdks
+
       - name: Set up Java ${{ matrix.java-version }} (${{ matrix.implementation }})
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
