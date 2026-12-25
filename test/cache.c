@@ -12584,7 +12584,7 @@ check_double_pin_err(unsigned paged)
 
         result = H5C_unprotect(file_ptr, entry_ptr->addr, (void *)entry_ptr, H5C__PIN_ENTRY_FLAG);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to pin a pinned entry succeeded.\n";
@@ -12666,7 +12666,7 @@ check_double_unpin_err(unsigned paged)
 
         result = H5C_unprotect(file_ptr, entry_ptr->addr, (void *)entry_ptr, H5C__UNPIN_ENTRY_FLAG);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to unpin an unpinned entry succeeded 1.\n";
@@ -12681,7 +12681,7 @@ check_double_unpin_err(unsigned paged)
 
         result = H5C_unpin_entry((void *)entry_ptr);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to unpin an unpinned entry succeeded 2.\n";
@@ -12765,7 +12765,7 @@ check_pin_entry_errs(unsigned paged)
 
         result = H5C_pin_protected_entry((void *)entry_ptr);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to pin an unprotected entry succeeded.\n";
@@ -12784,7 +12784,7 @@ check_pin_entry_errs(unsigned paged)
 
         result = H5C_pin_protected_entry((void *)entry_ptr);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to pin a pinned, protected entry succeeded.\n";
@@ -12946,7 +12946,7 @@ check_double_unprotect_err(unsigned paged)
 
         result = H5C_unprotect(file_ptr, entry_ptr->addr, (void *)entry_ptr, H5C__NO_FLAGS_SET);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to unprotect an unprotected entry succeeded 1.\n";
@@ -13027,7 +13027,7 @@ check_mark_entry_dirty_errs(unsigned paged)
 
         result = H5C_mark_entry_dirty((void *)entry_ptr);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to dirty a unpinned and unprotected entry succeeded.\n";
@@ -13109,7 +13109,7 @@ check_expunge_entry_errs(unsigned paged)
 
         result = H5C_expunge_entry(file_ptr, types[0], entry_ptr->addr, H5C__NO_FLAGS_SET);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to expunge a protected entry succeeded.\n";
@@ -13124,7 +13124,7 @@ check_expunge_entry_errs(unsigned paged)
 
         result = H5C_expunge_entry(file_ptr, types[0], entry_ptr->addr, H5C__NO_FLAGS_SET);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to expunge a pinned entry succeeded.\n";
@@ -13473,7 +13473,7 @@ check_unprotect_ro_dirty_err(unsigned paged)
 
         result = H5C_unprotect(file_ptr, entry_ptr->addr, (void *)entry_ptr, H5C__DIRTIED_FLAG);
 
-        if (result > 0) {
+        if (result >= 0) {
 
             pass         = false;
             failure_mssg = "attempt to unprotect a ro entry dirty succeeded 2.\n";
