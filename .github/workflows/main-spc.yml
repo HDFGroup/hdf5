@@ -378,6 +378,7 @@ jobs:
         with:
           java-version: 11
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Configure (Windows)
         shell: cmd
