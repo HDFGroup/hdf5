@@ -37,6 +37,16 @@
  *                           reaches the end of the list with everything before
  *                           it well formed.
  *
+ *   bad_nbit_offset_wrap.h5 The N-Bit filter's stored precision and offset for
+ *                           a big-endian integer are set to 32 and 2^32 - 32.
+ *                           Their sum wraps to 0, which a check on the sum
+ *                           accepts, and the byte indices derived from them
+ *                           lie one element past the one being decompressed.
+ *                           The chunk is stored unfiltered at the full
+ *                           element size, so that the decompressor has enough
+ *                           input to reach the last element and write past
+ *                           the end of its output buffer.
+ *
  *   bad_fletcher32.h5       A Fletcher32-filtered chunk's stored size is set to
  *                           2 (smaller than the 4-byte trailing checksum), so
  *                           the filter computes nbytes - FLETCHER_LEN and
@@ -55,16 +65,19 @@
 
 #include "h5test.h"
 
-#define NBIT_PARAMS_FILE     "bad_nbit_params.h5"
-#define NBIT_DECOMPRESS_FILE "bad_nbit_decompress.h5"
-#define NBIT_PARMS_WALK_FILE "bad_nbit_parms_walk.h5"
-#define FLETCHER32_FILE      "bad_fletcher32.h5"
+#define NBIT_PARAMS_FILE      "bad_nbit_params.h5"
+#define NBIT_DECOMPRESS_FILE  "bad_nbit_decompress.h5"
+#define NBIT_PARMS_WALK_FILE  "bad_nbit_parms_walk.h5"
+#define NBIT_OFFSET_WRAP_FILE "bad_nbit_offset_wrap.h5"
+#define FLETCHER32_FILE       "bad_fletcher32.h5"
 
 #define NBIT_DATASET       "Nbit_float_data_le"
 #define NBIT_WALK_DATASET  "Nbit_int_data_le"
+#define NBIT_WRAP_DATASET  "Nbit_int_data_be"
 #define FLETCHER32_DATASET "Fletcher_float_data_be"
 
 #define WALK_NELMTS 40
+#define WRAP_NELMTS 40
 
 #define NX   7
 #define NY   6
@@ -356,6 +369,102 @@ error:
 }
 
 /*-------------------------------------------------------------------------
+ * Create an N-Bit-filtered big-endian integer dataset, store its chunk at
+ * the full element size, then set the stored precision and offset to values
+ * whose sum wraps around.
+ *-------------------------------------------------------------------------
+ */
+static int
+create_nbit_offset_wrap_file(void)
+{
+    hid_t          fapl = H5I_INVALID_HID, file = H5I_INVALID_HID, sid = H5I_INVALID_HID;
+    hid_t          dcpl = H5I_INVALID_HID, dtype = H5I_INVALID_HID, dset = H5I_INVALID_HID;
+    hsize_t        dims[1]   = {WRAP_NELMTS};
+    hsize_t        chunk[1]  = {WRAP_NELMTS};
+    hsize_t        offset[1] = {0};
+    unsigned char  raw[WRAP_NELMTS * 4];
+    unsigned char *buf = NULL;
+    size_t         len, cd_off;
+    size_t         i;
+
+    /* The N-Bit cd_values stored for this dataset:
+     *   [0]=nparms(8) [1]=need_not_compress(0) [2]=nelmts(40) [3]=class(atomic)
+     *   [4]=size(4)   [5]=order(BE)            [6]=precision(16) [7]=offset(0)
+     */
+    static const unsigned char cd_pattern[] = {8, 0, 0, 0, 0, 0, 0, 0, WRAP_NELMTS, 0, 0, 0, 1, 0, 0, 0,
+                                               4, 0, 0, 0, 1, 0, 0, 0, 16,          0, 0, 0, 0, 0, 0, 0};
+
+    for (i = 0; i < sizeof(raw); i++)
+        raw[i] = (unsigned char)i;
+
+    if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        TEST_ERROR;
+    if (H5Pset_libver_bounds(fapl, H5F_LIBVER_EARLIEST, H5F_LIBVER_LATEST) < 0)
+        TEST_ERROR;
+    if ((file = H5Fcreate(NBIT_OFFSET_WRAP_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if ((sid = H5Screate_simple(1, dims, NULL)) < 0)
+        TEST_ERROR;
+
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_nbit(dcpl) < 0)
+        TEST_ERROR;
+    if (H5Pset_chunk(dcpl, 1, chunk) < 0)
+        TEST_ERROR;
+
+    /* 16 significant bits at offset 0 of a 4-byte big-endian integer */
+    if ((dtype = H5Tcopy(H5T_STD_I32BE)) < 0)
+        TEST_ERROR;
+    if (H5Tset_precision(dtype, (size_t)16) < 0)
+        TEST_ERROR;
+    if (H5Tset_offset(dtype, (size_t)0) < 0)
+        TEST_ERROR;
+
+    if ((dset = H5Dcreate2(file, NBIT_WRAP_DATASET, dtype, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+
+    /* Store the chunk directly, at nelmts * size bytes.  With the patched
+     * parameters the decompressor consumes one input byte per output byte,
+     * and it stops cleanly when the input runs out, so a chunk packed at the
+     * real precision would end the walk before the last element. */
+    if (H5Dwrite_chunk(dset, H5P_DEFAULT, 0, offset, sizeof(raw), raw) < 0)
+        TEST_ERROR;
+
+    if (H5Dclose(dset) < 0 || H5Tclose(dtype) < 0 || H5Pclose(dcpl) < 0 || H5Sclose(sid) < 0 ||
+        H5Fclose(file) < 0 || H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    if (NULL == (buf = slurp(NBIT_OFFSET_WRAP_FILE, &len)))
+        TEST_ERROR;
+    if ((cd_off = find_once(buf, len, cd_pattern, sizeof(cd_pattern))) == (size_t)-1)
+        TEST_ERROR;
+
+    /* precision (cd[6]) = 32 and offset (cd[7]) = 2^32 - 32 */
+    put_le(buf + cd_off + 24, 32, 4);
+    put_le(buf + cd_off + 28, 0xFFFFFFE0ULL, 4);
+    if (spew(NBIT_OFFSET_WRAP_FILE, buf, len) < 0)
+        TEST_ERROR;
+
+    free(buf);
+    return 0;
+
+error:
+    free(buf);
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Tclose(dtype);
+        H5Pclose(dcpl);
+        H5Sclose(sid);
+        H5Fclose(file);
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+/*-------------------------------------------------------------------------
  * Create a single Fletcher32-filtered float dataset, then set its one chunk's
  * stored size to 2 (smaller than the 4-byte checksum) to trigger the
  * checksum-length underflow.
@@ -451,11 +560,15 @@ main(void)
         fprintf(stderr, "failed to generate N-Bit parameter-walk file\n");
         return EXIT_FAILURE;
     }
+    if (create_nbit_offset_wrap_file() < 0) {
+        fprintf(stderr, "failed to generate N-Bit offset-wrap file\n");
+        return EXIT_FAILURE;
+    }
     if (create_fletcher32_file() < 0) {
         fprintf(stderr, "failed to generate Fletcher32 bad-filter file\n");
         return EXIT_FAILURE;
     }
-    printf("Generated %s, %s, %s, %s\n", NBIT_PARAMS_FILE, NBIT_DECOMPRESS_FILE, NBIT_PARMS_WALK_FILE,
-           FLETCHER32_FILE);
+    printf("Generated %s, %s, %s, %s, %s\n", NBIT_PARAMS_FILE, NBIT_DECOMPRESS_FILE, NBIT_PARMS_WALK_FILE,
+           NBIT_OFFSET_WRAP_FILE, FLETCHER32_FILE);
     return EXIT_SUCCESS;
 }
