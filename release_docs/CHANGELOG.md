@@ -81,6 +81,15 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # 🪲 Bug Fixes
 
+### Fixed scale-offset filter losing full-range 16-bit integer data
+
+   A chunk of signed 16-bit values spanning the full range of the type
+   (both -32768 and 32767) written through the scale-offset filter was
+   stored at the wrong precision and read back as incorrect values. The
+   full-range check now computes the span in the unsigned type, as
+   intended.
+
+
 ## Library
 
 ### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
