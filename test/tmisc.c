@@ -7262,10 +7262,12 @@ test_misc43(void)
     /* Output message about test being performed */
     MESSAGE(5, ("Testing free list block allocation with a size that overflows\n"));
 
+#ifndef H5_NO_BLK_FREE_LISTS
     /* (the error is on the error stack without an API call that clears or prints it) */
     blk = H5FL_BLK_MALLOC(misc43_blk, SIZE_MAX);
     CHECK_PTR_NULL(blk, "H5FL_BLK_MALLOC");
     H5Eclear2(H5E_DEFAULT);
+#endif
 
     /* A block of an ordinary size is still allocated */
     blk = H5FL_BLK_MALLOC(misc43_blk, (size_t)64);
