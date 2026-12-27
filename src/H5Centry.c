@@ -1848,12 +1848,34 @@ H5C__deserialize_prefetched_entry(H5F_t *f, H5C_t *cache_ptr, H5C_cache_entry_t 
      * the deserialized entry if appropriate.
      */
     assert(pf_entry_ptr->fd_parent_count == pf_entry_ptr->flush_dep_nparents);
+
+#ifndef NDEBUG
+    /* Sanity check -- verify that the address of each parent appears in
+     * pf_entry_ptr->fd_parent_addrs.  Must do a search, as the flush
+     * dependencies of a prefetched entry are destroyed and created again
+     * when one of its parents is deserialized, so
+     * pf_entry_ptr->fd_parent_addrs and pf_entry_ptr->flush_dep_parent
+     * can list parents in different order.
+     */
+    for (i = 0; i < (int)(pf_entry_ptr->fd_parent_count); i++) {
+        bool found = false;
+
+        assert(pf_entry_ptr->flush_dep_parent);
+        assert(pf_entry_ptr->flush_dep_parent[i]);
+        assert(pf_entry_ptr->fd_parent_addrs);
+
+        for (unsigned u = 0; u < pf_entry_ptr->fd_parent_count && !found; u++)
+            if (pf_entry_ptr->flush_dep_parent[i]->addr == pf_entry_ptr->fd_parent_addrs[u])
+                found = true;
+        assert(found);
+    } /* end for */
+#endif
+
     for (i = (int)(pf_entry_ptr->fd_parent_count) - 1; i >= 0; i--) {
         assert(pf_entry_ptr->flush_dep_parent);
         assert(pf_entry_ptr->flush_dep_parent[i]);
         assert(pf_entry_ptr->flush_dep_parent[i]->flush_dep_nchildren > 0);
         assert(pf_entry_ptr->fd_parent_addrs);
-        assert(pf_entry_ptr->flush_dep_parent[i]->addr == pf_entry_ptr->fd_parent_addrs[i]);
 
         if (H5C_destroy_flush_dependency(pf_entry_ptr->flush_dep_parent[i], pf_entry_ptr) < 0)
             HGOTO_ERROR(H5E_CACHE, H5E_CANTUNDEPEND, FAIL, "can't destroy pf entry parent flush dependency");
