@@ -2718,7 +2718,7 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
     bool               is_fd_parent = false;
     bool               is_fd_child  = false;
 #ifndef NDEBUG /* only used in assertions */
-    bool               in_lru       = false;
+    bool in_lru = false;
 #endif
     uint16_t           tmp_u16;
     uint8_t            byte;
