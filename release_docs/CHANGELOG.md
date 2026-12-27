@@ -97,6 +97,16 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    See also GitHub issues #578 and #583.
 
+### Fixed use of uninitialized records when a v2 B-tree node is pointed to more than once
+
+   The number of records that a v2 B-tree node pointer has for its node was only checked
+   when the node was loaded from the file. In a corrupted file where two node pointers
+   point to the same node with different numbers of records, the node is in the metadata
+   cache when the second one is followed. The library then used the number of records in
+   that node pointer, and could use memory after the records of the node as records. The
+   number of records, and the depth for internal nodes, are now also checked for a node
+   that is in the metadata cache.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened

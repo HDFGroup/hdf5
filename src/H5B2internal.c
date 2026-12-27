@@ -204,6 +204,18 @@ H5B2__protect_internal(H5B2_hdr_t *hdr, void *parent, H5B2_node_ptr_t *node_ptr,
         (internal = (H5B2_internal_t *)H5AC_protect(hdr->f, H5AC_BT2_INT, node_ptr->addr, &udata, flags)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to protect B-tree internal node");
 
+    /* An internal node doesn't store its number of records and its depth, it gets those from
+     * the node pointer and the depth that it's used at when it's loaded. A node that was in the
+     * cache already can have been loaded for another node pointer, so check that it has the
+     * number of records that this node pointer has, and the depth that it's used at now.
+     */
+    if (internal->nrec != node_ptr->node_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "number of records in v2 B-tree internal node doesn't match its node pointer");
+    if (internal->depth != depth)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "depth of v2 B-tree internal node doesn't match the depth it's used at");
+
     /* Create top proxy, if it doesn't exist */
     if (hdr->top_proxy && NULL == internal->top_proxy) {
         /* Add internal node as child of 'top' proxy */

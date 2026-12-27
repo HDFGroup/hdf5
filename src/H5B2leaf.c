@@ -188,6 +188,14 @@ H5B2__protect_leaf(H5B2_hdr_t *hdr, void *parent, H5B2_node_ptr_t *node_ptr, boo
     if (NULL == (leaf = (H5B2_leaf_t *)H5AC_protect(hdr->f, H5AC_BT2_LEAF, node_ptr->addr, &udata, flags)))
         HGOTO_ERROR(H5E_BTREE, H5E_CANTPROTECT, NULL, "unable to protect B-tree leaf node");
 
+    /* A leaf node doesn't store its number of records, it gets that from the node pointer when
+     * it's loaded. A node that was in the cache already can have been loaded for another node
+     * pointer, so check that it has the number of records that this node pointer has.
+     */
+    if (leaf->nrec != node_ptr->node_nrec)
+        HGOTO_ERROR(H5E_BTREE, H5E_BADVALUE, NULL,
+                    "number of records in v2 B-tree leaf node doesn't match its node pointer");
+
     /* Create top proxy, if it doesn't exist */
     if (hdr->top_proxy && NULL == leaf->top_proxy) {
         /* Add leaf node as child of 'top' proxy */
