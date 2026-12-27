@@ -181,6 +181,10 @@ Fixes GitHub issue #6757.
 
    The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
 
+### Fixed a heap buffer overflow when loading a metadata cache image from a file with small addresses
+
+   When a metadata cache image was loaded, the array holding the addresses of an entry's flush dependency parents was sized with the file's address size instead of the size of an address in memory. For files created with addresses smaller than 8 bytes (see `H5Pset_sizes()`), the library wrote past the end of that array when the file was opened. The array is now sized correctly, and a cache image entry whose flush dependency parent count doesn't agree with its flags is now rejected.
+
 ### Fixed conversion of small negative floating-point values to signed integers
 
    The software floating-point to integer conversion, used for example for big-endian

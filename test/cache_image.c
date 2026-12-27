@@ -53,6 +53,7 @@ static unsigned cache_image_api_error_check_4(bool single_file_vfd);
 
 static unsigned get_free_sections_test(bool single_file_vfd);
 static unsigned evict_on_close_test(bool single_file_vfd);
+static unsigned small_addr_size_test(bool single_file_vfd);
 
 /****************************************************************************/
 /***************************** Utility Functions ****************************/
@@ -7745,6 +7746,188 @@ evict_on_close_test(bool H5_ATTR_PARALLEL_UNUSED single_file_vfd)
 } /* evict_on_close_test() */
 
 /*-------------------------------------------------------------------------
+ * Function:    small_addr_size_test()
+ *
+ * Purpose:     Verify that a cache image can be loaded from a file whose
+ *              addresses are smaller than haddr_t.
+ *
+ *              The addresses of an entry's flush dependency parents are
+ *              stored in the image with the file's address size, but are
+ *              held in memory as an array of haddr_t.  That array used to
+ *              be sized with the file's address size, so loading the
+ *              image wrote past the end of it.
+ *
+ *              The test is set up as follows:
+ *
+ *              1) Create a HDF5 file with 4 byte addresses and a cache
+ *                 image requested.
+ *
+ *              2) Create and write a chunked dataset with an unlimited
+ *                 dimension.  Its chunk index is an extensible array,
+ *                 whose cache entries have flush dependency parents.
+ *
+ *              3) Close the file.
+ *
+ *              4) Open the file read only, and verify the dataset.
+ *                 This loads the cache image.
+ *
+ *              5) Close and delete the file.
+ *
+ * Return:      0 on success, 1 on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+#define SMALL_ADDR_DSET_SIZE 64
+
+static unsigned
+small_addr_size_test(bool single_file_vfd)
+{
+    H5AC_cache_image_config_t cache_image_config = {H5AC__CURR_CACHE_IMAGE_CONFIG_VERSION, true, false,
+                                                    H5AC__CACHE_IMAGE__ENTRY_AGEOUT__NONE};
+    char                      filename[512];
+    hid_t                     fcpl_id    = H5I_INVALID_HID;
+    hid_t                     fapl_id    = H5I_INVALID_HID;
+    hid_t                     file_id    = H5I_INVALID_HID;
+    hid_t                     space_id   = H5I_INVALID_HID;
+    hid_t                     dcpl_id    = H5I_INVALID_HID;
+    hid_t                     dset_id    = H5I_INVALID_HID;
+    hsize_t                   dims[1]    = {SMALL_ADDR_DSET_SIZE};
+    hsize_t                   maxdims[1] = {H5S_UNLIMITED};
+    hsize_t                   chunk[1]   = {4};
+    int                       wdata[SMALL_ADDR_DSET_SIZE];
+    int                       rdata[SMALL_ADDR_DSET_SIZE];
+    int                       i;
+
+    TESTING("Cache image in a file with small addresses");
+
+    /* Check for VFD that is a single file */
+    if (!single_file_vfd) {
+        SKIPPED();
+        puts("    Cache image not supported with the current VFD.");
+        return 0;
+    }
+
+    pass = true;
+
+    for (i = 0; i < SMALL_ADDR_DSET_SIZE; i++) {
+        wdata[i] = i;
+        rdata[i] = -1;
+    }
+
+    /* setup the file name */
+    if (pass) {
+        if (h5_fixname(FILENAMES[0], H5P_DEFAULT, filename, sizeof(filename)) == NULL) {
+            pass         = false;
+            failure_mssg = "h5_fixname() failed.\n";
+        }
+    }
+
+    /* 1) Create a HDF5 file with 4 byte addresses and a cache image
+     *    requested.
+     */
+    if (pass) {
+        if ((fcpl_id = H5Pcreate(H5P_FILE_CREATE)) < 0 || H5Pset_sizes(fcpl_id, 4, 8) < 0) {
+            pass         = false;
+            failure_mssg = "can't set up FCPL.\n";
+        }
+    }
+
+    if (pass) {
+        if ((fapl_id = H5Pcreate(H5P_FILE_ACCESS)) < 0 ||
+            H5Pset_libver_bounds(fapl_id, H5F_LIBVER_LATEST, H5F_LIBVER_LATEST) < 0 ||
+            H5Pset_mdc_image_config(fapl_id, &cache_image_config) < 0) {
+            pass         = false;
+            failure_mssg = "can't set up FAPL.\n";
+        }
+    }
+
+    if (pass) {
+        if ((file_id = H5Fcreate(filename, H5F_ACC_TRUNC, fcpl_id, fapl_id)) < 0) {
+            pass         = false;
+            failure_mssg = "H5Fcreate() failed.\n";
+        }
+    }
+
+    /* 2) Create and write a chunked dataset with an unlimited dimension. */
+    if (pass) {
+        if ((space_id = H5Screate_simple(1, dims, maxdims)) < 0 ||
+            (dcpl_id = H5Pcreate(H5P_DATASET_CREATE)) < 0 || H5Pset_chunk(dcpl_id, 1, chunk) < 0) {
+            pass         = false;
+            failure_mssg = "can't set up dataset creation.\n";
+        }
+    }
+
+    if (pass) {
+        if ((dset_id = H5Dcreate2(file_id, "dset", H5T_NATIVE_INT, space_id, H5P_DEFAULT, dcpl_id,
+                                  H5P_DEFAULT)) < 0 ||
+            H5Dwrite(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wdata) < 0) {
+            pass         = false;
+            failure_mssg = "can't create and write dataset.\n";
+        }
+    }
+
+    /* 3) Close the file. */
+    if (pass) {
+        if (H5Dclose(dset_id) < 0 || H5Pclose(dcpl_id) < 0 || H5Sclose(space_id) < 0 ||
+            H5Pclose(fapl_id) < 0 || H5Pclose(fcpl_id) < 0 || H5Fclose(file_id) < 0) {
+            pass         = false;
+            failure_mssg = "can't close file after create.\n";
+        }
+    }
+
+    /* 4) Open the file read only, and verify the dataset. */
+    if (pass) {
+        if ((file_id = H5Fopen(filename, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
+            pass         = false;
+            failure_mssg = "H5Fopen() failed.\n";
+        }
+    }
+
+    if (pass) {
+        if ((dset_id = H5Dopen2(file_id, "dset", H5P_DEFAULT)) < 0 ||
+            H5Dread(dset_id, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rdata) < 0) {
+            pass         = false;
+            failure_mssg = "can't open and read dataset.\n";
+        }
+    }
+
+    if (pass) {
+        if (memcmp(wdata, rdata, sizeof(wdata)) != 0) {
+            pass         = false;
+            failure_mssg = "dataset contents don't match.\n";
+        }
+    }
+
+    /* 5) Close and delete the file. */
+    if (pass) {
+        if (H5Dclose(dset_id) < 0 || H5Fclose(file_id) < 0) {
+            pass         = false;
+            failure_mssg = "can't close file after read.\n";
+        }
+    }
+
+    if (pass) {
+        if (HDremove(filename) < 0) {
+            pass         = false;
+            failure_mssg = "HDremove() failed.\n";
+        }
+    }
+
+    if (pass) {
+        PASSED();
+    }
+    else {
+        H5_FAILED();
+    }
+
+    if (!pass)
+        fprintf(stdout, "%s: failure_mssg = \"%s\".\n", __func__, failure_mssg);
+
+    return !pass;
+
+} /* small_addr_size_test() */
+
+/*-------------------------------------------------------------------------
  * Function:    main
  *
  * Purpose:     Run tests on the cache code contained in H5C.c
@@ -7799,6 +7982,7 @@ main(void)
 
     nerrs += get_free_sections_test(single_file_vfd);
     nerrs += evict_on_close_test(single_file_vfd);
+    nerrs += small_addr_size_test(single_file_vfd);
 
     return (nerrs > 0);
 
