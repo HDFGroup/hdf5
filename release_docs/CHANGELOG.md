@@ -83,6 +83,20 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Fixed silent data corruption in the onion VFD when modifying many pages
+
+   When a file was opened for writing with the onion virtual file driver, the
+   in-memory index of modified pages could lose track of a page as the index
+   grew. This could happen when 512 or more pages were modified before the file
+   was closed, depending on which pages were modified. Reads of a lost page could
+   return old data without an error, and later partial writes to it could discard
+   earlier changes. The incorrect data could then be saved in the new revision.
+
+   The index now keeps track of all modified pages as it grows. This fix does not
+   repair revisions that were already written with incorrect data.
+
+   Fixes GitHub issue #7061
+
 ### Fixed a division by zero when opening a chunked dataset with a zero-sized chunk dimension
 
    `H5D__chunk_set_info_real()` computed the number of chunks in each dimension by dividing

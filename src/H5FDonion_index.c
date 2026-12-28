@@ -413,8 +413,8 @@ H5FD__onion_revision_index_resize(H5FD_onion_revision_index_t *rix)
                 new_n_keys_populated++;
             }
             else {
-                node->next   = new_table[i];
-                new_table[i] = node;
+                node->next     = new_table[key];
+                new_table[key] = node;
             }
         }
     }
