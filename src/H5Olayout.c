@@ -196,9 +196,8 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
             }
 
             /* Compute chunk size */
-            mesg->u.chunk.size = mesg->u.chunk.dim[0];
-            for (unsigned u = 1; u < ndims; u++)
-                mesg->u.chunk.size *= mesg->u.chunk.dim[u];
+            if (H5D__chunk_calc_size(mesg->u.chunk.dim, ndims, &mesg->u.chunk.size) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_BADRANGE, NULL, "can't compute chunk size");
         }
 
         if (mesg->type == H5D_COMPACT) {
@@ -312,9 +311,8 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
                     }
 
                     /* Compute chunk size */
-                    mesg->u.chunk.size = mesg->u.chunk.dim[0];
-                    for (unsigned u = 1; u < mesg->u.chunk.ndims; u++)
-                        mesg->u.chunk.size *= mesg->u.chunk.dim[u];
+                    if (H5D__chunk_calc_size(mesg->u.chunk.dim, mesg->u.chunk.ndims, &mesg->u.chunk.size) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_BADRANGE, NULL, "can't compute chunk size");
 
                     /* Set the chunk operations
                      * (Only "btree" indexing type supported with v3 of message format)
@@ -369,9 +367,8 @@ H5O__layout_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNU
                     }
 
                     /* Compute chunk size */
-                    mesg->u.chunk.size = mesg->u.chunk.dim[0];
-                    for (unsigned u = 1; u < mesg->u.chunk.ndims; u++)
-                        mesg->u.chunk.size *= mesg->u.chunk.dim[u];
+                    if (H5D__chunk_calc_size(mesg->u.chunk.dim, mesg->u.chunk.ndims, &mesg->u.chunk.size) < 0)
+                        HGOTO_ERROR(H5E_OHDR, H5E_BADRANGE, NULL, "can't compute chunk size");
 
                     /* Chunk index type */
                     if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)

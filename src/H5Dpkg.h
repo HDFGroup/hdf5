@@ -757,6 +757,7 @@ H5_DLL herr_t H5D__contig_check(const H5F_t *f, const H5O_layout_t *layout, cons
 H5_DLL htri_t H5D__chunk_cacheable(const H5D_io_info_t *io_info, H5D_dset_io_info_t *dset_info,
                                    const hsize_t *scaled, haddr_t caddr, bool write_op);
 H5_DLL herr_t H5D__chunk_create(const H5D_t *dset /*in,out*/);
+H5_DLL herr_t H5D__chunk_calc_size(const hsize_t *dim, unsigned ndims, hsize_t *chunk_size);
 H5_DLL herr_t H5D__chunk_set_info(const H5D_t *dset);
 H5_DLL bool   H5D__chunk_is_space_alloc(const H5O_storage_t *storage);
 H5_DLL bool   H5D__chunk_is_data_cached(const H5D_shared_t *shared_dset);

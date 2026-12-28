@@ -181,6 +181,12 @@ Fixes GitHub issue #6757.
 
    The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
 
+### Fixed out-of-bounds chunk I/O when the size of a chunk overflows
+
+   The size of a chunk in bytes is the product of the chunk dimensions and the datatype size, and was computed without checking for overflow. With chunk dimensions whose product doesn't fit in 64 bits the size wrapped around to a small value, and chunk buffers of that size were then used for I/O on the much larger chunks that the dimensions describe, reading or writing memory outside the buffers. The dimensions could come from the layout message of a corrupted file, or from `H5Pset_chunk()` for a dataset with unlimited dimensions.
+
+   The overflow is now detected, and opening or creating such a dataset fails.
+
 ### Fixed conversion of small negative floating-point values to signed integers
 
    The software floating-point to integer conversion, used for example for big-endian

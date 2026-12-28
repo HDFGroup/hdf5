@@ -8715,6 +8715,211 @@ error:
 } /* end test_chunk_dims_mismatch() */
 
 /*-------------------------------------------------------------------------
+ * Function: chunk_size_err_cb / chunk_size_error_found
+ *
+ * Purpose: Check whether the current error stack holds the error for a
+ *          chunk size that doesn't fit in an hsize_t.
+ *
+ * Return: true if it does, false otherwise
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+chunk_size_err_cb(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *op_data)
+{
+    if (err->desc && strstr(err->desc, "chunk size too big to fit in hsize_t"))
+        *(bool *)op_data = true;
+
+    return 0;
+} /* end chunk_size_err_cb() */
+
+static bool
+chunk_size_error_found(void)
+{
+    hid_t estack = H5I_INVALID_HID;
+    bool  found  = false;
+
+    if ((estack = H5Eget_current_stack()) < 0)
+        return false;
+    if (H5Ewalk2(estack, H5E_WALK_DOWNWARD, chunk_size_err_cb, &found) < 0)
+        found = false;
+    H5Eclose_stack(estack);
+
+    return found;
+} /* end chunk_size_error_found() */
+
+/*-------------------------------------------------------------------------
+ * Function: test_chunk_size_overflow_file
+ *
+ * Purpose: Test that a malformed file with chunk dimensions whose product
+ *          doesn't fit in 64 bits is rejected when the dataset is opened.
+ *          If it's accepted, the size of a chunk wraps around to a few
+ *          bytes, and chunk buffers of that size are used for I/O on the
+ *          much larger chunks that the dimensions describe.
+ *
+ * Return: Success: 0
+ *         Failure: -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_chunk_size_overflow_file(void)
+{
+    hid_t       fid       = H5I_INVALID_HID;
+    hid_t       did       = H5I_INVALID_HID;
+    bool        rejected  = false;
+    const char *data_file = H5_get_srcdir_filename("bad_chunk_size.h5");
+
+    TESTING("rejection of chunk dimensions with a product that overflows");
+
+    if ((fid = H5Fopen(data_file, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0) {
+        printf("    Could not open file %s. Try setting $srcdir to point at the "
+               "source directory of the test suite\n",
+               data_file);
+        goto error;
+    }
+
+    /* Opening the dataset must fail cleanly */
+    H5E_BEGIN_TRY
+    {
+        did = H5Dopen2(fid, "dset", H5P_DEFAULT);
+        if (did < 0)
+            rejected = chunk_size_error_found();
+    }
+    H5E_END_TRY
+
+    if (did >= 0) {
+        H5_FAILED();
+        puts("    Opening a dataset with an overflowing chunk size should have failed.");
+        goto error;
+    }
+    if (!rejected) {
+        H5_FAILED();
+        puts("    The dataset wasn't rejected for its chunk size.");
+        goto error;
+    }
+
+    if (H5Fclose(fid) < 0)
+        FAIL_STACK_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(did);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+    return FAIL;
+} /* end test_chunk_size_overflow_file() */
+
+/*-------------------------------------------------------------------------
+ * Function: test_chunk_size_overflow_create
+ *
+ * Purpose: Test that a dataset can't be created with chunk dimensions
+ *          whose product with the datatype size doesn't fit in 64 bits.
+ *
+ * Return: Success: 0
+ *         Failure: -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_chunk_size_overflow_create(hid_t file)
+{
+    hid_t   sid        = H5I_INVALID_HID;
+    hid_t   dcpl       = H5I_INVALID_HID;
+    hid_t   did        = H5I_INVALID_HID;
+    hsize_t dims[2]    = {1, 1};
+    hsize_t maxdims[2] = {H5S_UNLIMITED, H5S_UNLIMITED};
+    hsize_t chunk[2];
+    bool    rejected = false;
+    htri_t  exists;
+
+    TESTING("creating a dataset with a chunk size that overflows");
+
+    if ((sid = H5Screate_simple(2, dims, maxdims)) < 0)
+        FAIL_STACK_ERROR;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        FAIL_STACK_ERROR;
+
+    /* (2^62 + 1) * 1 elements of 4 bytes is 2^64 + 4 bytes, which wraps around to 4 */
+    chunk[0] = ((hsize_t)1 << 62) + 1;
+    chunk[1] = 1;
+    if (H5Pset_chunk(dcpl, 2, chunk) < 0)
+        FAIL_STACK_ERROR;
+
+    H5E_BEGIN_TRY
+    {
+        did = H5Dcreate2(file, "chunk_size_overflow", H5T_STD_I32LE, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+        if (did < 0)
+            rejected = chunk_size_error_found();
+    }
+    H5E_END_TRY
+
+    if (did >= 0) {
+        H5_FAILED();
+        puts("    Creating a dataset with an overflowing chunk size should have failed.");
+        goto error;
+    }
+    if (!rejected) {
+        H5_FAILED();
+        puts("    The dataset wasn't rejected for its chunk size.");
+        goto error;
+    }
+
+    /* The failed call must not leave a dataset behind */
+    if ((exists = H5Lexists(file, "chunk_size_overflow", H5P_DEFAULT)) < 0)
+        FAIL_STACK_ERROR;
+    if (exists)
+        TEST_ERROR;
+
+    /* The largest chunk size that fits is not rejected for its size */
+    chunk[0] = (hsize_t)1 << 62;
+    if (H5Pset_chunk(dcpl, 2, chunk) < 0)
+        FAIL_STACK_ERROR;
+    rejected = false;
+    H5E_BEGIN_TRY
+    {
+        did = H5Dcreate2(file, "chunk_size_overflow", H5T_STD_I16LE, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT);
+        if (did < 0)
+            rejected = chunk_size_error_found();
+    }
+    H5E_END_TRY
+    if (rejected)
+        TEST_ERROR;
+    if (did >= 0) {
+        if (H5Dclose(did) < 0)
+            FAIL_STACK_ERROR;
+        did = H5I_INVALID_HID;
+        if (H5Ldelete(file, "chunk_size_overflow", H5P_DEFAULT) < 0)
+            FAIL_STACK_ERROR;
+    }
+
+    if (H5Pclose(dcpl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Sclose(sid) < 0)
+        FAIL_STACK_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(did);
+        H5Pclose(dcpl);
+        H5Sclose(sid);
+    }
+    H5E_END_TRY
+    return FAIL;
+} /* end test_chunk_size_overflow_create() */
+
+/*-------------------------------------------------------------------------
  * Function: test_filter_bad_params
  *
  * Purpose: Reads datasets from crafted files whose filter metadata has been
@@ -22798,7 +23003,9 @@ main(void)
                     if (driver_is_default_compatible) {
                         nerrors += (test_filters_endianess() < 0 ? 1 : 0);
                         nerrors += (test_chunk_dims_mismatch() < 0 ? 1 : 0);
+                        nerrors += (test_chunk_size_overflow_file() < 0 ? 1 : 0);
                     }
+                    nerrors += (test_chunk_size_overflow_create(file) < 0 ? 1 : 0);
 
                     nerrors += (test_zero_dims(file) < 0 ? 1 : 0);
                     nerrors += (test_missing_chunk(file) < 0 ? 1 : 0);
