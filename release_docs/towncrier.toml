@@ -24,7 +24,7 @@ ignore = ["README.md"]
 # Component directories under release_docs/changes/, in rendering order
 [[tool.towncrier.section]]
 name = "Configuration"
-path = "configuration"
+path = "config"
 
 [[tool.towncrier.section]]
 name = "Library"
@@ -35,12 +35,20 @@ name = "Parallel Library"
 path = "parallel"
 
 [[tool.towncrier.section]]
+name = "C++ Library"
+path = "cxx"
+
+[[tool.towncrier.section]]
+name = "C++ APIs"
+path = "cxx-apis"
+
+[[tool.towncrier.section]]
 name = "Fortran Library"
 path = "fortran"
 
 [[tool.towncrier.section]]
-name = "C++ Library"
-path = "cxx"
+name = "Fortran APIs"
+path = "fortran-apis"
 
 [[tool.towncrier.section]]
 name = "Java Library"
@@ -51,12 +59,36 @@ name = "High-Level Library"
 path = "hl"
 
 [[tool.towncrier.section]]
-name = "Tools"
-path = "tools"
+name = "High-Level APIs"
+path = "hl-apis"
+
+[[tool.towncrier.section]]
+name = "C Packet Table APIs"
+path = "c-packet-apis"
+
+[[tool.towncrier.section]]
+name = "Fortran High-Level APIs"
+path = "fortran-hl-apis"
+
+[[tool.towncrier.section]]
+name = "F90 APIs"
+path = "f90-apis"
+
+[[tool.towncrier.section]]
+name = "Internal header file"
+path = "internal-header"
 
 [[tool.towncrier.section]]
 name = "Documentation"
-path = "documentation"
+path = "docs"
+
+[[tool.towncrier.section]]
+name = "Performance"
+path = "perf"
+
+[[tool.towncrier.section]]
+name = "Tools"
+path = "tools"
 
 [[tool.towncrier.section]]
 name = "Testing"

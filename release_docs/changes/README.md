@@ -15,19 +15,6 @@ maintained by hand.
 
 Contributors only add a Markdown file; towncrier is not needed to write one.
 
-Note!  Several more specific CHANGELOG headings have been consolidated into 
-corresponding general headings.  The fragment for entries that may have
-appeared under the heading in the first column should go in the directory
-in the second column, and will appear under the heading in the third column.  
-
-    High-Level APIs          ==>  hl               High-Level Library
-    C Packet Table API       ==>  hl               High-Level Library
-    Fortran API              ==>  fortran          Fortran Library
-    Fortran High-Level APIs  ==>  fortran          Fortran Library
-    F90 APIs                 ==>  fortran          Fortran Library
-    C++ APIs                 ==>  cxx              C++ Library
-    Performance              ==>  the affected component
-
 ## Where a fragment goes
 
 ```
@@ -36,18 +23,26 @@ release_docs/changes/<component>/<issue#>.<type>.md
 
 `<component>` is one of:
 
-| Directory       | Rendered heading   |
-|-----------------|--------------------|
-| `configuration` | Configuration      |
-| `library`       | Library            |
-| `parallel`      | Parallel Library   |
-| `fortran`       | Fortran Library    |
-| `cxx`           | C++ Library        |
-| `java`          | Java Library       |
-| `hl`            | High-Level Library |
-| `tools`         | Tools              |
-| `documentation` | Documentation      |
-| `testing`       | Testing            |
+| Directory         | Rendered heading        |
+|-------------------|-------------------------|
+| `config`          | Configuration           |
+| `library`         | Library                 |
+| `parallel`        | Parallel Library        |
+| `cxx`             | C++ Library             |
+| `cxx-apis`        | C++ APIs                |
+| `fortran`         | Fortran Library         |
+| `fortran-apis`    | Fortran APIs            |
+| `java`            | Java Library            |
+| `hl`              | High-Level Library      |
+| `hl-apis`         | High-Level APIs         |
+| `c-packet-apis`   | C Packet Table APIs     |
+| `fortran-hl-apis` | Fortran High-Level APIs |
+| `f90-apis`        | F90 APIs                |
+| `internal-header` | Internal header file    |
+| `docs`            | Documentation           |
+| `perf`            | Performance             |
+| `tools`           | Tools                   |
+| `testing`         | Testing                 |
 
 `<type>` is one of:
 
