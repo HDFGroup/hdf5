@@ -161,6 +161,30 @@ sudo apt install libhdf5-dev hdf5-tools
 Open MPI 5 packages are not available on openSUSE Leap 15.6 and 15.7, which
 don't ship Open MPI 5.
 
+## Fortran modules
+
+The Fortran interface on each distribution is built with that
+distribution's own system `gfortran`. For example, HDF5 2.3.0 is built with
+GCC 7.5 on openSUSE Leap 15.6, GCC 11.5 on AlmaLinux 9, GCC 14.2 on
+Debian 13 and GCC 16 on Fedora 44. Fortran `.mod` files can be read only by
+the compiler vendor that wrote them, and sometimes only by the same
+compiler version. Use the packaged modules with the `gfortran` from your
+distribution's package manager. To use another compiler, such as Intel
+`ifx`, NVIDIA HPC SDK, Cray or LLVM Flang, or a different `gfortran`, build
+HDF5 from source with that compiler.
+
+The serial modules are installed in:
+
+| Distribution | Directory |
+| --- | --- |
+| openSUSE | `/usr/include/mod/shared` |
+| Fedora, AlmaLinux, Rocky, RHEL | `/usr/lib64/gfortran/modules` |
+| Debian, Ubuntu | `/usr/include/hdf5/serial` |
+
+The parallel modules are installed in each distribution's directory for
+the MPI library, for example `/usr/lib64/gfortran/modules/mpich` on Fedora
+and `/usr/include/hdf5/mpich` on Debian.
+
 ## How these packages differ from other HDF5 downloads
 
 - **Source releases and the CMake-built binaries** on

@@ -32,6 +32,7 @@ set (H5_PUBLIC_HDRS
 IDE_GENERATED_PROPERTIES ("H5" "${H5_HDRS}" "${H5_SOURCES}" )
 
 set (H5_PRIVATE_HDRS
+    ${HDF5_SRC_DIR}/H5bcursor.h
     ${HDF5_SRC_DIR}/H5encode.h
     ${HDF5_SRC_DIR}/H5private.h
     ${HDF5_SRC_DIR}/H5timer.h
@@ -1257,8 +1258,9 @@ if (BUILD_STATIC_LIBS)
   target_compile_options(${HDF5_LIB_TARGET} PRIVATE "${HDF5_CMAKE_C_FLAGS}")
   target_compile_definitions(${HDF5_LIB_TARGET}
       PUBLIC
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )
@@ -1293,8 +1295,9 @@ if (BUILD_SHARED_LIBS)
   target_compile_definitions(${HDF5_LIBSH_TARGET}
       PUBLIC
           "H5_BUILT_AS_DYNAMIC_LIB"
-          ${HDF_EXTRA_C_FLAGS}
+          ${HDF_EXTRA_PUB_C_FLAGS}
       PRIVATE
+          ${HDF_EXTRA_PRIV_C_FLAGS}
           "$<$<BOOL:${HDF5_ENABLE_DEBUG_APIS}>:${HDF5_DEBUG_APIS}>"
           "$<$<CONFIG:Developer>:${HDF5_DEVELOPER_DEFS}>"
   )

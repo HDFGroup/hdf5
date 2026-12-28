@@ -158,7 +158,7 @@ jobs:
       - name: Install Dependencies (Linux)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: Install CMake
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
@@ -611,7 +611,7 @@ jobs:
       - name: Install Dependencies (Linux_intel)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: add oneAPI to env
         uses: fortran-lang/setup-fortran@0d5f20c1e84319e4c7da0a09888010d43f6c3f6b # v1.11.2
@@ -720,7 +720,7 @@ jobs:
       - name: Install Dependencies (Linux_clang)
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
 
       - name: check clang version
         shell: bash

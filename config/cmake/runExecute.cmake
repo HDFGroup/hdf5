@@ -76,6 +76,10 @@ endif ()
 if (TEST_LIBRARY_DIRECTORY) # Directory to add to PATH
   if (WIN32)
     set (ENV{PATH} "$ENV{PATH};${TEST_LIBRARY_DIRECTORY}")
+  elseif (CMAKE_HOST_SYSTEM_NAME MATCHES "CYGWIN")
+    # Cygwin loads DLLs through the Windows loader, which searches PATH
+    # (CYGWIN itself is not defined in CMake script mode)
+    set (ENV{PATH} "$ENV{PATH}:${TEST_LIBRARY_DIRECTORY}")
   elseif (APPLE)
     set (ENV{DYLD_LIBRARY_PATH} "$ENV{DYLD_LIBRARY_PATH}:${TEST_LIBRARY_DIRECTORY}")
   else ()
