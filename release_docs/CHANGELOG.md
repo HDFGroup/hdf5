@@ -114,6 +114,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    Fixes GitHub issue #5954
 
+### Fixed opening some files with a user block with the multi driver
+
+   Some valid files with a user block couldn't be opened if the address range for object
+   headers started close to the user block. The library compared the address of the
+   superblock extension, which is relative to the end of the user block, with an absolute
+   address. A stored end-of-file address that is inside the user block is now an error
+   instead of an assertion failure.
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened

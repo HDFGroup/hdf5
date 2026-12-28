@@ -2192,6 +2192,50 @@ test_multi_super_ext(void)
         TEST_ERROR;
 
     /*
+     * Valid file with a user block. The object headers start one user block
+     * after the superblock, so the relative address of the extension is less
+     * than the absolute EOF stored in the superblock.
+     */
+    if ((fcpl = H5Pcreate(H5P_FILE_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_userblock(fcpl, MULTI_EXT_USERBLOCK) < 0)
+        TEST_ERROR;
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               2 * MULTI_EXT_USERBLOCK)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, fcpl, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    /* Stored EOF that is inside the user block */
+    if (multi_ext_create(filename, fcpl, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_set_sblock_addr(super_name, MULTI_EXT_USERBLOCK, MULTI_EXT_SBLOCK_EOF_OFF,
+                                  MULTI_EXT_USERBLOCK - 1) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fcpl) < 0)
+        TEST_ERROR;
+
+    /*
+     * Valid file where the superblock exactly fills its address range, so the
+     * extension is located exactly at the stored EOF
+     */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               MULTI_EXT_SBLOCK_SIZE)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /*
      * File with large address ranges, opened with object headers in a range
      * that is too low and then one that is too high
      */

@@ -631,6 +631,10 @@ H5F__super_read(H5F_t *f, H5P_genplist_t *fa_plist, bool initial_read)
         f->shared->drvinfo = drvinfo;
     } /* end if */
 
+    /* The stored EOF is absolute, so it can't be less than the base address */
+    if (H5_addr_lt(udata.stored_eof, sblock->base_addr))
+        HGOTO_ERROR(H5E_FILE, H5E_BADVALUE, FAIL, "stored EOF is less than the base address");
+
     /* (Account for the stored EOA being absolute offset -NAF) */
     if (H5F__set_eoa(f, H5FD_MEM_DEFAULT, udata.stored_eof - sblock->base_addr) < 0)
         HGOTO_ERROR(H5E_FILE, H5E_CANTSET, FAIL, "unable to set end-of-address marker for file");
@@ -652,8 +656,10 @@ H5F__super_read(H5F_t *f, H5P_genplist_t *fa_plist, bool initial_read)
 
         /* Check for superblock extension being located "outside" the stored
          *      'eoa' value, which can occur with the split/multi VFD.
+         *      (The stored value is absolute, but the extension's address is
+         *      relative to the base address)
          */
-        if (H5_addr_gt(sblock->ext_addr, udata.stored_eof)) {
+        if (H5_addr_ge(sblock->ext_addr, udata.stored_eof - sblock->base_addr)) {
             haddr_t ohdr_eof; /* EOF for the object header memory type */
 
             /* The real EOA isn't known until the driver info message in the
