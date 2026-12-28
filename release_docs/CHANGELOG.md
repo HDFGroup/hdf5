@@ -97,6 +97,23 @@ We would like to thank the many HDF5 community members who contributed to this r
 
    See also GitHub issues #578 and #583.
 
+### Fixed assertion failures when opening corrupt or mismatched files with the multi driver
+
+   When opening a file, the library guessed how much of the address space it needed
+   to read the superblock extension. With the multi driver, the guess could fall
+   outside the address range for object headers, which caused an assertion failure in
+   debug builds. This happened when the file was corrupt, when the driver was configured
+   with a different address layout than the one used to create the file, and for valid
+   files with an object header range of 1024 bytes or less.
+
+   The library now uses the actual end of the object header file, and the multi driver
+   returns an error for an end-of-address value that is outside a member's range. The
+   end of the range is only checked once the address layout stored in the file is known,
+   so a file can still be opened with a different layout if the superblock and its
+   extension can be found.
+
+   Fixes GitHub issue #5954
+
 ### Fixed H5Drefresh() on virtual datasets forgetting printf gap and virtual view
 
 Fixed a bug where calling H5Drefresh() on a virtual dataset in a file opened

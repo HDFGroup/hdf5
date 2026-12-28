@@ -654,11 +654,22 @@ H5F__super_read(H5F_t *f, H5P_genplist_t *fa_plist, bool initial_read)
          *      'eoa' value, which can occur with the split/multi VFD.
          */
         if (H5_addr_gt(sblock->ext_addr, udata.stored_eof)) {
-            /* Set the 'eoa' for the object header memory type large enough
-             *  to give some room for a reasonably sized superblock extension.
-             *  (This is _rather_ a kludge -QAK)
+            haddr_t ohdr_eof; /* EOF for the object header memory type */
+
+            /* The real EOA isn't known until the driver info message in the
+             * extension has been decoded, so use the EOF for object headers
+             * as the bound for reading the extension.
              */
-            if (H5F__set_eoa(f, H5FD_MEM_OHDR, (haddr_t)(sblock->ext_addr + 1024)) < 0)
+            if (HADDR_UNDEF == (ohdr_eof = H5FD_get_eof(f->shared->lf, H5FD_MEM_OHDR)))
+                HGOTO_ERROR(H5E_FILE, H5E_CANTGET, FAIL, "unable to determine file size");
+
+            /* H5FD_get_eof() subtracts the base address, which wraps if the
+             * member file is empty
+             */
+            if (H5_addr_overflow(ohdr_eof, sblock->base_addr) || H5_addr_ge(sblock->ext_addr, ohdr_eof))
+                HGOTO_ERROR(H5E_FILE, H5E_BADVALUE, FAIL,
+                            "superblock extension address is past the end of the file");
+            if (H5F__set_eoa(f, H5FD_MEM_OHDR, ohdr_eof) < 0)
                 HGOTO_ERROR(H5E_FILE, H5E_CANTSET, FAIL, "unable to set end-of-address marker for file");
         } /* end if */
 

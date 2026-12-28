@@ -97,6 +97,11 @@ typedef struct H5FD_multi_t {
                                                    *have the EOA for the entire file. But it's
                                                    *meaningless for MULTI file.  We replaced it
                                                    *with the EOAs for individual files        */
+    bool ranges_known;                            /*whether the member address ranges are the
+                                                   *ones used by the file. When an existing file
+                                                   *is opened, they come from the fapl and might
+                                                   *not match the file until the driver info
+                                                   *stored in the file has been decoded        */
     unsigned flags;                               /*file open flags saved for debugging       */
     char    *name;                                /*name passed to H5Fopen or H5Fcreate       */
 } H5FD_multi_t;
@@ -853,6 +858,9 @@ H5FD_multi_sb_decode(H5FD_t *_file, const char *name, const unsigned char *buf)
     if (compute_next(file) < 0)
         H5Epush_ret(__func__, H5E_ERR_CLS, H5E_INTERNAL, H5E_BADVALUE, "compute_next() failed", -1);
 
+    /* The address ranges are now the ones used by the file */
+    file->ranges_known = true;
+
     /* Open all necessary files */
     if (open_members(file) < 0)
         H5Epush_ret(__func__, H5E_ERR_CLS, H5E_INTERNAL, H5E_BADVALUE, "open_members() failed", -1);
@@ -1059,7 +1067,11 @@ H5FD_multi_open(const char *name, unsigned flags, hid_t fapl_id, haddr_t maxaddr
     END_MEMBERS
     file->fa.relax = fa->relax;
     file->flags    = flags;
-    file->name     = my_strdup(name);
+
+    /* A new file uses the member addresses in the fapl */
+    file->ranges_known = (flags & (H5F_ACC_CREAT | H5F_ACC_TRUNC)) != 0;
+
+    file->name = my_strdup(name);
     if (close_fapl >= 0)
         if (H5Pclose(close_fapl) < 0)
             H5Epush_goto(__func__, H5E_ERR_CLS, H5E_FILE, H5E_CANTCLOSEOBJ, "can't close property list",
@@ -1389,8 +1401,16 @@ H5FD_multi_set_eoa(H5FD_t *_file, H5FD_mem_t type, haddr_t eoa)
         eoa > (file->memb_next[H5FD_MEM_SUPER] / 2))
         return 0;
 
-    assert(eoa >= file->fa.memb_addr[mmt]);
-    assert(eoa < file->memb_next[mmt]);
+    /* The EOA can come from a corrupt file, or from a file that doesn't match the
+     * member addresses in the fapl, so this has to be a run-time check. An EOA
+     * equal to memb_next is valid. It means that the member's address range is full.
+     *
+     * The end of the range isn't checked until the file's own address ranges are
+     * known. A valid file can have EOAs past the end of the ranges in the fapl.
+     */
+    if (eoa < file->fa.memb_addr[mmt] || (file->ranges_known && eoa > file->memb_next[mmt]))
+        H5Epush_ret(__func__, H5E_ERR_CLS, H5E_ARGS, H5E_BADRANGE,
+                    "EOA is outside the address range of the member file", -1);
 
     H5E_BEGIN_TRY
     {
