@@ -568,6 +568,8 @@ END SUBROUTINE test_obj_visit
 
 SUBROUTINE test_obj_info(total_error)
 
+  USE TH5_MISC_GEN
+
   IMPLICIT NONE
 
   INTEGER, INTENT(INOUT) :: total_error
@@ -587,6 +589,11 @@ SUBROUTINE test_obj_info(total_error)
   CHARACTER(LEN=6) :: GROUPNAME3  =    "group3"
   CHARACTER(LEN=5) :: DSETNAME    =    "/dset"
   CHARACTER(LEN=5) :: DSETNAME2   =    "dset2"
+
+  ! Check the native object info flags against the values of H5O_NATIVE_INFO_HDR and
+  ! H5O_NATIVE_INFO_META_SIZE in H5Opublic.h
+  CALL VERIFY("H5O_INFO_HDR_F", H5O_INFO_HDR_F, 8, total_error)
+  CALL VERIFY("H5O_INFO_META_SIZE_F", H5O_INFO_META_SIZE_F, 16, total_error)
 
   ! Create file with a group and a dataset containing an object reference to the group
   CALL h5fcreate_f("get_info.h5", H5F_ACC_TRUNC_F, fid, error)
