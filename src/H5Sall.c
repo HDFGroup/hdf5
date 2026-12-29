@@ -29,6 +29,9 @@
 #include "H5Spkg.h"      /* Dataspace functions                      */
 #include "H5VMprivate.h" /* Vector functions                         */
 
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                              */
+
 /****************/
 /* Local Macros */
 /****************/
@@ -47,7 +50,7 @@ static herr_t   H5S__all_release(H5S_t *space);
 static htri_t   H5S__all_is_valid(const H5S_t *space);
 static hssize_t H5S__all_serial_size(H5S_t *space);
 static herr_t   H5S__all_serialize(H5S_t *space, uint8_t **p);
-static herr_t   H5S__all_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip);
+static herr_t   H5S__all_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor);
 static herr_t   H5S__all_bounds(const H5S_t *space, hsize_t *start, hsize_t *end);
 static herr_t   H5S__all_offset(const H5S_t *space, hsize_t *off);
 static int      H5S__all_unlim_dim(const H5S_t *space);
@@ -606,11 +609,12 @@ H5S__all_serialize(H5S_t *space, uint8_t **p)
     Deserialize the current selection from a user-provided buffer.
  USAGE
     herr_t H5S_all_deserialize(space, p)
-        H5S_t **space;          IN/OUT: Dataspace pointer to place
-                                selection into
-        uint8 **p;              OUT: Pointer to buffer holding serialized
-                                selection.  Will be advanced to end of
-                                serialized selection.
+        H5S_t **space;              IN/OUT: Dataspace pointer to place
+                                    selection into
+        H5_bcursor_t *byte_cursor;  OUT: Pointer to byte cursor tracking
+                                    buffer holding serialized selection.
+                                    Will be advanced to end of serialized
+                                    selection.
  RETURNS
     Non-negative on success/Negative on failure
  DESCRIPTION
@@ -622,24 +626,18 @@ H5S__all_serialize(H5S_t *space, uint8_t **p)
  REVISION LOG
 --------------------------------------------------------------------------*/
 static herr_t
-H5S__all_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool skip)
+H5S__all_deserialize(H5S_t **space, H5_bcursor_t *byte_cursor)
 {
-    const uint8_t *p_end;
-    uint32_t       version;  /* Version number */
+    uint32_t version;        /* Version number */
     H5S_t *tmp_space = NULL; /* Pointer to actual dataspace to use, either *space or a newly allocated one */
     herr_t ret_value = SUCCEED; /* return value */
 
     FUNC_ENTER_PACKAGE
 
-    assert(p);
-    assert(*p);
+    assert(byte_cursor);
 
-    if (skip)
-        p_end = *p;
-    else if (p_size == 0)
+    if (0 == H5_bcursor_get_num_bytes(byte_cursor))
         HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "empty all selection buffer");
-    else
-        p_end = *p + p_size - 1; /* Pointer to last valid byte in buffer */
 
     /* As part of the efforts to push all selection-type specific coding
        to the callbacks, the coding for the allocation of a null dataspace
@@ -655,17 +653,14 @@ H5S__all_deserialize(H5S_t **space, const uint8_t **p, const size_t p_size, bool
         tmp_space = *space;
 
     /* Decode version */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *p, sizeof(uint32_t), p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding selection version");
-    UINT32DECODE(*p, version);
-
+    if (H5_bcursor_decode_u32(byte_cursor, &version) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
     if (version < H5S_ALL_VERSION_1 || version > H5S_ALL_VERSION_LATEST)
         HGOTO_ERROR(H5E_DATASPACE, H5E_BADVALUE, FAIL, "bad version number for all selection");
 
     /* Skip over the remainder of the header */
-    if (H5_IS_KNOWN_BUFFER_OVERFLOW(skip, *p, 8, p_end))
-        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding header");
-    *p += 8;
+    if (H5_bcursor_skip(byte_cursor, 8) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
     /* Change to "all" selection */
     if (H5S_select_all(tmp_space, true) < 0)

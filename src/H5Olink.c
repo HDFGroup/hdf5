@@ -31,8 +31,8 @@
 #include "H5Opkg.h"      /* Object headers			*/
 
 /* PRIVATE PROTOTYPES */
-static void *H5O__link_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags, size_t p_size,
-                              const uint8_t *p);
+static void  *H5O__link_decode(H5F_t *f, H5O_t *open_oh, unsigned mesg_flags, unsigned *ioflags,
+                               H5_bcursor_t *msg_byte_cursor);
 static herr_t H5O__link_encode(H5F_t *f, bool disable_shared, size_t H5_ATTR_UNUSED p_size, uint8_t *p,
                                const void *_mesg);
 static void  *H5O__link_copy(const void *_mesg, void *_dest);
@@ -103,22 +103,25 @@ H5FL_DEFINE_STATIC(H5O_link_t);
  */
 static void *
 H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSED mesg_flags,
-                 unsigned H5_ATTR_UNUSED *ioflags, size_t p_size, const uint8_t *p)
+                 unsigned H5_ATTR_UNUSED *ioflags, H5_bcursor_t *msg_byte_cursor)
 {
-    H5O_link_t    *lnk = NULL;                 /* Pointer to link message */
-    size_t         len = 0;                    /* Length of a string in the message */
-    unsigned char  link_flags;                 /* Flags for encoding link info */
-    const uint8_t *p_end     = p + p_size - 1; /* End of the p buffer */
-    void          *ret_value = NULL;
+    H5O_link_t   *lnk = NULL; /* Pointer to link message */
+    size_t        len = 0;    /* Length of a string in the message */
+    unsigned char link_flags; /* Flags for encoding link info */
+    uint64_t      tmp_u64;
+    uint32_t      tmp_u32;
+    uint16_t      tmp_u16;
+    uint8_t       byte;
+    void         *ret_value = NULL;
 
     FUNC_ENTER_PACKAGE
 
     assert(f);
-    assert(p);
+    assert(msg_byte_cursor);
 
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    if (*p++ != H5O_LINK_VERSION)
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (byte != H5O_LINK_VERSION)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad version number for message");
 
     /* Allocate space for message */
@@ -126,18 +129,18 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
 
     /* Get the encoding flags for the link */
-    if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    link_flags = *p++;
+    if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    link_flags = byte;
     if (link_flags & ~H5O_LINK_ALL_FLAGS)
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad flag value for message");
 
     /* Check for non-default link type */
     if (link_flags & H5O_LINK_STORE_LINK_TYPE) {
         /* Get the type of the link */
-        if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        lnk->type = (H5L_type_t)*p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        lnk->type = (H5L_type_t)byte;
         if (lnk->type < H5L_TYPE_HARD || lnk->type > H5L_TYPE_MAX)
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad link type");
     }
@@ -146,9 +149,8 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
 
     /* Get the link creation time from the file */
     if (link_flags & H5O_LINK_STORE_CORDER) {
-        if (H5_IS_BUFFER_OVERFLOW(p, 8, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        INT64DECODE(p, lnk->corder);
+        if (H5_bcursor_decode_i64(msg_byte_cursor, &lnk->corder) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
         lnk->corder_valid = true;
     }
     else {
@@ -159,9 +161,9 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
     /* Check for non-default name character set */
     if (link_flags & H5O_LINK_STORE_NAME_CSET) {
         /* Get the link name's character set */
-        if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-        lnk->cset = (H5T_cset_t)*p++;
+        if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+        lnk->cset = (H5T_cset_t)byte;
         if (lnk->cset < H5T_CSET_ASCII || lnk->cset > H5T_CSET_UTF8)
             HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "bad cset type");
     }
@@ -171,27 +173,27 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
     /* Get the length of the link's name */
     switch (link_flags & H5O_LINK_NAME_SIZE) {
         case 0: /* 1 byte size */
-            if (H5_IS_BUFFER_OVERFLOW(p, 1, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            len = *p++;
+            if (H5_bcursor_read(msg_byte_cursor, 1, &byte) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = byte;
             break;
 
         case 1: /* 2 byte size */
-            if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT16DECODE(p, len);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = tmp_u16;
             break;
 
         case 2: /* 4 byte size */
-            if (H5_IS_BUFFER_OVERFLOW(p, 4, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT32DECODE(p, len);
+            if (H5_bcursor_decode_u32(msg_byte_cursor, &tmp_u32) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = tmp_u32;
             break;
 
         case 3: /* 8 byte size */
-            if (H5_IS_BUFFER_OVERFLOW(p, 8, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT64DECODE(p, len);
+            if (H5_bcursor_decode_u64(msg_byte_cursor, &tmp_u64) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = tmp_u64;
             break;
 
         default:
@@ -201,38 +203,39 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
         HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "invalid name length");
 
     /* Get the link's name */
-    if (H5_IS_BUFFER_OVERFLOW(p, len, p_end))
-        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-    if (NULL == (lnk->name = (char *)H5MM_malloc(len + 1)))
+    if (!H5_bcursor_has_num_bytes(msg_byte_cursor, len))
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+    if (NULL == (lnk->name = H5MM_malloc(len + 1)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-    H5MM_memcpy(lnk->name, p, len);
+
+    if (H5_bcursor_read(msg_byte_cursor, len, lnk->name) < 0)
+        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     lnk->name[len] = '\0';
-    p += len;
 
     /* Get the appropriate information for each type of link */
     switch (lnk->type) {
         case H5L_TYPE_HARD:
             /* Get the address of the object the link points to */
-            if (H5_IS_BUFFER_OVERFLOW(p, H5F_sizeof_addr(f), p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            H5F_addr_decode(f, &p, &(lnk->u.hard.addr));
+            if (H5_bcursor_decode_file_addr(msg_byte_cursor, f, &(lnk->u.hard.addr)) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             break;
 
         case H5L_TYPE_SOFT:
             /* Get the link value */
-            if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT16DECODE(p, len);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = tmp_u16;
             if (len == 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "invalid link length");
 
-            if (H5_IS_BUFFER_OVERFLOW(p, len, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            if (NULL == (lnk->u.soft.name = (char *)H5MM_malloc((size_t)len + 1)))
+            if (!H5_bcursor_has_num_bytes(msg_byte_cursor, len))
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            if (NULL == (lnk->u.soft.name = H5MM_malloc(len + 1)))
                 HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-            H5MM_memcpy(lnk->u.soft.name, p, len);
+
+            if (H5_bcursor_read(msg_byte_cursor, len, lnk->u.soft.name) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             lnk->u.soft.name[len] = '\0';
-            p += len;
             break;
 
         /* User-defined links */
@@ -244,19 +247,21 @@ H5O__link_decode(H5F_t *f, H5O_t H5_ATTR_UNUSED *open_oh, unsigned H5_ATTR_UNUSE
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTLOAD, NULL, "unknown link type");
 
             /* A UD link.  Get the user-supplied data */
-            if (H5_IS_BUFFER_OVERFLOW(p, 2, p_end))
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-            UINT16DECODE(p, len);
+            if (H5_bcursor_decode_u16(msg_byte_cursor, &tmp_u16) < 0)
+                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+            len = tmp_u16;
+
             if (lnk->type == H5L_TYPE_EXTERNAL && len < 3)
                 HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "external link information length < 3");
             lnk->u.ud.size = len;
             if (len > 0) {
-                if (H5_IS_BUFFER_OVERFLOW(p, len, p_end))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of input buffer while decoding");
-                if (NULL == (lnk->u.ud.udata = H5MM_malloc((size_t)len)))
+                if (!H5_bcursor_has_num_bytes(msg_byte_cursor, len))
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
+                if (NULL == (lnk->u.ud.udata = H5MM_malloc(len)))
                     HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "memory allocation failed");
-                H5MM_memcpy(lnk->u.ud.udata, p, len);
-                p += len;
+
+                if (H5_bcursor_read(msg_byte_cursor, len, lnk->u.ud.udata) < 0)
+                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
             }
             else
                 lnk->u.ud.udata = NULL;

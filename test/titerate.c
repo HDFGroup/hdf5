@@ -1059,6 +1059,13 @@ test_links(hid_t fapl)
     CHECK(ret, FAIL, "H5Fclose");
 } /* test_links() */
 
+static herr_t
+test_corrupted_attnamelen_iter_op(hid_t H5_ATTR_UNUSED location_id, const char H5_ATTR_UNUSED *attr_name,
+                                  const H5A_info_t H5_ATTR_UNUSED *ainfo, void H5_ATTR_UNUSED *op_data)
+{
+    return H5_ITER_CONT;
+}
+
 /*-------------------------------------------------------------------------
  * Function:    find_err_msg_cb
  *
@@ -1111,7 +1118,7 @@ test_corrupted_attnamelen(void)
      *
      * FIXME: This is incredibly fragile!
      */
-    const char *err_message = "ran off end of input buffer while decoding";
+    const char *err_message = "ran off end of buffer while decoding";
 
     /* Output message about test being performed */
     MESSAGE(5, ("Testing the Handling of Corrupted Attribute's Name Length\n"));
@@ -1140,7 +1147,7 @@ test_corrupted_attnamelen(void)
 
     /* Call H5Aiterate2 to trigger the failure in HDFFV-10588.  Failure should
        occur in the decoding stage, so some arguments are not needed. */
-    err_status = H5Aiterate2(did, H5_INDEX_NAME, H5_ITER_INC, NULL, NULL, NULL);
+    err_status = H5Aiterate2(did, H5_INDEX_NAME, H5_ITER_INC, NULL, test_corrupted_attnamelen_iter_op, NULL);
     VERIFY(err_status, FAIL, "H5Aiterate2");
 
     /* Make sure the intended error was caught */
