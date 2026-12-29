@@ -311,6 +311,18 @@ SUBROUTINE test_testds(err)
      RETURN
   ENDIF
 
+  ! Test label where the size is too small but the string is longer,
+  ! the remainder must be blanks, with no C null terminator
+
+  label_len = 5
+  label = REPEAT('#', LEN(label))
+  CALL H5DSget_label_f(did, DIM2, label, label_len, err)
+  IF(err.LT.0.OR.label.NE."Label".OR.label_len.NE.7)THEN
+     err = FAILED
+     CALL write_test_status(err)
+     RETURN
+  ENDIF
+
   ! Test label where character length is exact
 
   label_len = 7
