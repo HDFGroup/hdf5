@@ -26,6 +26,7 @@ PROGRAM fortranlibtest_F03
 
   USE HDF5
   USE THDF5_F03
+  USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY : OUTPUT_UNIT
 
   IMPLICIT NONE
   INTEGER :: total_error = 0
@@ -194,6 +195,9 @@ PROGRAM fortranlibtest_F03
   WRITE(*, fmt = '(i4)', advance='NO') total_error
   WRITE(*, fmt = '(12a)' ) ' error(s) ! '
   WRITE(*,*) '                  ============================================  '
+  ! Some runtimes (e.g. gfortran on OpenBSD with libpthread loaded) lose
+  ! buffered output at exit, and ctest looks for the summary line above.
+  FLUSH(OUTPUT_UNIT)
 
   CALL h5close_f(error)
 

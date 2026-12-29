@@ -2960,7 +2960,7 @@ h5pset_fapl_multi_c(hid_t_f *prp_id, int_f *memb_map, hid_t_f *memb_fapl, _fcd m
         if (memb_addr[i] < 0)
             c_memb_addr[i] = HADDR_UNDEF;
         else
-            c_memb_addr[i] = (haddr_t)(((float)memb_addr[i]) * (tmp_max_addr));
+            c_memb_addr[i] = (haddr_t)(((long double)memb_addr[i]) * (tmp_max_addr));
     }
     /*
      *  Call  H5Pset_fapl_multi function
