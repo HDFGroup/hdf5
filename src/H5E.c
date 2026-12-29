@@ -565,9 +565,9 @@ H5Epush2(hid_t err_stack, const char *file, const char *func, unsigned line, hid
         va_started = true;
 
         /* Duplicate string information */
-        if (NULL == (tmp_file = strdup(file)))
+        if (NULL == (tmp_file = H5MM_strdup(file)))
             HGOTO_ERROR(H5E_ERROR, H5E_CANTALLOC, FAIL, "can't duplicate file string");
-        if (NULL == (tmp_func = strdup(func)))
+        if (NULL == (tmp_func = H5MM_strdup(func)))
             HGOTO_ERROR(H5E_ERROR, H5E_CANTALLOC, FAIL, "can't duplicate function string");
 
         /* Increment refcount on non-library IDs */
