@@ -38,6 +38,14 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # ⚠️ Breaking Changes
 
+### Earlier versions misread new quadruple-precision datasets written from Fortran
+
+   The Fortran datatype `H5T_NATIVE_FLOAT_128` is now the IEEE 754 binary128 type. Fortran
+   programs using an earlier version of HDF5 return wrong values, without an error, when they
+   read datasets created with the corrected type into a `REAL(16)` buffer. This version still
+   reads and writes datasets created by earlier versions. See
+   [the bug fix](#fixed-the-datatype-of-128-bit-reals-in-the-fortran-wrappers) for details.
+
 # 🪦 Deprecations
 
 # 🚀 New Features & Improvements
