@@ -210,14 +210,23 @@ static int without_hardware_g = 0;
         }                                                                                                    \
     } while (0)
 
+/* True for the exponents of the powers of two at the bounds of the integer
+ * types: 2^7, 2^8, 2^15, 2^16, 2^31, 2^32, 2^63 and 2^64
+ */
+#define IS_INT_BOUND_EXP(N)                                                                                  \
+    ((N) == 7 || (N) == 8 || (N) == 15 || (N) == 16 || (N) == 31 || (N) == 32 || (N) == 63 || (N) == 64)
+
 /* Allocate buffer and initialize it with floating-point normalized values.
- * It's for conversion test of floating-point as the source.
+ * It's for conversion test of floating-point as the source.  Besides powers
+ * of ten, the values include the powers of two at the integer types' bounds
+ * that TYPE can hold, since an integer type's maximum rounds up to one of
+ * them in a floating-point type with fewer mantissa bits.
  */
 #define INIT_FP_NORM(TYPE, SRC_MAX, SRC_MIN, SRC_MAX_10_EXP, SRC_MIN_10_EXP, SRC_SIZE, DST_SIZE, BUF, SAVED, \
                      NELMTS)                                                                                 \
     do {                                                                                                     \
         unsigned char *buf_p, *saved_p;                                                                      \
-        size_t         num_norm, factor, n;                                                                  \
+        size_t         num_norm, num_bound, factor, n;                                                       \
         TYPE           value1, value2;                                                                       \
         TYPE           multiply;                                                                             \
                                                                                                              \
@@ -243,10 +252,20 @@ static int without_hardware_g = 0;
          *instead of arithmetic operation to avoid any conversion*/                                          \
         num_norm >>= factor;                                                                                 \
                                                                                                              \
+        /*The number of powers of two at integer bounds that TYPE can hold*/                                 \
+        num_bound = 0;                                                                                       \
+        value1    = 1;                                                                                       \
+        for (n = 1; n <= 64; n++) {                                                                          \
+            value1 *= 2;                                                                                     \
+            if (IS_INT_BOUND_EXP(n) && value1 < SRC_MAX)                                                     \
+                num_bound++;                                                                                 \
+        }                                                                                                    \
+                                                                                                             \
         /*Total number of values*/                                                                           \
-        NELMTS = 2 *         /*both positive and negative*/                                                  \
-                 (num_norm + /*number of normalized values*/                                                 \
-                  1);        /*maximal normalized value*/                                                    \
+        NELMTS = 2 *          /*both positive and negative*/                                                 \
+                 (num_norm +  /*number of normalized values*/                                                \
+                  1 +         /*maximal normalized value*/                                                   \
+                  num_bound); /*powers of two at integer bounds*/                                            \
                                                                                                              \
         /* Allocate buffers */                                                                               \
         BUF   = (unsigned char *)aligned_malloc(NELMTS * MAX(SRC_SIZE, DST_SIZE));                           \
@@ -288,6 +307,23 @@ static int without_hardware_g = 0;
         memcpy(saved_p, &value2, SRC_SIZE);                                                                  \
         buf_p += SRC_SIZE;                                                                                   \
         saved_p += SRC_SIZE;                                                                                 \
+                                                                                                             \
+        /*Powers of two at integer bounds*/                                                                  \
+        value1 = 1;                                                                                          \
+        for (n = 1; n <= 64; n++) {                                                                          \
+            value1 *= 2;                                                                                     \
+            if (IS_INT_BOUND_EXP(n) && value1 < SRC_MAX) {                                                   \
+                value2 = -value1;                                                                            \
+                memcpy(buf_p, &value1, SRC_SIZE);                                                            \
+                memcpy(saved_p, &value1, SRC_SIZE);                                                          \
+                buf_p += SRC_SIZE;                                                                           \
+                saved_p += SRC_SIZE;                                                                         \
+                memcpy(buf_p, &value2, SRC_SIZE);                                                            \
+                memcpy(saved_p, &value2, SRC_SIZE);                                                          \
+                buf_p += SRC_SIZE;                                                                           \
+                saved_p += SRC_SIZE;                                                                         \
+            }                                                                                                \
+        }                                                                                                    \
     } while (0)
 
 /* Allocate buffer and initialize it with floating-point denormalized values.
@@ -787,6 +823,29 @@ test_particular_fp_integer(void)
 
         memcpy(&y, buf2, dst_size2);
         printf(" %29d\n", y);
+    }
+
+    /* Convert the same value without an exception handling function.  INT_MAX
+     * rounds up to INT_MAX + 1 in a float, so the result should be INT_MAX.
+     */
+    memcpy(buf2, &src_f, src_size2);
+
+    if (H5Tconvert(H5T_NATIVE_FLOAT, H5T_NATIVE_INT, (size_t)1, buf2, NULL, H5P_DEFAULT) < 0) {
+        H5_FAILED();
+        printf("Can't convert data\n");
+        goto error;
+    }
+
+    memcpy(&dst_i, buf2, dst_size2);
+
+    /* Print errors */
+    if (dst_i != INT_MAX) {
+        if (0 == fails_this_test++)
+            H5_FAILED();
+
+        printf("    test float to int without an exception handling function:\n");
+        printf("        src = %29.20e\n", (double)src_f);
+        printf("        dst = %29d\n", dst_i);
     }
 
 #ifdef H5_HAVE__FLOAT16
@@ -6061,7 +6120,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 > (H5__Float16)(SCHAR_MAX))
+            if (f16 >= (H5__Float16)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (f16 < (H5__Float16)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6078,7 +6137,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(SCHAR_MAX))
+            if (f >= (float)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (f < (float)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6089,7 +6148,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(SCHAR_MAX))
+            if (d >= (double)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (d < (double)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6100,7 +6159,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(SCHAR_MAX))
+            if (ld >= (long double)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (ld < (long double)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6114,7 +6173,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(SCHAR_MAX))
+            if (real >= (float)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (real < (float)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6127,7 +6186,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(SCHAR_MAX))
+            if (real >= (double)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (real < (double)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6140,7 +6199,7 @@ test_conv_int_fp_conv_to_schar(void *hw_p, unsigned char *src_buf, size_t idx, d
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(SCHAR_MAX))
+            if (real >= (long double)(SCHAR_MAX))
                 aligned = SCHAR_MAX;
             else if (real < (long double)(SCHAR_MIN))
                 aligned = SCHAR_MIN;
@@ -6205,7 +6264,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 > (H5__Float16)(UCHAR_MAX))
+            if (f16 >= (H5__Float16)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (f16 < (H5__Float16)0)
                 aligned = 0;
@@ -6222,7 +6281,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(UCHAR_MAX))
+            if (f >= (float)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (f < (float)0)
                 aligned = 0;
@@ -6233,7 +6292,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(UCHAR_MAX))
+            if (d >= (double)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (d < (double)0)
                 aligned = 0;
@@ -6244,7 +6303,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(UCHAR_MAX))
+            if (ld >= (long double)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (ld < (long double)0)
                 aligned = 0;
@@ -6258,7 +6317,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(UCHAR_MAX))
+            if (real >= (float)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (real < (float)0)
                 aligned = 0;
@@ -6271,7 +6330,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(UCHAR_MAX))
+            if (real >= (double)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (real < (double)0)
                 aligned = 0;
@@ -6284,7 +6343,7 @@ test_conv_int_fp_conv_to_uchar(void *hw_p, unsigned char *src_buf, size_t idx, d
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(UCHAR_MAX))
+            if (real >= (long double)(UCHAR_MAX))
                 aligned = UCHAR_MAX;
             else if (real < (long double)0)
                 aligned = 0;
@@ -6349,7 +6408,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
 #ifdef H5_HAVE__FLOAT16
             H5__Float16 f16;
             memcpy(&f16, src_buf + idx * sizeof(H5__Float16), sizeof(H5__Float16));
-            if (f16 > (H5__Float16)(SHRT_MAX))
+            if (f16 >= (H5__Float16)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (f16 < (H5__Float16)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6366,7 +6425,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(SHRT_MAX))
+            if (f >= (float)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (f < (float)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6377,7 +6436,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(SHRT_MAX))
+            if (d >= (double)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (d < (double)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6388,7 +6447,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(SHRT_MAX))
+            if (ld >= (long double)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (ld < (long double)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6402,7 +6461,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(SHRT_MAX))
+            if (real >= (float)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (real < (float)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6415,7 +6474,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(SHRT_MAX))
+            if (real >= (double)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (real < (double)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6428,7 +6487,7 @@ test_conv_int_fp_conv_to_short(void *hw_p, unsigned char *src_buf, size_t idx, d
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(SHRT_MAX))
+            if (real >= (long double)(SHRT_MAX))
                 aligned = SHRT_MAX;
             else if (real < (long double)(SHRT_MIN))
                 aligned = SHRT_MIN;
@@ -6506,7 +6565,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(USHRT_MAX))
+            if (f >= (float)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (f < (float)0)
                 aligned = 0;
@@ -6517,7 +6576,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(USHRT_MAX))
+            if (d >= (double)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (d < (double)0)
                 aligned = 0;
@@ -6528,7 +6587,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(USHRT_MAX))
+            if (ld >= (long double)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (ld < (long double)0)
                 aligned = 0;
@@ -6542,7 +6601,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(USHRT_MAX))
+            if (real >= (float)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (real < (float)0)
                 aligned = 0;
@@ -6555,7 +6614,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(USHRT_MAX))
+            if (real >= (double)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (real < (double)0)
                 aligned = 0;
@@ -6568,7 +6627,7 @@ test_conv_int_fp_conv_to_ushort(void *hw_p, unsigned char *src_buf, size_t idx, 
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(USHRT_MAX))
+            if (real >= (long double)(USHRT_MAX))
                 aligned = USHRT_MAX;
             else if (real < (long double)0)
                 aligned = 0;
@@ -6646,7 +6705,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(INT_MAX))
+            if (f >= (float)(INT_MAX))
                 aligned = INT_MAX;
             else if (f < (float)(INT_MIN))
                 aligned = INT_MIN;
@@ -6657,7 +6716,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(INT_MAX))
+            if (d >= (double)(INT_MAX))
                 aligned = INT_MAX;
             else if (d < (double)(INT_MIN))
                 aligned = INT_MIN;
@@ -6668,7 +6727,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(INT_MAX))
+            if (ld >= (long double)(INT_MAX))
                 aligned = INT_MAX;
             else if (ld < (long double)(INT_MIN))
                 aligned = INT_MIN;
@@ -6682,7 +6741,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(INT_MAX))
+            if (real >= (float)(INT_MAX))
                 aligned = INT_MAX;
             else if (real < (float)(INT_MIN))
                 aligned = INT_MIN;
@@ -6695,7 +6754,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(INT_MAX))
+            if (real >= (double)(INT_MAX))
                 aligned = INT_MAX;
             else if (real < (double)(INT_MIN))
                 aligned = INT_MIN;
@@ -6708,7 +6767,7 @@ test_conv_int_fp_conv_to_int(void *hw_p, unsigned char *src_buf, size_t idx, dty
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(INT_MAX))
+            if (real >= (long double)(INT_MAX))
                 aligned = INT_MAX;
             else if (real < (long double)(INT_MIN))
                 aligned = INT_MIN;
@@ -6786,7 +6845,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(UINT_MAX))
+            if (f >= (float)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (f < (float)0)
                 aligned = 0;
@@ -6797,7 +6856,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(UINT_MAX))
+            if (d >= (double)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (d < (double)0)
                 aligned = 0;
@@ -6808,7 +6867,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(UINT_MAX))
+            if (ld >= (long double)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (ld < (long double)0)
                 aligned = 0;
@@ -6822,7 +6881,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(UINT_MAX))
+            if (real >= (float)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (real < (float)0)
                 aligned = 0;
@@ -6835,7 +6894,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(UINT_MAX))
+            if (real >= (double)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (real < (double)0)
                 aligned = 0;
@@ -6848,7 +6907,7 @@ test_conv_int_fp_conv_to_uint(void *hw_p, unsigned char *src_buf, size_t idx, dt
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(UINT_MAX))
+            if (real >= (long double)(UINT_MAX))
                 aligned = UINT_MAX;
             else if (real < (long double)0)
                 aligned = 0;
@@ -6926,7 +6985,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(LONG_MAX))
+            if (f >= (float)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (f < (float)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -6937,7 +6996,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(LONG_MAX))
+            if (d >= (double)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (d < (double)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -6948,7 +7007,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(LONG_MAX))
+            if (ld >= (long double)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (ld < (long double)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -6962,7 +7021,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(LONG_MAX))
+            if (real >= (float)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (real < (float)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -6975,7 +7034,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(LONG_MAX))
+            if (real >= (double)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (real < (double)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -6988,7 +7047,7 @@ test_conv_int_fp_conv_to_long(void *hw_p, unsigned char *src_buf, size_t idx, dt
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(LONG_MAX))
+            if (real >= (long double)(LONG_MAX))
                 aligned = LONG_MAX;
             else if (real < (long double)(LONG_MIN))
                 aligned = LONG_MIN;
@@ -7066,7 +7125,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(ULONG_MAX))
+            if (f >= (float)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (f < (float)0)
                 aligned = 0;
@@ -7077,7 +7136,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(ULONG_MAX))
+            if (d >= (double)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (d < (double)0)
                 aligned = 0;
@@ -7088,7 +7147,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(ULONG_MAX))
+            if (ld >= (long double)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (ld < (long double)0)
                 aligned = 0;
@@ -7102,7 +7161,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(ULONG_MAX))
+            if (real >= (float)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (real < (float)0)
                 aligned = 0;
@@ -7115,7 +7174,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(ULONG_MAX))
+            if (real >= (double)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (real < (double)0)
                 aligned = 0;
@@ -7128,7 +7187,7 @@ test_conv_int_fp_conv_to_ulong(void *hw_p, unsigned char *src_buf, size_t idx, d
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(ULONG_MAX))
+            if (real >= (long double)(ULONG_MAX))
                 aligned = ULONG_MAX;
             else if (real < (long double)0)
                 aligned = 0;
@@ -7206,7 +7265,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(LLONG_MAX))
+            if (f >= (float)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (f < (float)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7217,7 +7276,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(LLONG_MAX))
+            if (d >= (double)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (d < (double)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7228,7 +7287,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(LLONG_MAX))
+            if (ld >= (long double)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (ld < (long double)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7242,7 +7301,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(LLONG_MAX))
+            if (real >= (float)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (real < (float)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7255,7 +7314,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(LLONG_MAX))
+            if (real >= (double)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (real < (double)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7268,7 +7327,7 @@ test_conv_int_fp_conv_to_llong(void *hw_p, unsigned char *src_buf, size_t idx, d
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(LLONG_MAX))
+            if (real >= (long double)(LLONG_MAX))
                 aligned = LLONG_MAX;
             else if (real < (long double)(LLONG_MIN))
                 aligned = LLONG_MIN;
@@ -7346,7 +7405,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_FLOAT: {
             float f;
             memcpy(&f, src_buf + idx * sizeof(float), sizeof(float));
-            if (f > (float)(ULLONG_MAX))
+            if (f >= (float)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (f < (float)0)
                 aligned = 0;
@@ -7357,7 +7416,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_DOUBLE: {
             double d;
             memcpy(&d, src_buf + idx * sizeof(double), sizeof(double));
-            if (d > (double)(ULLONG_MAX))
+            if (d >= (double)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (d < (double)0)
                 aligned = 0;
@@ -7368,7 +7427,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
         case FLT_LDOUBLE: {
             long double ld;
             memcpy(&ld, src_buf + idx * sizeof(long double), sizeof(long double));
-            if (ld > (long double)(ULLONG_MAX))
+            if (ld >= (long double)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (ld < (long double)0)
                 aligned = 0;
@@ -7382,7 +7441,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
             float            real;
             memcpy(&fc, src_buf + idx * sizeof(H5_float_complex), sizeof(H5_float_complex));
             real = crealf(fc);
-            if (real > (float)(ULLONG_MAX))
+            if (real >= (float)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (real < (float)0)
                 aligned = 0;
@@ -7395,7 +7454,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
             double            real;
             memcpy(&dc, src_buf + idx * sizeof(H5_double_complex), sizeof(H5_double_complex));
             real = creal(dc);
-            if (real > (double)(ULLONG_MAX))
+            if (real >= (double)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (real < (double)0)
                 aligned = 0;
@@ -7408,7 +7467,7 @@ test_conv_int_fp_conv_to_ullong(void *hw_p, unsigned char *src_buf, size_t idx, 
             long double        real;
             memcpy(&ldc, src_buf + idx * sizeof(H5_ldouble_complex), sizeof(H5_ldouble_complex));
             real = creall(ldc);
-            if (real > (long double)(ULLONG_MAX))
+            if (real >= (long double)(ULLONG_MAX))
                 aligned = ULLONG_MAX;
             else if (real < (long double)0)
                 aligned = 0;
