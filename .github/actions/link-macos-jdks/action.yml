@@ -1,0 +1,20 @@
+name: 'Link macOS JDKs'
+description: 'Let setup-java find the Temurin JDKs preinstalled on arm64 macOS runners. Run it before setup-java. Does nothing on other runners.'
+
+# setup-java looks for "aarch64" in the tool cache, but the runner image uses
+# "arm64". Without the link, setup-java downloads a JDK instead. Remove this
+# action when setup-java or the runner image is fixed.
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Link aarch64 to arm64
+      if: runner.os == 'macOS' && runner.arch == 'ARM64'
+      shell: bash
+      run: |
+        for jdk in "$RUNNER_TOOL_CACHE"/Java_Temurin-Hotspot_jdk/*/arm64; do
+          if [ -f "$jdk.complete" ] && [ ! -e "${jdk%/*}/aarch64" ]; then
+            ln -s arm64 "${jdk%/*}/aarch64"
+            touch "${jdk%/*}/aarch64.complete"
+          fi
+        done

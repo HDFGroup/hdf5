@@ -67,6 +67,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Configure Maven settings for GitHub Packages
         run: |

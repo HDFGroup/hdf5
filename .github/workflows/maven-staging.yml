@@ -257,16 +257,20 @@ jobs:
         if: ${{ runner.os == 'Windows' }}
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
 
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Link preinstalled JDKs (macOS arm64)
+        uses: ./.github/actions/link-macos-jdks
+
       - name: Set up JDK (Java 25 for FFM builds)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: ${{ matrix.implementation == 'ffm' && '25' || '21' }}
           distribution: ${{ matrix.implementation == 'ffm' && 'oracle' || 'temurin' }}
-
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+          verify-signature: ${{ matrix.implementation != 'ffm' }}
 
       - name: Setup jextract (FFM builds only)
         if: ${{ matrix.implementation == 'ffm' }}
@@ -694,6 +698,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Download all Maven artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -820,11 +825,15 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Link preinstalled JDKs (macOS arm64)
+        uses: ./.github/actions/link-macos-jdks
+
       - name: Set up JDK (Java 25 for FFM builds)
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: ${{ matrix.implementation == 'ffm' && '25' || '21' }}
           distribution: ${{ matrix.implementation == 'ffm' && 'oracle' || 'temurin' }}
+          verify-signature: ${{ matrix.implementation != 'ffm' }}
 
       - name: Download Maven artifacts (${{ matrix.platform }} - ${{ matrix.implementation }})
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

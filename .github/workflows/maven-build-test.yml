@@ -87,6 +87,7 @@ jobs:
         with:
           java-version: '11'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Deploy to GitHub Packages
         run: |
@@ -159,6 +160,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Download HDF5 installation from workflow
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2

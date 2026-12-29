@@ -118,6 +118,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Set file base name (Windows)
         id: set-file-base
@@ -280,6 +281,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
           architecture: 'aarch64'
 
       - name: Set environment for MSVC ARM64 (Windows)
@@ -451,6 +453,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Set file base name (Linux)
         id: set-file-base
@@ -586,6 +589,11 @@ jobs:
     runs-on: macos-26
     needs: [check-secret]
     steps:
+      - name: Get Actions
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+
       - name: check clang version
         shell: bash
         run: |
@@ -626,11 +634,15 @@ jobs:
             security -v set-key-partition-list -S apple-tool:,codesign:,apple: -k $KEYCHAIN_PASSWD $KEYCHAIN_FILE
         if: ${{ needs.check-secret.outputs.sign-state == 'exists' }}
 
+      - name: Link preinstalled JDKs (macOS arm64)
+        uses: ./.github/actions/link-macos-jdks
+
       - name: Set up JDK 19
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Set file base name (MacOS_latest)
         id: set-file-base
@@ -914,6 +926,7 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Set file base name (Windows)
         id: set-file-base
@@ -1302,6 +1315,7 @@ jobs:
         with:
           java-version: 21
           distribution: 'temurin'
+          verify-signature: true
 
       - name: Install CMake
         uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
