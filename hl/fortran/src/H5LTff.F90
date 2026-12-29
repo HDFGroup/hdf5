@@ -130,6 +130,24 @@ CONTAINS
   !-------------------------------------------------------------------------
 
 #ifndef H5_DOXYGEN
+  ! The type of a real buffer in memory. The types of default real and double precision are the
+  ! ones the library chose for them, which h5kind_to_type does not always return if the
+  ! compiler was told to change the default kinds.
+  INTEGER(HID_T) FUNCTION h5ltreal_kind_to_type(real_kind) RESULT(type_id)
+
+    IMPLICIT NONE
+    INTEGER, INTENT(in) :: real_kind
+
+    IF(real_kind.EQ.KIND(1.0D0))THEN
+       type_id = H5T_NATIVE_DOUBLE
+    ELSE IF(real_kind.EQ.KIND(1.0))THEN
+       type_id = H5T_NATIVE_REAL
+    ELSE
+       type_id = h5kind_to_type(real_kind, H5_REAL_KIND)
+    ENDIF
+
+  END FUNCTION h5ltreal_kind_to_type
+
   ! Create a dataset of type file_type_id and write a buffer of type mem_type_id to it.
   ! H5LTmake_dataset uses one type for both.
   INTEGER FUNCTION h5ltmake_dataset_conv(loc_id, dset_name, rank, dims, file_type_id, mem_type_id, buf) RESULT(errcode)
@@ -188,6 +206,7 @@ CONTAINS
     END INTERFACE
 
     errcode = -1
+    IF(mem_type_id.LT.0) RETURN ! No type for this kind
 
     ! C dimensions are in the reverse order
     space_id = H5Screate_simple(INT(rank, C_INT), dims(rank:1:-1), C_NULL_PTR)
