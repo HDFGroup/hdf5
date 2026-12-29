@@ -265,6 +265,21 @@ Fixes GitHub issue #6757.
 
 ## Fortran API
 
+### Fixed the datatype of 128-bit reals in the Fortran wrappers
+
+   `H5T_NATIVE_FLOAT_128`, which `h5kind_to_type` returns for a quadruple-precision kind,
+   was a 128-bit type with the fields of a 32-bit float. Data converted to or from another
+   type were stored or returned as wrong values without an error, and other tools and
+   languages could not read datasets created with it. It is now the IEEE 754 binary128 type.
+   `H5T_NATIVE_REAL_C_LONG_DOUBLE`, and `H5T_NATIVE_DOUBLE` when double precision is 128 bits,
+   had the same problem with some compilers.
+
+   Fortran programs can still read and write datasets created with the old type using
+   `H5T_NATIVE_FLOAT_128`. The datatype stored in those files is not changed, so to make them
+   readable by other tools, copy the data to a new dataset.
+
+   Fixes GitHub issue [#7074](https://github.com/HDFGroup/hdf5/issues/7074)
+
 ## High-Level Library
 
 ## Fortran High-Level APIs

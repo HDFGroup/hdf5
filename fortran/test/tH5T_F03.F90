@@ -3630,4 +3630,119 @@ SUBROUTINE multiple_dset_rw(total_error)
 END SUBROUTINE multiple_dset_rw
 
 
+#if H5_PAC_FC_MAX_REAL_PRECISION > 32
+! Quadruple precision: conversion to and from other types, and datasets which
+! were created when H5T_NATIVE_FLOAT_128 had the layout of a 32-bit float
+SUBROUTINE test_float_128(total_error)
+
+  IMPLICIT NONE
+
+  INTEGER, INTENT(INOUT) :: total_error
+
+  INTEGER, PARAMETER :: qp = SELECTED_REAL_KIND(33)
+  INTEGER, PARAMETER :: dp = C_DOUBLE
+  INTEGER, PARAMETER :: N = 5
+  CHARACTER(LEN=12), PARAMETER :: filename = "tfloat128.h5"
+  CHARACTER(LEN=6), DIMENSION(1:3), PARAMETER :: names = (/"quad  ", "double", "legacy"/)
+  REAL(qp), DIMENSION(1:N), TARGET :: wdata, rdata
+  REAL(dp), DIMENSION(1:N), TARGET :: wdata_dp, rdata_dp
+  INTEGER(HID_T), DIMENSION(1:3) :: types
+  INTEGER(HID_T) :: file_id, space_id, dset_id
+  INTEGER(HSIZE_T), DIMENSION(1:1) :: dims = (/N/)
+  INTEGER(SIZE_T) :: ebias
+  INTEGER :: error, i
+
+  ! The last value has more digits than a double or an extended precision real can hold
+  wdata    = (/1.5_qp, -2.0_qp, 0.0_qp, 1.0E300_qp, 1.0_qp/3.0_qp/)
+  wdata_dp = REAL(wdata, dp)
+
+  types(1) = H5T_NATIVE_FLOAT_128
+  types(2) = H5T_NATIVE_DOUBLE
+  CALL h5tcopy_f(H5T_NATIVE_REAL_C_FLOAT, types(3), error)
+  CALL check("h5tcopy_f", error, total_error)
+  CALL h5tset_precision_f(types(3), 128_SIZE_T, error)
+  CALL check("h5tset_precision_f", error, total_error)
+
+  CALL h5tget_ebias_f(H5T_NATIVE_FLOAT_128, ebias, error)
+  CALL check("h5tget_ebias_f", error, total_error)
+  CALL verify("exponent bias", INT(ebias), 16383, total_error)
+
+  CALL h5fcreate_f(filename, H5F_ACC_TRUNC_F, file_id, error)
+  CALL check("h5fcreate_f", error, total_error)
+  CALL h5screate_simple_f(1, dims, space_id, error)
+  CALL check("h5screate_simple_f", error, total_error)
+
+  DO i = 1, 3
+     CALL h5dcreate_f(file_id, TRIM(names(i)), types(i), space_id, dset_id, error)
+     CALL check("h5dcreate_f", error, total_error)
+
+     IF(i.EQ.3)THEN ! What was stored was the bytes of the real
+        CALL h5dwrite_f(dset_id, types(3), C_LOC(wdata(1)), error)
+        CALL check("h5dwrite_f", error, total_error)
+        rdata = 0.0_qp
+        CALL h5dread_f(dset_id, H5T_NATIVE_FLOAT_128, C_LOC(rdata(1)), error)
+        CALL check("h5dread_f", error, total_error)
+        CALL verify("read of a legacy dataset", ALL(rdata.EQ.wdata), .TRUE., total_error)
+     ENDIF
+
+     CALL h5dwrite_f(dset_id, H5T_NATIVE_FLOAT_128, C_LOC(wdata(1)), error)
+     CALL check("h5dwrite_f", error, total_error)
+
+     rdata = 0.0_qp
+     CALL h5dread_f(dset_id, H5T_NATIVE_FLOAT_128, C_LOC(rdata(1)), error)
+     CALL check("h5dread_f", error, total_error)
+     IF(i.EQ.2)THEN
+        CALL verify("quad read of double", ALL(rdata.EQ.REAL(wdata_dp, qp)), .TRUE., total_error)
+     ELSE
+        CALL verify("quad read of "//TRIM(names(i)), ALL(rdata.EQ.wdata), .TRUE., total_error)
+     ENDIF
+
+     IF(i.NE.3)THEN
+        rdata_dp = 0.0_dp
+        CALL h5dread_f(dset_id, H5T_NATIVE_DOUBLE, C_LOC(rdata_dp(1)), error)
+        CALL check("h5dread_f", error, total_error)
+        CALL verify("double read of "//TRIM(names(i)), ALL(rdata_dp.EQ.wdata_dp), .TRUE., total_error)
+     ENDIF
+
+     CALL h5dclose_f(dset_id, error)
+     CALL check("h5dclose_f", error, total_error)
+  ENDDO
+
+#ifdef H5_FORTRAN_C_LONG_DOUBLE_IS_UNIQUE
+  CALL test_long_double(file_id, space_id, total_error)
+#endif
+
+  CALL h5tclose_f(types(3), error)
+  CALL check("h5tclose_f", error, total_error)
+  CALL h5sclose_f(space_id, error)
+  CALL check("h5sclose_f", error, total_error)
+  CALL h5fclose_f(file_id, error)
+  CALL check("h5fclose_f", error, total_error)
+
+CONTAINS
+
+#ifdef H5_FORTRAN_C_LONG_DOUBLE_IS_UNIQUE
+  SUBROUTINE test_long_double(loc_id, sid, nerrors)
+    INTEGER(HID_T), INTENT(IN)    :: loc_id, sid
+    INTEGER,        INTENT(INOUT) :: nerrors
+    REAL(C_LONG_DOUBLE), DIMENSION(1:N), TARGET :: wbuf
+    INTEGER(HID_T) :: did
+
+    wbuf = REAL(wdata, C_LONG_DOUBLE)
+    CALL h5dcreate_f(loc_id, "long double", H5T_NATIVE_DOUBLE, sid, did, error)
+    CALL check("h5dcreate_f", error, nerrors)
+    CALL h5dwrite_f(did, H5T_NATIVE_REAL_C_LONG_DOUBLE, C_LOC(wbuf(1)), error)
+    CALL check("h5dwrite_f", error, nerrors)
+    rdata_dp = 0.0_dp
+    CALL h5dread_f(did, H5T_NATIVE_DOUBLE, C_LOC(rdata_dp(1)), error)
+    CALL check("h5dread_f", error, nerrors)
+    CALL verify("double read of long double", ALL(rdata_dp.EQ.wdata_dp), .TRUE., nerrors)
+    CALL h5dclose_f(did, error)
+    CALL check("h5dclose_f", error, nerrors)
+  END SUBROUTINE test_long_double
+#endif
+
+END SUBROUTINE test_float_128
+#endif
+
 END MODULE TH5T_F03

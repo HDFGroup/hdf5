@@ -22,6 +22,8 @@
 !
 !*****
 
+#include <H5config_f.inc>
+
 PROGRAM fortranlibtest_F03
 
   USE HDF5
@@ -124,6 +126,12 @@ PROGRAM fortranlibtest_F03
   ret_total_error = 0
   CALL test_h5kind_to_type(total_error)
   CALL write_test_status(ret_total_error, ' Test function h5kind_to_type', total_error)
+
+#if H5_PAC_FC_MAX_REAL_PRECISION > 32
+  ret_total_error = 0
+  CALL test_float_128(ret_total_error)
+  CALL write_test_status(ret_total_error, ' Testing quadruple precision reals', total_error)
+#endif
 
   ret_total_error = 0
   CALL test_array_bkg(ret_total_error)
