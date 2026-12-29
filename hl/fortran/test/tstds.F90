@@ -334,6 +334,17 @@ SUBROUTINE test_testds(err)
      RETURN
   ENDIF
 
+  ! Test label where the size is much larger than the string
+
+  label_len = HUGE(label_len)
+  label = REPEAT('#', LEN(label))
+  CALL H5DSget_label_f(did, DIM2, label(1:20), label_len, err)
+  IF(err.LT.0.OR.label(1:21).NE."Label12             #".OR.label_len.NE.7)THEN
+     err = FAILED
+     CALL write_test_status(err)
+     RETURN
+  ENDIF
+
   ! Test label where character length is to big
 
   label_len = 25
