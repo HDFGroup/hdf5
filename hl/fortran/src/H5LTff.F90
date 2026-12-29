@@ -720,6 +720,122 @@ CONTAINS
     errcode = h5ltread_dataset_c(loc_id,namelen,dset_name,type_id,f_ptr)
 
   END SUBROUTINE h5ltread_dataset_f_int7
+#endif
+
+  ! H5HL_buildiface.F90 generates the subroutines for each kind and rank of buf
+#ifdef H5_DOXYGEN
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Creates and writes a dataset of default real values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to create.
+  !! \param rank      Number of dimensions of dataspace.
+  !! \param dims      An array of the size of each dimension. Limited to seven dimensions.
+  !! \param buf       Buffer with data to be written to the dataset. It can be of any real kind.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The name of the subroutine determines the datatype of the dataset, which is always
+  !!          H5T_NATIVE_REAL, whatever the kind of \p buf is. If the kind is different, the
+  !!          values are converted when they are written, which can lose precision or overflow.
+  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTmake_dataset_float()
+  !!
+  SUBROUTINE h5ltmake_dataset_float_f(loc_id, dset_name, rank, dims, buf, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER,          INTENT(in) :: rank
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    REAL(KIND=ANY),   INTENT(in), DIMENSION(*,*,...) :: buf
+    INTEGER :: errcode
+  END SUBROUTINE h5ltmake_dataset_float_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Creates and writes a dataset of double precision values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to create.
+  !! \param rank      Number of dimensions of dataspace.
+  !! \param dims      An array of the size of each dimension. Limited to seven dimensions.
+  !! \param buf       Buffer with data to be written to the dataset. It can be of any real kind.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The name of the subroutine determines the datatype of the dataset, which is always
+  !!          H5T_NATIVE_DOUBLE, whatever the kind of \p buf is. If the kind is different, the
+  !!          values are converted when they are written, which can lose precision or overflow.
+  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTmake_dataset_double()
+  !!
+  SUBROUTINE h5ltmake_dataset_double_f(loc_id, dset_name, rank, dims, buf, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER,          INTENT(in) :: rank
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    REAL(KIND=ANY),   INTENT(in), DIMENSION(*,*,...) :: buf
+    INTEGER :: errcode
+  END SUBROUTINE h5ltmake_dataset_double_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Reads a dataset of floating-point values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to read.
+  !! \param buf       Buffer to receive the data read from the dataset. It can be of any real kind.
+  !! \param dims      An array of the size of each dimension of \p buf. Limited to seven dimensions.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
+  !!          which can lose precision or overflow. The kind of \p buf determines the result, and
+  !!          not the name of the subroutine, so h5ltread_dataset_double_f does the same.
+  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTread_dataset_float()
+  !!
+  SUBROUTINE h5ltread_dataset_float_f(loc_id, dset_name, buf, dims, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    REAL(KIND=ANY),   INTENT(inout), DIMENSION(*,*,...) :: buf
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    INTEGER :: errcode
+  END SUBROUTINE h5ltread_dataset_float_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Reads a dataset of floating-point values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to read.
+  !! \param buf       Buffer to receive the data read from the dataset. It can be of any real kind.
+  !! \param dims      An array of the size of each dimension of \p buf. Limited to seven dimensions.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
+  !!          which can lose precision or overflow. The kind of \p buf determines the result, and
+  !!          not the name of the subroutine, so h5ltread_dataset_float_f does the same.
+  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTread_dataset_double()
+  !!
+  SUBROUTINE h5ltread_dataset_double_f(loc_id, dset_name, buf, dims, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    REAL(KIND=ANY),   INTENT(inout), DIMENSION(*,*,...) :: buf
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    INTEGER :: errcode
+  END SUBROUTINE h5ltread_dataset_double_f
+#else
 
   !-------------------------------------------------------------------------
   ! Function: h5ltmake_dataset_int_f_1
