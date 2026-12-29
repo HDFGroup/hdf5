@@ -124,7 +124,7 @@ static struct h5_long_options l_opts[] = {{"align", require_arg, 'a'},
                                           {"output", require_arg, 'o'},
                                           {"extendable", no_arg, 't'},
                                           {"threshold", require_arg, 'T'},
-                                          {"write-only", require_arg, 'w'},
+                                          {"write-only", no_arg, 'w'},
                                           {NULL, 0, '\0'}};
 
 struct options {
