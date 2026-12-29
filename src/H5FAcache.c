@@ -291,8 +291,7 @@ H5FA__cache_hdr_deserialize(const void *_image, size_t len, void *_udata, bool H
 
     /* Validate max_dblk_page_nelmts_bits to prevent undefined-behavior shift */
     if (hdr->cparam.max_dblk_page_nelmts_bits >= (sizeof(size_t) * 8))
-        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL,
-                    "max_dblk_page_nelmts_bits %u exceeds addressable range",
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "max_dblk_page_nelmts_bits %u exceeds addressable range",
                     (unsigned)hdr->cparam.max_dblk_page_nelmts_bits);
 
     /* Array statistics */

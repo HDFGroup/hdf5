@@ -107,8 +107,7 @@ H5FA__dblock_alloc(H5FA_hdr_t *hdr)
 
     /* Set non-zero internal fields */
     if (hdr->cparam.max_dblk_page_nelmts_bits >= (sizeof(size_t) * 8))
-        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL,
-                    "max_dblk_page_nelmts_bits %u is too large",
+        HGOTO_ERROR(H5E_FARRAY, H5E_BADVALUE, NULL, "max_dblk_page_nelmts_bits %u is too large",
                     (unsigned)hdr->cparam.max_dblk_page_nelmts_bits);
     dblock->dblk_page_nelmts = (size_t)1 << hdr->cparam.max_dblk_page_nelmts_bits;
 
@@ -146,8 +145,7 @@ H5FA__dblock_alloc(H5FA_hdr_t *hdr)
         /* Check for overflow in nelmts * nat_elmt_size */
         if (hdr->cparam.cls->nat_elmt_size > 0 &&
             hdr->cparam.nelmts > ((hsize_t)SIZE_MAX / hdr->cparam.cls->nat_elmt_size))
-            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL,
-                        "data block element count overflows allocation size");
+            HGOTO_ERROR(H5E_FARRAY, H5E_OVERFLOW, NULL, "data block element count overflows allocation size");
         dblk_size = hdr->cparam.nelmts * hdr->cparam.cls->nat_elmt_size;
 
         /* Allocate buffer for elements in data block */
