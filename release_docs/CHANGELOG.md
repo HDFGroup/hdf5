@@ -269,6 +269,17 @@ Fixes GitHub issue #6757.
 
 ## Fortran High-Level APIs
 
+### Fixed a wrong label length and a buffer overflow in `h5dsget_label_f`
+
+   `h5dsget_label_f` declared the return value of `H5DSget_label()` as a 64-bit integer,
+   but the C function returns `ssize_t`. On 32-bit platforms the label length could
+   be wrong, or the call could be reported as failed. The routine also wrote a null
+   character one byte past the end of the caller's buffer, on all platforms, when the
+   label was at least as long as the requested size. Both problems were introduced in
+   HDF5 2.2.0.
+
+   Fixes GitHub issues #7050 and #7068
+
 ## Documentation
 
 ## F90 APIs
