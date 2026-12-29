@@ -323,8 +323,7 @@ CONTAINS
     INTEGER :: errcode
     INTEGER(C_INT) :: c_idx
     INTEGER(SIZE_T) :: label_size
-    INTEGER :: alloc_stat
-    CHARACTER(LEN=:,KIND=C_CHAR), ALLOCATABLE :: c_label
+    CHARACTER(LEN=size+1_SIZE_T,KIND=C_CHAR) :: c_label ! Has room for the C null terminator
 
     INTERFACE
        INTEGER(SIZE_T) FUNCTION H5DSget_label(did, idx, label, size) &
@@ -338,16 +337,12 @@ CONTAINS
        END FUNCTION H5DSget_label
     END INTERFACE
 
-    errcode = -1
-
-    ! H5DSget_label always writes a null terminator, which label may have no room for
-    ALLOCATE(CHARACTER(LEN=size+1_SIZE_T,KIND=C_CHAR) :: c_label, STAT=alloc_stat)
-    IF (alloc_stat .NE. 0) RETURN
-
     c_idx = INT(idx, C_INT) - 1_C_INT
     label_size = H5DSget_label(did, c_idx, c_label, size + 1_SIZE_T)
 
-    IF (label_size .GE. 0_SIZE_T) THEN
+    IF (label_size < 0_SIZE_T) THEN
+       errcode = -1
+    ELSE
        label = c_label(1:MIN(label_size, size)) ! Pads the remainder with blanks
        size = label_size ! Don't subtract '1'  because H5DSget_label doesn't include the
                          ! trailing NULL in the length calculation, Ref. HDFFV-7596
