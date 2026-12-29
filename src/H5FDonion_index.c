@@ -156,8 +156,11 @@ H5FD__onion_ingest_revision_record(H5FD_onion_revision_record_t *r_out, H5FD_t *
 done:
     H5MM_xfree(buf);
     if (ret_value == FAIL) {
-        H5MM_xfree(r_out->comment);
-        H5MM_xfree(r_out->archival_index.list);
+        /* The caller owns these fields and frees them on its own error path,
+         * so clear them here rather than leaving them dangling.
+         */
+        r_out->comment             = H5MM_xfree(r_out->comment);
+        r_out->archival_index.list = H5MM_xfree(r_out->archival_index.list);
     }
 
     FUNC_LEAVE_NOAPI(ret_value)
