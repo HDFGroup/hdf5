@@ -1691,6 +1691,8 @@ CONTAINS
     IMPLICIT NONE
 
     INTEGER, PARAMETER :: sp = C_FLOAT, dp = C_DOUBLE
+    ! Quadruple precision, or double precision if there is none
+    INTEGER, PARAMETER :: qp = MERGE(SELECTED_REAL_KIND(33), dp, SELECTED_REAL_KIND(33).GT.0)
     INTEGER, PARAMETER :: N = 4                           ! Elements in the datasets
     CHARACTER(len=8), PARAMETER :: filename = "dsetk.h5"  ! File name
     INTEGER(HID_T)   :: file_id
@@ -1702,6 +1704,7 @@ CONTAINS
     REAL(sp), DIMENSION(3*N) :: rd_sp                     ! Longer than the dataset
     REAL(dp), DIMENSION(3*N) :: rd_dp
     REAL(sp), DIMENSION(2,2) :: rd2_sp
+    REAL(qp), DIMENSION(N)   :: wr_qp, rd_qp
     LOGICAL  :: same
     INTEGER  :: errcode, i
 
@@ -1736,6 +1739,8 @@ CONTAINS
     ENDDO
     IF(errcode.NE.0) STOP 1
 
+    CALL check_quad()
+
     CALL h5fclose_f(file_id, errcode)
     CALL check_err("h5fclose_f")
     CALL h5close_f(errcode)
@@ -1752,6 +1757,59 @@ CONTAINS
          STOP 1
       ENDIF
     END SUBROUTINE check_err
+
+    ! HDF5 may have no correct type for quadruple precision. The routines must fail then, and
+    ! create nothing, and never return wrong values.
+    SUBROUTINE check_quad()
+      LOGICAL :: link_exists
+      INTEGER :: ierr
+
+      wr_qp = wr_dp/3.0_qp
+      CALL h5eset_auto_f(0, ierr)
+      CALL h5ltmake_dataset_double_f(file_id, "double_qp", 1, dims, wr_qp, errcode)
+      IF(errcode.LT.0)THEN
+         CALL h5lexists_f(file_id, "double_qp", link_exists, ierr)
+         IF(link_exists)THEN
+            PRINT *, 'dataset created by a call which failed'
+            STOP 1
+         ENDIF
+      ELSE
+         rd_qp = -9.0_qp
+         CALL h5ltread_dataset_double_f(file_id, "double_qp", rd_qp, dims, errcode)
+         CALL check_err("h5ltread_dataset_double_f")
+         IF(ANY(ABS(rd_qp-wr_qp).GT.4*EPSILON(1.0_dp)))THEN
+            PRINT *, 'wrong data from quadruple precision', rd_qp
+            STOP 1
+         ENDIF
+      ENDIF
+
+      ! Options such as -fdefault-real-8 can make double precision a 128-bit real. Its type can then
+      ! be wrong in the file too, which cannot be detected.
+      IF(KIND(1.0D0).EQ.dp)THEN
+         IF(errcode.GE.0)THEN
+            rd_dp = -9.0_dp
+            CALL h5ltread_dataset_double_f(file_id, "double_qp", rd_dp(1:N), dims, errcode)
+            CALL check_err("h5ltread_dataset_double_f")
+            IF(ANY(ABS(rd_dp(1:N)-REAL(wr_qp,dp)).GT.4*EPSILON(1.0_dp)))THEN
+               PRINT *, 'wrong data written from quadruple precision', rd_dp(1:N)
+               STOP 1
+            ENDIF
+         ENDIF
+
+         rd_qp = -9.0_qp
+         CALL h5ltread_dataset_double_f(file_id, "double_dp", rd_qp, dims, errcode)
+         IF(errcode.LT.0)THEN
+            same = ALL(rd_qp.EQ.-9.0_qp)
+         ELSE
+            same = ALL(rd_qp.EQ.REAL(wr_dp,qp))
+         ENDIF
+         IF(.NOT.same)THEN
+            PRINT *, 'wrong data read into quadruple precision', rd_qp
+            STOP 1
+         ENDIF
+      ENDIF
+      CALL h5eset_auto_f(1, ierr)
+    END SUBROUTINE check_quad
 
     ! Check the type in the file, and read the dataset with each routine into each kind
     SUBROUTINE check_kind(name, file_type)

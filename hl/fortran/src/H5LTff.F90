@@ -148,9 +148,63 @@ CONTAINS
 
   END FUNCTION h5ltreal_kind_to_type
 
+  ! Can values be converted between file_type_id and a real buffer of type mem_type_id? The type of
+  ! a 128-bit real can have the mantissa of a smaller one (GitHub issue #7074), so the converted
+  ! values would be wrong. Without a conversion the bytes are copied, which is correct.
+  LOGICAL FUNCTION h5ltreal_conv_ok(file_type_id, mem_type_id, real_digits) RESULT(ok)
+
+    IMPLICIT NONE
+    INTEGER(HID_T), INTENT(in) :: file_type_id
+    INTEGER(HID_T), INTENT(in) :: mem_type_id
+    INTEGER,        INTENT(in) :: real_digits ! DIGITS() of the buffer
+    INTEGER(SIZE_T) :: spos, epos, esize, mpos, msize
+    INTEGER :: errcode
+
+    ok = .FALSE.
+    IF(mem_type_id.LT.0) RETURN ! No type for this kind
+    CALL h5tequal_f(file_type_id, mem_type_id, ok, errcode)
+    IF(errcode.LT.0) ok = .FALSE.
+    IF(ok .OR. errcode.LT.0) RETURN
+
+    CALL h5tget_fields_f(mem_type_id, spos, epos, esize, mpos, msize, errcode)
+    ! The mantissa can be a few bits shorter: the leading one may not be stored, and a real can
+    ! be a pair of doubles
+    ok = errcode.GE.0 .AND. msize+8.GE.real_digits
+
+  END FUNCTION h5ltreal_conv_ok
+
+  ! Read a dataset into a real buffer
+  INTEGER FUNCTION h5ltread_dataset_real(loc_id, dset_name, mem_type_id, buf, real_digits) RESULT(errcode)
+
+    IMPLICIT NONE
+    INTEGER(HID_T),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER(HID_T),   INTENT(in) :: mem_type_id
+    TYPE(C_PTR),      INTENT(in) :: buf
+    INTEGER,          INTENT(in) :: real_digits
+    INTEGER(HID_T) :: dset_id, type_id
+    INTEGER :: ierr
+    LOGICAL :: ok
+
+    CALL h5dopen_f(loc_id, TRIM(dset_name), dset_id, errcode)
+    IF(errcode.LT.0) RETURN
+    CALL h5dget_type_f(dset_id, type_id, errcode)
+    ok = errcode.GE.0
+    IF(ok)THEN
+       ok = h5ltreal_conv_ok(type_id, mem_type_id, real_digits)
+       CALL h5tclose_f(type_id, ierr)
+    ENDIF
+    CALL h5dclose_f(dset_id, ierr)
+
+    errcode = -1
+    IF(ok) errcode = h5ltread_dataset_ptr(loc_id, dset_name, mem_type_id, buf)
+
+  END FUNCTION h5ltread_dataset_real
+
   ! Create a dataset of type file_type_id and write a buffer of type mem_type_id to it.
   ! H5LTmake_dataset uses one type for both.
-  INTEGER FUNCTION h5ltmake_dataset_conv(loc_id, dset_name, rank, dims, file_type_id, mem_type_id, buf) RESULT(errcode)
+  INTEGER FUNCTION h5ltmake_dataset_conv(loc_id, dset_name, rank, dims, file_type_id, mem_type_id, buf, &
+       real_digits) RESULT(errcode)
 
     IMPLICIT NONE
     INTEGER(HID_T),   INTENT(in) :: loc_id
@@ -160,6 +214,7 @@ CONTAINS
     INTEGER(HID_T),   INTENT(in) :: file_type_id
     INTEGER(HID_T),   INTENT(in) :: mem_type_id
     TYPE(C_PTR),      INTENT(in) :: buf
+    INTEGER,          INTENT(in) :: real_digits ! DIGITS() of the buffer
     INTEGER(HID_T) :: space_id, dset_id
 
     INTERFACE
@@ -206,7 +261,7 @@ CONTAINS
     END INTERFACE
 
     errcode = -1
-    IF(mem_type_id.LT.0) RETURN ! No type for this kind
+    IF(.NOT.h5ltreal_conv_ok(file_type_id, mem_type_id, real_digits)) RETURN
 
     ! C dimensions are in the reverse order
     space_id = H5Screate_simple(INT(rank, C_INT), dims(rank:1:-1), C_NULL_PTR)
@@ -739,7 +794,7 @@ CONTAINS
   !! \details The name of the subroutine determines the datatype of the dataset, which is always
   !!          H5T_NATIVE_REAL, whatever the kind of \p buf is. If the kind is different, the
   !!          values are converted when they are written, which can lose precision or overflow.
-  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
   !!
   !! See C API: @ref H5LTmake_dataset_float()
   !!
@@ -768,7 +823,7 @@ CONTAINS
   !! \details The name of the subroutine determines the datatype of the dataset, which is always
   !!          H5T_NATIVE_DOUBLE, whatever the kind of \p buf is. If the kind is different, the
   !!          values are converted when they are written, which can lose precision or overflow.
-  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
   !!
   !! See C API: @ref H5LTmake_dataset_double()
   !!
@@ -796,7 +851,7 @@ CONTAINS
   !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
   !!          which can lose precision or overflow. The kind of \p buf determines the result, and
   !!          not the name of the subroutine, so h5ltread_dataset_double_f does the same.
-  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
   !!
   !! See C API: @ref H5LTread_dataset_float()
   !!
@@ -823,7 +878,7 @@ CONTAINS
   !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
   !!          which can lose precision or overflow. The kind of \p buf determines the result, and
   !!          not the name of the subroutine, so h5ltread_dataset_float_f does the same.
-  !!          The subroutine fails if HDF5 has no datatype for the kind of \p buf.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
   !!
   !! See C API: @ref H5LTread_dataset_double()
   !!

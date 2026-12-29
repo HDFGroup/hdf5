@@ -276,8 +276,9 @@ Fixes GitHub issue #6757.
    real or double precision in memory. With a buffer of another kind they returned success after
    storing or returning wrong values, and could access memory past the end of the buffer. The data
    are now converted between the kind of the buffer and the type in the file. The type of the
-   dataset created is unchanged. Quadruple-precision buffers still give wrong values where
-   `H5T_NATIVE_FLOAT_128` doesn't describe the compiler's 128-bit real.
+   dataset created is unchanged. If HDF5 has no correct datatype for the kind of the buffer, the
+   routines return an error. This is the case for quadruple precision until GitHub issue
+   [#7074](https://github.com/HDFGroup/hdf5/issues/7074) is fixed.
 
    Fixes GitHub issue [#7071](https://github.com/HDFGroup/hdf5/issues/7071)
 

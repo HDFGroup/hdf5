@@ -1534,7 +1534,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_1
@@ -1550,7 +1550,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_2
@@ -1566,7 +1566,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_3
@@ -1582,7 +1582,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_4
@@ -1598,7 +1598,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_5
@@ -1614,7 +1614,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_6
@@ -1630,7 +1630,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_4_rank_7
@@ -1646,7 +1646,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_4_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_0
@@ -1662,7 +1662,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_1
@@ -1678,7 +1678,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_2
@@ -1694,7 +1694,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_3
@@ -1710,7 +1710,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_4
@@ -1726,7 +1726,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_5
@@ -1742,7 +1742,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_6
@@ -1758,7 +1758,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_8_rank_7
@@ -1774,7 +1774,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_8_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_0
@@ -1790,7 +1790,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_1
@@ -1806,7 +1806,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_2
@@ -1822,7 +1822,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_3
@@ -1838,7 +1838,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_4
@@ -1854,7 +1854,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_5
@@ -1870,7 +1870,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_6
@@ -1886,7 +1886,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_10_rank_7
@@ -1902,7 +1902,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_10_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_0
@@ -1918,7 +1918,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_1
@@ -1934,7 +1934,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_2
@@ -1950,7 +1950,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_3
@@ -1966,7 +1966,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_4
@@ -1982,7 +1982,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_5
@@ -1998,7 +1998,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_6
@@ -2014,7 +2014,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_float_kind_16_rank_7
@@ -2030,7 +2030,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_float_kind_16_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_0
@@ -2044,8 +2044,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_1
@@ -2059,8 +2059,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_2
@@ -2074,8 +2074,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_3
@@ -2089,8 +2089,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_4
@@ -2104,8 +2104,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_5
@@ -2119,8 +2119,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_6
@@ -2134,8 +2134,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_4_rank_7
@@ -2149,8 +2149,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_4_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_0
@@ -2164,8 +2164,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_1
@@ -2179,8 +2179,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_2
@@ -2194,8 +2194,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_3
@@ -2209,8 +2209,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_4
@@ -2224,8 +2224,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_5
@@ -2239,8 +2239,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_6
@@ -2254,8 +2254,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_8_rank_7
@@ -2269,8 +2269,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_8_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_0
@@ -2284,8 +2284,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_1
@@ -2299,8 +2299,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_2
@@ -2314,8 +2314,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_3
@@ -2329,8 +2329,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_4
@@ -2344,8 +2344,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_5
@@ -2359,8 +2359,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_6
@@ -2374,8 +2374,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_10_rank_7
@@ -2389,8 +2389,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_10_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_0
@@ -2404,8 +2404,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_1
@@ -2419,8 +2419,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_2
@@ -2434,8 +2434,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_3
@@ -2449,8 +2449,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_4
@@ -2464,8 +2464,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_5
@@ -2479,8 +2479,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_6
@@ -2494,8 +2494,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_float_kind_16_rank_7
@@ -2509,8 +2509,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_float_kind_16_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_0
@@ -2526,7 +2526,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_1
@@ -2542,7 +2542,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_2
@@ -2558,7 +2558,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_3
@@ -2574,7 +2574,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_4
@@ -2590,7 +2590,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_5
@@ -2606,7 +2606,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_6
@@ -2622,7 +2622,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_4_rank_7
@@ -2638,7 +2638,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_4_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_0
@@ -2654,7 +2654,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_1
@@ -2670,7 +2670,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_2
@@ -2686,7 +2686,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_3
@@ -2702,7 +2702,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_4
@@ -2718,7 +2718,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_5
@@ -2734,7 +2734,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_6
@@ -2750,7 +2750,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_8_rank_7
@@ -2766,7 +2766,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_8_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_0
@@ -2782,7 +2782,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_1
@@ -2798,7 +2798,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_2
@@ -2814,7 +2814,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_3
@@ -2830,7 +2830,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_4
@@ -2846,7 +2846,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_5
@@ -2862,7 +2862,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_6
@@ -2878,7 +2878,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_10_rank_7
@@ -2894,7 +2894,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_10_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_0
@@ -2910,7 +2910,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_1
@@ -2926,7 +2926,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_2
@@ -2942,7 +2942,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_3
@@ -2958,7 +2958,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_4
@@ -2974,7 +2974,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_5
@@ -2990,7 +2990,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_6
@@ -3006,7 +3006,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_double_kind_16_rank_7
@@ -3022,7 +3022,7 @@ CONTAINS
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
     errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltmake_dataset_double_kind_16_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_0
@@ -3036,8 +3036,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_1
@@ -3051,8 +3051,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_2
@@ -3066,8 +3066,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_3
@@ -3081,8 +3081,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_4
@@ -3096,8 +3096,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_5
@@ -3111,8 +3111,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_6
@@ -3126,8 +3126,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_4_rank_7
@@ -3141,8 +3141,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_4_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_0
@@ -3156,8 +3156,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_1
@@ -3171,8 +3171,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_2
@@ -3186,8 +3186,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_3
@@ -3201,8 +3201,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_4
@@ -3216,8 +3216,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_5
@@ -3231,8 +3231,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_6
@@ -3246,8 +3246,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_8_rank_7
@@ -3261,8 +3261,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_8_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_0
@@ -3276,8 +3276,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_1
@@ -3291,8 +3291,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_2
@@ -3306,8 +3306,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_3
@@ -3321,8 +3321,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_4
@@ -3336,8 +3336,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_5
@@ -3351,8 +3351,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_6
@@ -3366,8 +3366,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_10_rank_7
@@ -3381,8 +3381,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_10_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_0
@@ -3396,8 +3396,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf               )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_0
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_1
@@ -3411,8 +3411,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1)            )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_1
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_2
@@ -3426,8 +3426,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1)          )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_2
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_3
@@ -3441,8 +3441,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1)        )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_3
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_4
@@ -3456,8 +3456,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1)      )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_4
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_5
@@ -3471,8 +3471,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1)    )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_5
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_6
@@ -3486,8 +3486,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1)  )
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_6
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltread_dataset_double_kind_16_rank_7
@@ -3501,8 +3501,8 @@ CONTAINS
     INTEGER :: errcode 
     TYPE(C_PTR) :: f_ptr
     f_ptr = C_LOC(buf(1,1,1,1,1,1,1))
-    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &
-         h5ltreal_kind_to_type(KIND(buf)),f_ptr)
+    errcode = h5ltread_dataset_real(loc_id,dset_name, &
+         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))
   END SUBROUTINE h5ltread_dataset_double_kind_16_rank_7
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_integer_kind_1_rank_0

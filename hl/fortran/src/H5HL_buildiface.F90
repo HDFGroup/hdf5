@@ -326,7 +326,7 @@ PROGRAM H5HL_buildiface
 
         WRITE(11,'(A)') f_ptr_line(j)
         WRITE(11,'(A)') '    errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_REAL, &'
-        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr)'
+        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))'
         WRITE(11,'(A)') '  END SUBROUTINE h5ltmake_dataset_float_kind_'//TRIM(ADJUSTL(chr2))//'_rank'//chr_rank(j)
      ENDDO
   ENDDO
@@ -354,8 +354,8 @@ PROGRAM H5HL_buildiface
         WRITE(11,'(A)') '    TYPE(C_PTR) :: f_ptr'
 
         WRITE(11,'(A)') f_ptr_line(j)
-        WRITE(11,'(A)') '    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &'
-        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr)'
+        WRITE(11,'(A)') '    errcode = h5ltread_dataset_real(loc_id,dset_name, &'
+        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))'
         WRITE(11,'(A)') '  END SUBROUTINE h5ltread_dataset_float_kind_'//TRIM(ADJUSTL(chr2))//'_rank'//chr_rank(j)
      ENDDO
   ENDDO
@@ -384,7 +384,7 @@ PROGRAM H5HL_buildiface
 
         WRITE(11,'(A)') f_ptr_line(j)
         WRITE(11,'(A)') '    errcode = h5ltmake_dataset_conv(loc_id,dset_name,rank,dims,H5T_NATIVE_DOUBLE, &'
-        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr)'
+        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))'
         WRITE(11,'(A)') '  END SUBROUTINE h5ltmake_dataset_double_kind_'//TRIM(ADJUSTL(chr2))//'_rank'//chr_rank(j)
      ENDDO
   ENDDO
@@ -412,8 +412,8 @@ PROGRAM H5HL_buildiface
         WRITE(11,'(A)') '    TYPE(C_PTR) :: f_ptr'
 
         WRITE(11,'(A)') f_ptr_line(j)
-        WRITE(11,'(A)') '    errcode = h5ltread_dataset_ptr(loc_id,dset_name, &'
-        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr)'
+        WRITE(11,'(A)') '    errcode = h5ltread_dataset_real(loc_id,dset_name, &'
+        WRITE(11,'(A)') '         h5ltreal_kind_to_type(KIND(buf)),f_ptr,DIGITS(buf))'
         WRITE(11,'(A)') '  END SUBROUTINE h5ltread_dataset_double_kind_'//TRIM(ADJUSTL(chr2))//'_rank'//chr_rank(j)
      ENDDO
   ENDDO
