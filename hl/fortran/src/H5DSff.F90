@@ -322,12 +322,12 @@ CONTAINS
     INTEGER(size_t) , INTENT(INOUT) :: size
     INTEGER :: errcode
     INTEGER(C_INT) :: c_idx
-    INTEGER(HSSIZE_T) :: label_size
+    INTEGER(SIZE_T) :: label_size
 
     INTERFACE
-       INTEGER(HSSIZE_T) FUNCTION H5DSget_label(did, idx, label, size) &
+       INTEGER(SIZE_T) FUNCTION H5DSget_label(did, idx, label, size) &
             BIND(C, NAME='H5DSget_label')
-         IMPORT :: C_CHAR, C_INT, HID_T, SIZE_T, HSSIZE_T
+         IMPORT :: C_CHAR, C_INT, HID_T, SIZE_T
          IMPLICIT NONE
          INTEGER(HID_T), VALUE :: did
          INTEGER(C_INT), VALUE :: idx
@@ -339,7 +339,7 @@ CONTAINS
     c_idx = INT(idx, C_INT) - 1_C_INT
     label_size = H5DSget_label(did, c_idx, label, size + 1_SIZE_T)
 
-    IF (label_size < 0_HSSIZE_T) THEN
+    IF (label_size < 0_SIZE_T) THEN
        errcode = -1
     ELSE
        size = INT(label_size, SIZE_T) ! Don't subtract '1'  because H5DSget_label doesn't include the
