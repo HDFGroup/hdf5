@@ -461,6 +461,7 @@ set (H5_EXPRESS_TESTS
 
 set (H5_TESTS
     testhdf5 # multiple source
+    h5test_funcs
     cache_tagging
     lheap
     ohdr
@@ -471,6 +472,7 @@ set (H5_TESTS
     hyperslab
     istore
     bittests
+    byte_cursor
     dt_arith
     page_buffer
     dtypes

@@ -48,7 +48,7 @@
 /********************/
 
 /* 'simple/small/large' section callbacks */
-static H5FS_section_info_t *H5MF__sect_deserialize(const H5FS_section_class_t *cls, const uint8_t *buf,
+static H5FS_section_info_t *H5MF__sect_deserialize(const H5FS_section_class_t *cls, H5_bcursor_t *buf_cursor,
                                                    haddr_t sect_addr, hsize_t sect_size, unsigned *des_flags);
 static herr_t H5MF__sect_valid(const H5FS_section_class_t *cls, const H5FS_section_info_t *sect);
 static H5FS_section_info_t *H5MF__sect_split(H5FS_section_info_t *sect, hsize_t frag_size);
@@ -247,8 +247,8 @@ H5MF__sect_free(H5FS_section_info_t *_sect)
  *-------------------------------------------------------------------------
  */
 static H5FS_section_info_t *
-H5MF__sect_deserialize(const H5FS_section_class_t *cls, const uint8_t H5_ATTR_UNUSED *buf, haddr_t sect_addr,
-                       hsize_t sect_size, unsigned H5_ATTR_UNUSED *des_flags)
+H5MF__sect_deserialize(const H5FS_section_class_t *cls, H5_bcursor_t H5_ATTR_UNUSED *buf_cursor,
+                       haddr_t sect_addr, hsize_t sect_size, unsigned H5_ATTR_UNUSED *des_flags)
 {
     H5MF_free_section_t *sect;             /* New section */
     H5FS_section_info_t *ret_value = NULL; /* Return value */

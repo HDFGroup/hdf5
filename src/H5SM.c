@@ -1572,8 +1572,12 @@ H5SM_delete(H5F_t *f, H5O_t *open_oh, H5O_shared_t *sh_mesg)
      * master table needs to be unprotected when we do this.
      */
     if (mesg_buf) {
-        if (NULL ==
-            (native_mesg = H5O_msg_decode(f, open_oh, type_id, mesg_size, (const unsigned char *)mesg_buf)))
+        H5_bcursor_t byte_cursor;
+
+        if (H5_bcursor_init(mesg_buf, mesg_size, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_SOHM, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
+
+        if (NULL == (native_mesg = H5O_msg_decode(f, open_oh, type_id, &byte_cursor)))
             HGOTO_ERROR(H5E_SOHM, H5E_CANTDECODE, FAIL, "can't decode shared message.");
 
         if (H5O_msg_delete(f, open_oh, type_id, native_mesg) < 0)

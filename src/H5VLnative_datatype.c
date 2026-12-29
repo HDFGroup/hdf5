@@ -249,7 +249,7 @@ H5VL__native_datatype_specific(void *obj, H5VL_datatype_specific_args_t *args, h
 
         /* H5VL_DATATYPE_REFRESH */
         case H5VL_DATATYPE_REFRESH: {
-            if ((H5O_refresh_metadata(&dt->oloc, args->args.refresh.type_id)) < 0)
+            if ((H5O_refresh_metadata(&dt->oloc, args->args.refresh.type_id, NULL)) < 0)
                 HGOTO_ERROR(H5E_DATATYPE, H5E_CANTLOAD, FAIL, "unable to refresh datatype");
 
             break;
