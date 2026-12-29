@@ -1680,6 +1680,121 @@ CONTAINS
 
 
   !-------------------------------------------------------------------------
+  ! test_real_kinds
+  !
+  ! The _float_f and _double_f routines name the type in the file. The buffer
+  ! may be of another real kind.
+  !-------------------------------------------------------------------------
+
+  SUBROUTINE test_real_kinds()
+
+    IMPLICIT NONE
+
+    INTEGER, PARAMETER :: sp = C_FLOAT, dp = C_DOUBLE
+    INTEGER, PARAMETER :: N = 4                           ! Elements in the datasets
+    CHARACTER(len=8), PARAMETER :: filename = "dsetk.h5"  ! File name
+    INTEGER(HID_T)   :: file_id
+    INTEGER(HID_T)   :: dset_id, type_id
+    INTEGER(HSIZE_T), DIMENSION(1) :: dims  = (/N/)
+    INTEGER(HSIZE_T), DIMENSION(2) :: dims2 = (/2,2/)
+    REAL(sp), DIMENSION(N)   :: wr_sp = (/1.0_sp, -2.5_sp, 3.25_sp, 4.0_sp/)
+    REAL(dp), DIMENSION(N)   :: wr_dp = (/1.0_dp, -2.5_dp, 3.25_dp, 4.0_dp/)
+    REAL(sp), DIMENSION(3*N) :: rd_sp                     ! Longer than the dataset
+    REAL(dp), DIMENSION(3*N) :: rd_dp
+    REAL(sp), DIMENSION(2,2) :: rd2_sp
+    LOGICAL  :: same
+    INTEGER  :: errcode, i
+
+    CALL test_begin(' Make/Read datasets (real kinds)')
+
+    CALL h5open_f(errcode)
+    CALL check_err("h5open_f")
+    CALL h5fcreate_f(filename, H5F_ACC_TRUNC_F, file_id, errcode)
+    CALL check_err("h5fcreate_f")
+
+    CALL h5ltmake_dataset_float_f(file_id, "float_sp", 1, dims, wr_sp, errcode)
+    CALL check_err("h5ltmake_dataset_float_f")
+    CALL h5ltmake_dataset_float_f(file_id, "float_dp", 1, dims, wr_dp, errcode)
+    CALL check_err("h5ltmake_dataset_float_f")
+    CALL h5ltmake_dataset_double_f(file_id, "double_sp", 1, dims, wr_sp, errcode)
+    CALL check_err("h5ltmake_dataset_double_f")
+    CALL h5ltmake_dataset_double_f(file_id, "double_dp", 1, dims, wr_dp, errcode)
+    CALL check_err("h5ltmake_dataset_double_f")
+    CALL h5ltmake_dataset_double_f(file_id, "double_2d", 2, dims2, RESHAPE(wr_sp, (/2,2/)), errcode)
+    CALL check_err("h5ltmake_dataset_double_f")
+
+    CALL check_kind("float_sp",  H5T_NATIVE_REAL)
+    CALL check_kind("float_dp",  H5T_NATIVE_REAL)
+    CALL check_kind("double_sp", H5T_NATIVE_DOUBLE)
+    CALL check_kind("double_dp", H5T_NATIVE_DOUBLE)
+
+    rd2_sp = 0.0_sp
+    CALL h5ltread_dataset_double_f(file_id, "double_2d", rd2_sp, dims2, errcode)
+    CALL check_err("h5ltread_dataset_double_f")
+    DO i = 1, N
+       CALL VERIFY("h5ltread_dataset_double_f", rd2_sp(MOD(i-1,2)+1,(i-1)/2+1), wr_sp(i), errcode)
+    ENDDO
+    IF(errcode.NE.0) STOP 1
+
+    CALL h5fclose_f(file_id, errcode)
+    CALL check_err("h5fclose_f")
+    CALL h5close_f(errcode)
+    CALL check_err("h5close_f")
+
+    CALL passed()
+
+  CONTAINS
+
+    SUBROUTINE check_err(name)
+      CHARACTER(LEN=*), INTENT(IN) :: name
+      IF(errcode.LT.0)THEN
+         PRINT *, name, ' failed'
+         STOP 1
+      ENDIF
+    END SUBROUTINE check_err
+
+    ! Check the type in the file, and read the dataset with each routine into each kind
+    SUBROUTINE check_kind(name, file_type)
+      CHARACTER(LEN=*), INTENT(IN) :: name
+      INTEGER(HID_T),   INTENT(IN) :: file_type
+      INTEGER :: j
+
+      CALL h5dopen_f(file_id, name, dset_id, errcode)
+      CALL h5dget_type_f(dset_id, type_id, errcode)
+      CALL h5tequal_f(type_id, file_type, same, errcode)
+      CALL VERIFY("dataset type "//name, same, .TRUE., errcode)
+      CALL h5tclose_f(type_id, j)
+      CALL h5dclose_f(dset_id, j)
+      IF(errcode.NE.0) STOP 1
+
+      DO j = 1, 2
+         rd_sp = -9.0_sp
+         rd_dp = -9.0_dp
+         IF(j.EQ.1)THEN
+            CALL h5ltread_dataset_float_f(file_id, name, rd_sp(1:N), dims, errcode)
+            CALL check_err("h5ltread_dataset_float_f")
+            CALL h5ltread_dataset_float_f(file_id, name, rd_dp(1:N), dims, errcode)
+            CALL check_err("h5ltread_dataset_float_f")
+         ELSE
+            CALL h5ltread_dataset_double_f(file_id, name, rd_sp(1:N), dims, errcode)
+            CALL check_err("h5ltread_dataset_double_f")
+            CALL h5ltread_dataset_double_f(file_id, name, rd_dp(1:N), dims, errcode)
+            CALL check_err("h5ltread_dataset_double_f")
+         ENDIF
+         IF(ANY(rd_sp(1:N).NE.wr_sp) .OR. ANY(rd_dp(1:N).NE.wr_dp))THEN
+            PRINT *, 'wrong data read from ', name, rd_sp(1:N), rd_dp(1:N)
+            STOP 1
+         ENDIF
+         IF(ANY(rd_sp(N+1:).NE.-9.0_sp) .OR. ANY(rd_dp(N+1:).NE.-9.0_dp))THEN
+            PRINT *, 'written past the end of the buffer reading ', name
+            STOP 1
+         ENDIF
+      ENDDO
+    END SUBROUTINE check_kind
+
+  END SUBROUTINE test_real_kinds
+
+  !-------------------------------------------------------------------------
   ! test_attributes
   !-------------------------------------------------------------------------
 
@@ -2004,6 +2119,7 @@ PROGRAM lite_test
   CALL test_datasetND(6)
   CALL test_datasetND(7)
   CALL test_datasets()
+  CALL test_real_kinds()
   CALL test_attributes()
 
 END PROGRAM lite_test

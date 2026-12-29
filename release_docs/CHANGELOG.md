@@ -269,6 +269,26 @@ Fixes GitHub issue #6757.
 
 ## Fortran High-Level APIs
 
+### Fixed wrong data from the `_float_f` and `_double_f` dataset routines for other real kinds
+
+   `h5ltmake_dataset_float_f`, `h5ltread_dataset_float_f`, `h5ltmake_dataset_double_f` and
+   `h5ltread_dataset_double_f` accept a buffer of any real kind, but always treated it as default
+   real or double precision in memory. With a buffer of another kind they returned success after
+   storing or returning wrong values, and could access memory past the end of the buffer. The data
+   are now converted between the kind of the buffer and the type in the file. The type of the
+   dataset created is unchanged. Quadruple-precision buffers still give wrong values where
+   `H5T_NATIVE_FLOAT_128` doesn't describe the compiler's 128-bit real.
+
+   Fixes GitHub issue [#7071](https://github.com/HDFGroup/hdf5/issues/7071)
+
+### Fixed stale generated high-level Fortran sources after CMake is rerun
+
+   When CMake was rerun in an existing build directory, the `H5LTff_gen.F90` and `H5TBff_gen.F90`
+   from the previous build were taken for pre-generated files, so changes to
+   `H5HL_buildiface.F90` had no effect. They are now only reused with `HDF5_USE_PREGEN`.
+
+   Fixes GitHub issue [#7072](https://github.com/HDFGroup/hdf5/issues/7072)
+
 ## Documentation
 
 ## F90 APIs

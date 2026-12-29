@@ -23,6 +23,7 @@ set (test_hl_fortran_CLEANFILES
     dsetf3.h5
     dsetf4.h5
     dsetf5.h5
+    dsetk.h5
     f1img.h5
     f1tab.h5
     f2tab.h5

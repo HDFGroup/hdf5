@@ -122,7 +122,9 @@ set (HDF5_HL_F90_F_BASE_SOURCES
     ${HDF5_HL_F90_SRC_SOURCE_DIR}/H5DOff.F90
 )
 
-if (NOT EXISTS "${HDF5_GENERATED_SOURCE_DIR}/H5LTff_gen.F90")
+# Do not test whether the generated files exist: after the first build they do, and
+# changes to H5HL_buildiface.F90 would be ignored.
+if (NOT HDF5_USE_PREGEN)
   if (CMAKE_CROSSCOMPILING AND NOT CMAKE_CROSSCOMPILING_EMULATOR)
     message (FATAL_ERROR "No pre-generated H5LTff_gen.F90 H5TBff_gen.F90 file found - cannot generate without cross-compiling emulator")
   endif ()
