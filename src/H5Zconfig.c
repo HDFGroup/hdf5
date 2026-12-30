@@ -15,26 +15,82 @@
  * tomlc17 parser.
  */
 
-#define H5Z_FRIEND /* suppress error on H5Zpkg.h include */
+#include "H5Zmodule.h" /* This source code file is part of the H5Z module */
 
-#include "H5Zmodule.h"
-
+/***********/
+/* Headers */
+/***********/
 #include "H5private.h"   /* Generic Functions   */
 #include "H5Eprivate.h"  /* Error handling      */
-#include "H5FLprivate.h" /* Free lists          */
 #include "H5MMprivate.h" /* Memory management   */
 #include "H5Zpkg.h"      /* Filter internals    */
 
 #include <locale.h>
+#ifdef __APPLE__
+#include <xlocale.h> /* Older SDKs declare uselocale() only here */
+#endif
 
-/* The prefix header renames the vendored symbols and must come first */
-#include "tomlc17/h5_toml_prefix.h"
+/* src/CMakeLists.txt renames the toml_*() symbols used in this file */
 #include "tomlc17/tomlc17.h"
 
+/****************/
+/* Local Macros */
+/****************/
+
+/* TOML whitespace and newline characters */
+#define H5Z__IS_BLANK(c) ((c) == ' ' || (c) == '\t' || (c) == '\r' || (c) == '\n')
+
+/* Largest magnitude (2^53) up to which every integer is exact in a double */
+#define H5Z__DBL_EXACT_INT_MAX (INT64_C(1) << 53)
+
+/* Buffer size for user text in an error message; longer text is cut */
+#define H5Z__MSG_SIZE 128
+
+/* Most open brackets and braces H5Z__check_toml10() follows.  tomlc17 allows
+ * fewer, so this only bounds the scan. */
+#define H5Z__MAX_OPEN 64
+
+/******************/
+/* Local Typedefs */
+/******************/
+
+/* A parsed filter parameter string.  Not allocated from a free list: an
+ * application may still hold one at H5close(), and a free list with objects
+ * in use keeps the library from shutting down. */
+struct H5Z_config_t {
+    toml_result_t tr;        /* Parse result; owns the memory behind tab */
+    toml_datum_t  tab;       /* The parameter table; empty if there are no parameters */
+    bool          app_owned; /* Created by H5Zconfig_parse(), so H5Zconfig_close() may free it */
+};
+
+/*-------------------------------------------------------------------------
+ * Function:    H5Z__config_init
+ *
+ * Purpose:     Make tomlc17 reject invalid UTF-8, as TOML requires; it does
+ *              not check by default.  The option is a global of the vendored
+ *              copy, so it is set once, at package initialization.
+ *
+ * Return:      SUCCEED
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5Z__config_init(void)
+{
+    toml_option_t opt;
+
+    FUNC_ENTER_PACKAGE_NOERR
+
+    opt            = toml_default_option();
+    opt.check_utf8 = true;
+    toml_set_option(opt);
+
+    FUNC_LEAVE_NOAPI(SUCCEED)
+}
+
 /*
- * Find the body of PARAMS: surrounding spaces and tabs and one pair of outer
- * braces removed.  Returns false if PARAMS opens with '{' but does not close
- * with '}'.
+ * Find the body of PARAMS: surrounding whitespace and one pair of outer braces
+ * removed.  Returns false if PARAMS opens with '{' but does not close with
+ * '}', or if the braces are doubled.
  */
 static bool
 H5Z__params_body(const char *params, const char **begin, const char **end)
@@ -42,10 +98,10 @@ H5Z__params_body(const char *params, const char **begin, const char **end)
     const char *p = params ? params : "";
     const char *e;
 
-    while (*p == ' ' || *p == '\t')
+    while (H5Z__IS_BLANK(*p))
         p++;
     e = p + strlen(p);
-    while (e > p && (*(e - 1) == ' ' || *(e - 1) == '\t'))
+    while (e > p && H5Z__IS_BLANK(*(e - 1)))
         e--;
 
     if (*p == '{') {
@@ -53,6 +109,12 @@ H5Z__params_body(const char *params, const char **begin, const char **end)
             return false;
         p++;
         e--;
+
+        /* Stripping one pair from "{{a = 1}}" must not make it valid */
+        while (p < e && H5Z__IS_BLANK(*p))
+            p++;
+        if (p < e && *p == '{')
+            return false;
     }
 
     *begin = p;
@@ -61,21 +123,137 @@ H5Z__params_body(const char *params, const char **begin, const char **end)
 }
 
 /*
- * Wrap the body [BEGIN, END) as the TOML document "__p__ = {...\n}".  User
- * keys live inside the inline table, so they cannot collide with "__p__".
- * The closing brace goes on its own line so that neither a '#' comment nor a
- * '}' in the body can end the table early without a parse error.  Caller
- * frees with H5MM_xfree().
+ * Reject syntax in the body [BEGIN, END) that TOML v1.1 added and tomlc17
+ * accepts: comments, newlines and trailing commas in an inline table, the \x
+ * and \e escapes, and times without seconds.  Every string the library stores
+ * must be readable by a TOML v1.0 parser once enclosed in braces.  Newlines,
+ * comments and trailing commas inside an array are valid v1.0.
+ *
+ * This is a lexical scan of unparsed input.  Other errors are left to the
+ * parser, except a closing bracket with no opening one, which would end the
+ * table early.
+ */
+static herr_t
+H5Z__check_toml10(const char *begin, const char *end)
+{
+    const char *p = begin;
+    char        opener[H5Z__MAX_OPEN]; /* '[' or '{' of each enclosing value */
+    size_t      nopen     = 0;
+    bool        comma     = false; /* The last token was a comma */
+    herr_t      ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    while (p < end) {
+        const bool in_array = nopen > 0 && opener[nopen - 1] == '[';
+        const char c        = *p;
+
+        if (c == ' ' || c == '\t') {
+            p++;
+            continue;
+        }
+        if (c == '\n' || c == '\r') {
+            if (!in_array)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "newline between filter parameters is not valid TOML v1.0");
+            p++;
+            continue;
+        }
+        if (c == '#') {
+            if (!in_array)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "comment in filter parameter string is not valid TOML v1.0");
+            while (p < end && *p != '\n')
+                p++;
+            continue;
+        }
+
+        if (c == '"' || c == '\'') {
+            const bool multi = end - p >= 3 && p[1] == c && p[2] == c;
+
+            p += multi ? 3 : 1;
+            while (p < end) {
+                if (*p == '\\' && c == '"') {
+                    if (end - p >= 2 && (p[1] == 'x' || p[1] == 'e'))
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                                    "string escape '\\%c' in filter parameter string is not valid TOML v1.0",
+                                    p[1]);
+                    p += end - p >= 2 ? 2 : 1;
+                }
+                else if (*p != c)
+                    p++;
+                else if (!multi) {
+                    p++;
+                    break;
+                }
+                else if (end - p >= 3 && p[1] == c && p[2] == c) {
+                    /* The string itself may end in one or two quotes */
+                    p += 3;
+                    for (int i = 0; i < 2 && p < end && *p == c; i++)
+                        p++;
+                    break;
+                }
+                else
+                    p++;
+            }
+        }
+        else if (c == '[' || c == '{') {
+            if (nopen == H5Z__MAX_OPEN)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter string is nested too deeply");
+            opener[nopen++] = c;
+            p++;
+        }
+        else if (c == ']' || c == '}') {
+            if (nopen == 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unmatched '%c' in filter parameter string", c);
+            if (c == '}' && comma)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "trailing comma in filter parameter string is not valid TOML v1.0");
+            nopen--;
+            p++;
+        }
+        else if (c == ':') {
+            /* Outside a string, only a time has a colon: HH:MM:SS */
+            if (end - p < 4 || p[3] != ':')
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "time without seconds in filter parameter string is not valid TOML v1.0");
+            p += 4;
+            /* A UTC offset is HH:MM */
+            while (p < end && (isalnum((unsigned char)*p) || *p == '.'))
+                p++;
+            if (p < end && (*p == '+' || *p == '-'))
+                p += MIN(end - p, 6);
+        }
+        else
+            p++;
+
+        comma = (c == ',');
+    }
+
+    if (comma)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                    "trailing comma in filter parameter string is not valid TOML v1.0");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
+/*
+ * Wrap the body [BEGIN, END) as the TOML document "__p__ = {...}".  User keys
+ * live inside the inline table, so they cannot collide with "__p__".
+ * H5Z__check_toml10() has already rejected a '}' that would end the table
+ * early and a comment that would hide the closing brace.  Caller frees with
+ * H5MM_xfree().
  */
 static char *
 H5Z__toml_wrap(const char *begin, const char *end)
 {
     size_t content_len = (size_t)(end - begin);
-    size_t wlen        = content_len + sizeof("__p__ = {\n}");
+    size_t wlen        = content_len + sizeof("__p__ = {}");
     char  *buf;
 
     if (NULL != (buf = (char *)H5MM_malloc(wlen)))
-        snprintf(buf, wlen, "__p__ = {%.*s\n}", (int)content_len, begin);
+        snprintf(buf, wlen, "__p__ = {%.*s}", (int)content_len, begin);
     return buf;
 }
 
@@ -84,8 +262,9 @@ H5Z__toml_wrap(const char *begin, const char *end)
  *
  * Purpose:     Return a copy of PARAMS with outer braces and surrounding
  *              whitespace removed, everything else unchanged.  This is the
- *              form stored with the filter.  A string with an unbalanced
- *              opening brace is only trimmed; H5Z_config_parse() rejects it.
+ *              form stored with the filter.  A string with unbalanced or
+ *              doubled outer braces is only trimmed; H5Z_config_parse()
+ *              rejects it.
  *
  * Return:      Success:    Heap-allocated NUL-terminated string, freed by
  *                          the caller with H5MM_xfree().  NULL PARAMS
@@ -110,9 +289,9 @@ H5Z_canonicalize_params(const char *params)
         p = params;
         e = params + strlen(params);
     }
-    while (p < e && (*p == ' ' || *p == '\t'))
+    while (p < e && H5Z__IS_BLANK(*p))
         p++;
-    while (e > p && (*(e - 1) == ' ' || *(e - 1) == '\t'))
+    while (e > p && H5Z__IS_BLANK(*(e - 1)))
         e--;
 
     len = (size_t)(e - p);
@@ -126,11 +305,54 @@ done:
 } /* end H5Z_canonicalize_params() */
 
 /*
+ * Copy STR to BUF for use in an error message and return BUF.  A quoted TOML
+ * key can contain any character, so control characters (ASCII, and U+0080 to
+ * U+009F) are written as \xNN to keep them from reaching the terminal or log
+ * that shows the message.  Text that does not fit is cut and ends in "...".
+ */
+static const char *
+H5Z__printable(const char *str, char *buf, size_t buf_size)
+{
+    const unsigned char *k = (const unsigned char *)str;
+    size_t               n = 0;
+
+    assert(buf_size > sizeof("\\xNN\\xNN..."));
+
+    while (*k) {
+        /* The UTF-8 form of U+0080 to U+009F is 0xC2 and one more byte */
+        size_t nesc = (*k < 0x20 || *k == 0x7f) ? 1 : (*k == 0xc2 && k[1] >= 0x80 && k[1] <= 0x9f) ? 2 : 0;
+        size_t need = nesc ? 4 * nesc : 1;
+
+        if (n + need + sizeof("...") > buf_size) {
+            /* Do not leave part of a UTF-8 character before the "..." */
+            if ((*k & 0xc0) == 0x80) {
+                while (n > 0 && ((unsigned char)buf[n - 1] & 0xc0) == 0x80)
+                    n--;
+                if (n > 0)
+                    n--;
+            }
+            H5MM_memcpy(buf + n, "...", 3);
+            n += 3;
+            break;
+        }
+        if (nesc)
+            for (; nesc > 0; nesc--, k++, n += 4)
+                snprintf(buf + n, 5, "\\x%02x", (unsigned)*k);
+        else
+            buf[n++] = (char)*k++;
+    }
+    buf[n] = '\0';
+
+    return buf;
+}
+
+/*
  * Check a parsed value and count its leaf parameters into *NLEAVES.
  *
  * H5Zconfig_*() lookups split the key on '.' and compare NUL-terminated
- * strings, so a quoted key containing '.' or NUL could be validated but
- * never read; such keys are rejected.  String values may not contain NUL.
+ * strings, so an empty quoted key, or one containing '.' or NUL, could be
+ * validated but never read; such keys are rejected.  String values may not
+ * contain NUL.
  * An empty table counts as a leaf, so H5Zconfig_validate_keys() checks its
  * key.  An array counts as one leaf; its elements are checked but not
  * counted.
@@ -150,12 +372,17 @@ H5Z__check_datum(toml_datum_t d, size_t *nleaves)
         for (i = 0; i < d.u.tab.size; i++) {
             const char *k    = d.u.tab.key[i];
             size_t      klen = (size_t)d.u.tab.len[i];
+            char        msg[H5Z__MSG_SIZE];
 
+            if (klen == 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key is empty");
             if (memchr(k, '\0', klen) || memchr(k, '.', klen))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                            "filter parameter key '%s' contains '.' or NUL; use a nested table instead", k);
+                            "filter parameter key '%s' contains '.' or NUL; use a nested table instead",
+                            H5Z__printable(k, msg, sizeof(msg)));
             if (H5Z__check_datum(d.u.tab.value[i], nleaves) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid value for filter parameter '%s'", k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid value for filter parameter '%s'",
+                            H5Z__printable(k, msg, sizeof(msg)));
         }
     }
     else {
@@ -252,9 +479,10 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
 {
     const char *begin;
     const char *end;
-    char       *wrapped   = NULL;
-    size_t      nleaves   = 0;
-    bool        have_tr   = false;
+    char       *wrapped = NULL;
+    size_t      nleaves = 0;
+    bool        have_tr = false;
+    char        msg[sizeof(tr_out->errmsg)];
     herr_t      ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -268,7 +496,10 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
 
     if (!H5Z__params_body(params, &begin, &end))
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                    "filter parameter string opens with '{' but does not end with '}'");
+                    "filter parameter string has unbalanced or doubled outer braces");
+
+    if (H5Z__check_toml10(begin, end) < 0)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid filter parameter string");
 
     if (NULL == (wrapped = H5Z__toml_wrap(begin, end)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "out of memory for TOML wrapper buffer");
@@ -277,22 +508,12 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
         HGOTO_ERROR(H5E_ARGS, H5E_CANTINIT, FAIL, "can't parse filter parameter string");
     have_tr = true;
 
-    if (!tr_out->ok) {
-        char   errbuf[sizeof(tr_out->errmsg)];
-        size_t n;
+    if (!tr_out->ok)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                    "TOML parse error in filter parameter string (string values must be quoted): %s",
+                    H5Z__printable(tr_out->errmsg, msg, sizeof(msg)));
 
-        /* errbuf is sized with sizeof, so errmsg must be an array */
-        HDcompile_assert(sizeof(tr_out->errmsg) > sizeof(void *));
-
-        memcpy(errbuf, tr_out->errmsg, sizeof(errbuf));
-        errbuf[sizeof(errbuf) - 1] = '\0';
-        n                          = strlen(errbuf);
-        while (n > 0 && (errbuf[n - 1] == '\n' || errbuf[n - 1] == '\r'))
-            errbuf[--n] = '\0';
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "TOML parse error in filter parameter string: %s", errbuf);
-    }
-
-    /* The wrapper makes "__p__" the only top-level key */
+    /* The document must hold the one table and nothing else */
     *ptab_out = toml_get(tr_out->toptab, "__p__");
     if (tr_out->toptab.u.tab.size != 1 || ptab_out->type != TOML_TABLE)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
@@ -330,18 +551,20 @@ H5Z__validate_table_keys(toml_datum_t tab, const char *prefix, const char *const
     for (i = 0; i < tab.u.tab.size; i++) {
         const char  *k = tab.u.tab.key[i];
         toml_datum_t v = tab.u.tab.value[i];
-        char         full[H5Z_CONFIG_MAX_KEY_PATH];
+        char         full[H5Z_CONFIG_MAX_KEY_PATH + 1];
+        char         msg[H5Z__MSG_SIZE];
         size_t       ki;
         bool         found = false;
 
-        if (prefix && *prefix) {
+        if (prefix) {
             if (snprintf(full, sizeof(full), "%s.%s", prefix, k) >= (int)sizeof(full))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key path too long: %s.%s", prefix,
-                            k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key path too long: %s",
+                            H5Z__printable(full, msg, sizeof(msg)));
         }
         else {
             if (snprintf(full, sizeof(full), "%s", k) >= (int)sizeof(full))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key too long: %s", k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key too long: %s",
+                            H5Z__printable(full, msg, sizeof(msg)));
         }
 
         if (v.type == TOML_TABLE && v.u.tab.size > 0) {
@@ -358,22 +581,12 @@ H5Z__validate_table_keys(toml_datum_t tab, const char *prefix, const char *const
         }
         if (!found)
             HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unknown parameter key '%s' in filter configuration",
-                        full);
+                        H5Z__printable(full, msg, sizeof(msg)));
     }
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
 }
-
-/* A parsed filter parameter string */
-struct H5Z_config_t {
-    toml_result_t tr;     /* Parse result; owns the memory behind tab */
-    toml_datum_t  tab;    /* The parameter table */
-    bool          parsed; /* false for an empty string (no keys, nothing to free) */
-};
-
-/* Declare a free list to manage H5Z_config_t objects */
-H5FL_DEFINE_STATIC(H5Z_config_t);
 
 /*-------------------------------------------------------------------------
  * Function:    H5Z_config_parse
@@ -392,20 +605,17 @@ H5Z_config_parse(const char *params)
 
     FUNC_ENTER_NOAPI(NULL)
 
-    if (NULL == (config = H5FL_CALLOC(H5Z_config_t)))
+    if (NULL == (config = (H5Z_config_t *)H5MM_calloc(sizeof(H5Z_config_t))))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, NULL, "can't allocate filter config");
 
-    if (params && *params) {
-        if (H5Z__toml_parse_params(params, &config->tr, &config->tab) < 0)
-            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, NULL, "failed to parse filter parameter string");
-        config->parsed = true;
-    }
+    if (H5Z__toml_parse_params(params, &config->tr, &config->tab) < 0)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, NULL, "failed to parse filter parameter string");
 
     ret_value = config;
 
 done:
-    if (!ret_value && config)
-        config = H5FL_FREE(H5Z_config_t, config);
+    if (!ret_value)
+        H5MM_xfree(config);
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5Z_config_parse() */
 
@@ -423,9 +633,8 @@ H5Z_config_close(H5Z_config_t *config)
     FUNC_ENTER_NOAPI_NOINIT_NOERR
 
     if (config) {
-        if (config->parsed)
-            toml_free(config->tr);
-        config = H5FL_FREE(H5Z_config_t, config);
+        toml_free(config->tr);
+        H5MM_xfree(config);
     }
 
     FUNC_LEAVE_NOAPI(SUCCEED)
@@ -448,7 +657,7 @@ H5Z__config_validate_keys(const H5Z_config_t *config, const char *const *known_k
     if (!known_keys)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "known_keys must not be NULL");
 
-    if (config->parsed && H5Z__validate_table_keys(config->tab, NULL, known_keys) < 0)
+    if (H5Z__validate_table_keys(config->tab, NULL, known_keys) < 0)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unknown parameter key in filter configuration");
 
 done:
@@ -467,11 +676,9 @@ H5Z__config_get_datum(const H5Z_config_t *config, const char *key, toml_datum_t 
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "config must not be NULL");
     if (!key || !*key)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "key must be a non-empty string");
-    if (strlen(key) >= H5Z_CONFIG_MAX_KEY_PATH)
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "key is longer than %d characters",
-                    H5Z_CONFIG_MAX_KEY_PATH - 1);
-    if (!config->parsed)
-        HGOTO_DONE(false);
+    if (strlen(key) > H5Z_CONFIG_MAX_KEY_PATH)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "key exceeds H5Z_CONFIG_MAX_KEY_PATH (%d bytes)",
+                    H5Z_CONFIG_MAX_KEY_PATH);
 
     *d = toml_seek(config->tab, key);
     if (d->type == TOML_UNKNOWN)
@@ -537,12 +744,23 @@ H5Z__config_get_double(const H5Z_config_t *config, const char *key, double *out)
     if (ret_value == 0)
         HGOTO_DONE(false);
 
-    if (d.type != TOML_FP64)
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "type mismatch: key '%s' is not a TOML float", key);
-    if (!isfinite(d.u.fp64))
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                    "inf/nan float values are not supported for filter parameters (key '%s')", key);
-    *out = d.u.fp64;
+    if (d.type == TOML_INT64) {
+        /* Users write "rate = 8" for a float parameter.  Accept an integer
+         * if every integer of its magnitude is exact in a double. */
+        if (d.u.int64 > H5Z__DBL_EXACT_INT_MAX || d.u.int64 < -H5Z__DBL_EXACT_INT_MAX)
+            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "integer value of key '%s' is too large for a double",
+                        key);
+        *out = (double)d.u.int64;
+    }
+    else if (d.type == TOML_FP64) {
+        if (!isfinite(d.u.fp64))
+            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                        "inf/nan float values are not supported for filter parameters (key '%s')", key);
+        *out = d.u.fp64;
+    }
+    else
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "type mismatch: key '%s' is not a TOML float or integer",
+                    key);
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -583,8 +801,8 @@ H5Z__config_get_str(const H5Z_config_t *config, const char *key, char *buf, size
 
     FUNC_ENTER_PACKAGE
 
-    if (buf && !buf_size)
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "buf_size must not be NULL when buf is non-NULL");
+    if (!buf_size)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "buf_size must not be NULL");
     if ((ret_value = H5Z__config_get_datum(config, key, &d)) < 0)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "failed to look up key");
     if (ret_value == 0)
@@ -595,21 +813,16 @@ H5Z__config_get_str(const H5Z_config_t *config, const char *key, char *buf, size
                     "type mismatch: key '%s' is not a TOML string (value must be quoted)", key);
 
     vlen = (size_t)d.u.str.len;
-    cap  = buf_size ? *buf_size : 0;
-    if (buf_size)
-        *buf_size = vlen;
+    assert(d.u.str.ptr[vlen] == '\0');
+
+    cap       = *buf_size;
+    *buf_size = vlen;
 
     if (buf) {
-        if (cap > vlen)
-            memcpy(buf, d.u.s, vlen + 1);
-        else {
-            if (cap > 0) {
-                memcpy(buf, d.u.s, cap - 1);
-                buf[cap - 1] = '\0';
-            }
+        if (cap <= vlen)
             HGOTO_ERROR(H5E_ARGS, H5E_OVERFLOW, FAIL, "output buffer too small for string value of key '%s'",
                         key);
-        }
+        H5MM_memcpy(buf, d.u.str.ptr, vlen + 1);
     }
 
 done:
@@ -637,6 +850,7 @@ H5Zconfig_parse(const char *params)
 
     if (NULL == (ret_value = H5Z_config_parse(params)))
         HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, NULL, "unable to parse filter parameter string");
+    ret_value->app_owned = true;
 
 done:
     FUNC_LEAVE_API(ret_value)
@@ -645,7 +859,8 @@ done:
 /*-------------------------------------------------------------------------
  * Function:    H5Zconfig_close
  *
- * Purpose:     Free a config from H5Zconfig_parse().  NULL is a no-op.
+ * Purpose:     Free a config from H5Zconfig_parse().  NULL is a no-op.  Fails
+ *              on a config the library passed to a set_config callback.
  *
  * Return:      Non-negative on success, negative on failure
  *
@@ -659,6 +874,8 @@ H5Zconfig_close(H5Z_config_t *config)
 
     FUNC_ENTER_API(FAIL)
 
+    if (config && !config->app_owned)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "config is owned by the library");
     if (H5Z_config_close(config) < 0)
         HGOTO_ERROR(H5E_PLINE, H5E_CANTFREE, FAIL, "unable to free filter config");
 
@@ -743,6 +960,7 @@ done:
  * Function:    H5Zconfig_get_double
  *
  * Purpose:     Look up a key and return its TOML float value (double).
+ *              Integers up to 2^53 in magnitude are converted.
  *              inf and nan are rejected with H5E_BADVALUE.
  *
  * Return:      > 0 found, 0 not found, < 0 error.

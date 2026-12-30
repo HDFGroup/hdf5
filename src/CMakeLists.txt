@@ -1001,12 +1001,25 @@ if (H5_ZLIB_HEADER)
   )
 endif ()
 
-# The vendored tomlc17 is compiled through h5_tomlc17.c, which includes
-# h5_toml_prefix.h before tomlc17.c.  That renames its symbols so they cannot
-# collide with an application's own copy, without modifying the vendored
-# files.  All compiler warnings are disabled for the vendored code.
-set (H5Z_TOMLC17_SOURCE ${HDF5_SRC_DIR}/tomlc17/h5_tomlc17.c)
+# Rename the external symbols of the vendored tomlc17 (toml_parse becomes
+# H5Z__toml_c17_parse) so they cannot collide with an application's own copy.
+# The definitions apply to tomlc17.c and to its only user, H5Zconfig.c, so the
+# vendored files stay unmodified.  Keep the list in sync with the external
+# symbols of the compiled object (nm -g) when updating tomlc17.
+set (H5Z_TOMLC17_SOURCE ${HDF5_SRC_DIR}/tomlc17/tomlc17.c)
 list (APPEND H5Z_SOURCES ${H5Z_TOMLC17_SOURCE})
+foreach (toml_sym
+    parse parse_named parse_file parse_file_named parse_file_ex free
+    get seek merge equiv default_option set_option
+)
+  set_property (SOURCE ${H5Z_TOMLC17_SOURCE} ${HDF5_SRC_DIR}/H5Zconfig.c
+      APPEND PROPERTY COMPILE_DEFINITIONS "toml_${toml_sym}=H5Z__toml_c17_${toml_sym}"
+  )
+endforeach ()
+set_property (SOURCE ${H5Z_TOMLC17_SOURCE}
+    APPEND PROPERTY COMPILE_DEFINITIONS "DATUM_ZERO=H5Z__toml_c17_DATUM_ZERO"
+)
+# All compiler warnings are disabled for the vendored code
 if (MSVC)
   set_property (SOURCE ${H5Z_TOMLC17_SOURCE} APPEND PROPERTY COMPILE_OPTIONS "/W0")
 else ()

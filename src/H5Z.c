@@ -108,6 +108,10 @@ H5Z__init_package(void)
 
     FUNC_ENTER_PACKAGE
 
+    /* Filter parameter string parser */
+    if (H5Z__config_init() < 0)
+        HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to initialize filter parameter parser");
+
     /* Internal filters */
     if (H5Z__shuffle_register() < 0)
         HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to register shuffle filter");
