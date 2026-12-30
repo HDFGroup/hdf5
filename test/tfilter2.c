@@ -1370,11 +1370,13 @@ main(void)
     nerrors += test_config_limits() < 0 ? 1 : 0;
     nerrors += test_config_validate_more() < 0 ? 1 : 0;
     nerrors += test_config_accessor_errors() < 0 ? 1 : 0;
-    nerrors += test_config_ownership() < 0 ? 1 : 0;
     nerrors += test_canonicalize_params() < 0 ? 1 : 0;
     nerrors += test_config_get_str_sizes() < 0 ? 1 : 0;
     nerrors += test_config_error_messages() < 0 ? 1 : 0;
     nerrors += test_config_locale() < 0 ? 1 : 0;
+
+    /* Calls H5close(), which invalidates every open ID, so it runs last */
+    nerrors += test_config_ownership() < 0 ? 1 : 0;
 
     if (nerrors)
         goto error;
