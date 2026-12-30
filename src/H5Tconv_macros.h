@@ -1579,7 +1579,7 @@ typedef struct H5T_conv_hw_t {
  * smaller floats than "float", though some compilers will allow this). When
  * implemented, the logic should be nearly identical to H5T_CONV_Xf, with the
  * comparisons being made against the "real" part of the complex number, as
- * extracted with the creal() variants (similar to H5T_CONV_Zx, foH5T_CONV_zX(r guidance).
+ * extracted with the creal() variants (similar to H5T_CONV_Zx, for guidance).
  */
 /* #define H5T_CONV_Xz(STYPE, DTYPE, ST, DT, D_MIN, D_MAX) */
 #endif
