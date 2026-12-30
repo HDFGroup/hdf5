@@ -177,6 +177,10 @@ Fixes GitHub issue #6757.
 
    The record count for a version 2 B-tree node is read from the file and was not checked against the node's capacity. A corrupted file could declare more records than a node can hold, causing reads past the end of the node image. The library now rejects such a node when it is loaded.
 
+### Fixed heap buffer overflows and memory exhaustion when building attribute and link tables from corrupted files
+
+   Attribute and link tables for dense storage were sized directly from the stored record count before the index was read, and their fill loops checked table capacity only with debug assertions. A corrupted file could declare a count smaller than the number of records in the index to write past the end of the table, declare a count larger than the number of records to pass `NULL` link names to `qsort()`, or declare a huge count to trigger an unbounded allocation or integer wraparound. The library now grows attribute and link tables incrementally as records are decoded, guards table growth against integer overflow, and rejects any mismatch between the stored record count and the records found.
+
 ### Fixed a heap buffer overflow when opening a virtual dataset with a corrupted mapping count
 
    The number of source mappings in a virtual dataset's layout is read from the file and was used to size the mapping list without being checked. A corrupted file could declare a count large enough to overflow the allocation size, so a small buffer was allocated while the library still read and wrote the full number of entries, writing past the end of the buffer when the dataset was opened. The library now rejects a mapping count that would overflow the allocation or that is larger than the global heap block holding the mappings. `H5Pdecode()` likewise rejects an encoded dataset creation property list whose virtual mapping count would overflow, and no longer leaks the partially decoded mappings when decoding fails.
