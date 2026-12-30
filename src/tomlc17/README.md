@@ -6,6 +6,12 @@ This directory contains a vendored copy of [tomlc17](https://github.com/cktan/to
 a lightweight TOML 1.1 parser written in C by CK Tan.  Only the two upstream
 files needed by the HDF5 filter configuration API are included.
 
+Filter parameter strings are limited to TOML 1.0, so that any TOML 1.0 parser
+can read them back from a file.  tomlc17 has no option for this;
+`H5Z__check_toml10()` in `H5Zconfig.c` rejects the TOML 1.1 additions before
+the string reaches the parser.  When updating, check whether upstream accepts
+any new syntax that it must also reject.
+
 ## Upstream details
 
 | Field         | Value                                          |

@@ -566,13 +566,50 @@ parse_fails(const char *params)
     return true;
 }
 
-/* H5Ewalk2 callback: set *UDATA if the parser's nesting limit was hit */
+/* What walk_messages() looks for in the error stack */
+typedef struct {
+    const char *want;    /* Text some message must contain */
+    bool        found;   /* WANT was seen */
+    bool        control; /* Some message contains a control character */
+} walk_messages_t;
+
 static herr_t
-find_nesting_error(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *udata)
+walk_messages(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *_udata)
 {
-    if (err->desc && strstr(err->desc, "stack overflow"))
-        *(bool *)udata = true;
+    walk_messages_t *udata = (walk_messages_t *)_udata;
+    const char      *p;
+
+    if (strstr(err->desc, udata->want))
+        udata->found = true;
+    for (p = err->desc; *p; p++)
+        if ((unsigned char)*p < 0x20 || *p == 0x7f ||
+            ((unsigned char)*p == 0xc2 && (unsigned char)p[1] < 0xa0))
+            udata->control = true;
     return 0;
+}
+
+/* Return true if parsing PARAMS, or validating it against the key "level",
+ * fails with WANT in a message and no control characters in any message */
+static bool
+fails_with_message(const char *params, const char *want)
+{
+    const char *const known[] = {"level", NULL};
+    walk_messages_t   udata   = {want, false, false};
+    H5Z_config_t     *cfg;
+    herr_t            status = FAIL;
+
+    H5E_BEGIN_TRY
+    {
+        if (NULL != (cfg = H5Zconfig_parse(params)))
+            status = H5Zconfig_validate_keys(cfg, known);
+    }
+    H5E_END_TRY
+    if (status >= 0 || H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, walk_messages, &udata) < 0)
+        udata.found = false;
+    if (cfg)
+        H5Zconfig_close(cfg);
+
+    return udata.found && !udata.control;
 }
 
 /* Input the wrapper must reject, and edge cases it must accept */
@@ -593,35 +630,30 @@ test_config_strict_input(void)
         TEST_ERROR;
     PASSED();
 
-    /* Each "[k]" header used to lower the parser's nesting count, defeating
-     * its limit on recursion (fixed in tomlc17 R261116).  The string is invalid
-     * either way, so check that it fails on nesting. */
-    TESTING("H5Zconfig_parse: table headers do not defeat the nesting limit");
+    TESTING("H5Zconfig_parse: deep nesting is rejected");
     {
-        char      str[1024] = "}\n";
-        const int depth     = 100;
-        bool      nesting   = false;
-        size_t    len;
-        int       i;
+        /* tomlc17 stops at 30 levels.  Before R261116 each "[k]" header
+         * lowered its count, defeating the limit. */
+        const struct {
+            const char *start;
+            size_t      depth;
+            bool        fails;
+        } nests[] = {{"x = ", 25, false},
+                     {"x = ", 40, true},
+                     {"x = ", 400, true},
+                     {"}\n[k0]\n[k1]\n[k2]\nx = ", 40, true}};
+        char   str[1024];
+        size_t i, len;
 
-        for (i = 0; i < depth; i++) {
+        for (i = 0; i < sizeof(nests) / sizeof(nests[0]); i++) {
+            strcpy(str, nests[i].start);
             len = strlen(str);
-            snprintf(str + len, sizeof(str) - len, "[k%d]\n", i);
+            memset(str + len, '[', nests[i].depth);
+            memset(str + len + nests[i].depth, ']', nests[i].depth);
+            str[len + 2 * nests[i].depth] = '\0';
+            if (parse_fails(str) != nests[i].fails)
+                TEST_ERROR;
         }
-        strcat(str, "x = ");
-        len = strlen(str);
-        memset(str + len, '[', (size_t)depth);
-        memset(str + len + depth, ']', (size_t)depth);
-        str[len + 2 * (size_t)depth] = '\0';
-
-        H5E_BEGIN_TRY
-        {
-            cfg = H5Zconfig_parse(str);
-            H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, find_nesting_error, &nesting);
-        }
-        H5E_END_TRY
-        if (cfg != NULL || !nesting)
-            TEST_ERROR;
     }
     PASSED();
 
@@ -632,9 +664,76 @@ test_config_strict_input(void)
         TEST_ERROR;
     PASSED();
 
-    TESTING("H5Zconfig_parse: trailing comment is allowed");
-    if (cfg_get_int("a = 1 # comment", "a", &ival) <= 0 || ival != 1)
-        TEST_ERROR;
+    /* tomlc17 accepts these, but a TOML v1.0 reader of the file would not */
+    TESTING("H5Zconfig_parse: syntax added by TOML v1.1 is rejected");
+    {
+        const char *const v11[] = {"a = 1 # comment",
+                                   "a = 1 # }, b = 2",
+                                   "a = 1, # comment\nb = 2",
+                                   "t = {a = 1 # comment\n}",
+                                   "a = 1,",
+                                   "a = 1 , ",
+                                   "t = {a = 1,}",
+                                   "t = {a = 1, }, b = 2",
+                                   "x = [{a = 1,}]",
+                                   "a = 1,\nb = 2",
+                                   "a = 1\n, b = 2",
+                                   "a =\n1",
+                                   "a = 1,\r\nb = 2",
+                                   "t = {\na = 1}",
+                                   "x = [{\na = 1}]",
+                                   "s = \"\\x41\"",
+                                   "s = \"\\e\"",
+                                   "s = \"\"\"\\x41\"\"\"",
+                                   "\"\\x41\" = 1",
+                                   "t = 07:32",
+                                   "t = 1979-05-27T07:32",
+                                   "t = 1979-05-27 07:32",
+                                   "t = 1979-05-27T07:32Z",
+                                   "t = 1979-05-27T07:32-07:00",
+                                   "x = [07:32]"};
+        size_t            i;
+
+        for (i = 0; i < sizeof(v11) / sizeof(v11[0]); i++)
+            if (!parse_fails(v11[i])) {
+                H5_FAILED();
+                printf("    accepted: %s\n", v11[i]);
+                goto error;
+            }
+        if (!fails_with_message("a = 1 # comment", "comment") ||
+            !fails_with_message("a = 1,", "trailing comma") ||
+            !fails_with_message("a = 1,\nb = 2", "newline") ||
+            !fails_with_message("s = \"\\x41\"", "'\\x'") ||
+            !fails_with_message("t = 07:32", "without seconds"))
+            TEST_ERROR;
+    }
+    PASSED();
+
+    TESTING("H5Zconfig_parse: similar TOML v1.0 syntax is accepted");
+    {
+        const char *const v10[] = {"s = \"# , }\", a = 1",
+                                   "s = '# \\x41 \\e ,', a = 1",
+                                   "s = \"\\\\x41 \\\\e\", a = 1",
+                                   "s = \"\"\"x\ny # \"\" z\"\"\"\"\", a = 1",
+                                   "s = '''\n'x' \\x41'''', a = 1",
+                                   "\"#\" = 0, a = 1",
+                                   "x = [1, # comment, ]\n 2,\n], a = 1",
+                                   "x = [\n{b = 1},\n], a = 1",
+                                   "t = 07:32:00, a = 1",
+                                   "t = 1979-05-27T07:32:00Z, a = 1",
+                                   "t = 1979-05-27 07:32:00.5-07:00, a = 1",
+                                   "x = [07:32:00,07:32:01.25], a = 1",
+                                   "s = \"07:32\", a = 1",
+                                   "d = 1979-05-27, a = 1"};
+        size_t            i;
+
+        for (i = 0; i < sizeof(v10) / sizeof(v10[0]); i++)
+            if (cfg_get_int(v10[i], "a", &ival) <= 0 || ival != 1) {
+                H5_FAILED();
+                printf("    rejected: %s\n", v10[i]);
+                goto error;
+            }
+    }
     PASSED();
 
     TESTING("H5Zconfig_parse: doubled outer braces are rejected");
@@ -1137,52 +1236,6 @@ test_config_get_str_sizes(void)
 
 error:
     return -1;
-}
-
-/* What walk_messages() looks for in the error stack */
-typedef struct {
-    const char *want;    /* Text some message must contain */
-    bool        found;   /* WANT was seen */
-    bool        control; /* Some message contains a control character */
-} walk_messages_t;
-
-static herr_t
-walk_messages(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *_udata)
-{
-    walk_messages_t *udata = (walk_messages_t *)_udata;
-    const char      *p;
-
-    if (strstr(err->desc, udata->want))
-        udata->found = true;
-    for (p = err->desc; *p; p++)
-        if ((unsigned char)*p < 0x20 || *p == 0x7f ||
-            ((unsigned char)*p == 0xc2 && (unsigned char)p[1] < 0xa0))
-            udata->control = true;
-    return 0;
-}
-
-/* Return true if parsing PARAMS, or validating it against the key "level",
- * fails with WANT in a message and no control characters in any message */
-static bool
-fails_with_message(const char *params, const char *want)
-{
-    const char *const known[] = {"level", NULL};
-    walk_messages_t   udata   = {want, false, false};
-    H5Z_config_t     *cfg;
-    herr_t            status = FAIL;
-
-    H5E_BEGIN_TRY
-    {
-        if (NULL != (cfg = H5Zconfig_parse(params)))
-            status = H5Zconfig_validate_keys(cfg, known);
-    }
-    H5E_END_TRY
-    if (status >= 0 || H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, walk_messages, &udata) < 0)
-        udata.found = false;
-    if (cfg)
-        H5Zconfig_close(cfg);
-
-    return udata.found && !udata.control;
 }
 
 /* Text from the parameter string is made printable in error messages */

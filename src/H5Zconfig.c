@@ -46,6 +46,10 @@
 /* Buffer size for user text in an error message; longer text is cut */
 #define H5Z__MSG_SIZE 128
 
+/* Most open brackets and braces H5Z__check_toml10() follows.  tomlc17 allows
+ * fewer, so this only bounds the scan. */
+#define H5Z__MAX_OPEN 64
+
 /******************/
 /* Local Typedefs */
 /******************/
@@ -119,22 +123,137 @@ H5Z__params_body(const char *params, const char **begin, const char **end)
 }
 
 /*
- * Wrap the body [BEGIN, END) as the TOML document "__p__ = {...\n}".  User
- * keys live inside the inline table, so they cannot collide with "__p__".
- * The closing brace goes on its own line so that a '#' comment in the body
- * cannot hide it.  A '}' in the body that ends the table early gives a parse
- * error or a second top-level key; the caller must reject the latter.  Caller
- * frees with H5MM_xfree().
+ * Reject syntax in the body [BEGIN, END) that TOML v1.1 added and tomlc17
+ * accepts: comments, newlines and trailing commas in an inline table, the \x
+ * and \e escapes, and times without seconds.  Every string the library stores
+ * must be readable by a TOML v1.0 parser once enclosed in braces.  Newlines,
+ * comments and trailing commas inside an array are valid v1.0.
+ *
+ * This is a lexical scan of unparsed input.  Other errors are left to the
+ * parser, except a closing bracket with no opening one, which would end the
+ * table early.
+ */
+static herr_t
+H5Z__check_toml10(const char *begin, const char *end)
+{
+    const char *p = begin;
+    char        opener[H5Z__MAX_OPEN]; /* '[' or '{' of each enclosing value */
+    size_t      nopen     = 0;
+    bool        comma     = false; /* The last token was a comma */
+    herr_t      ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    while (p < end) {
+        const bool in_array = nopen > 0 && opener[nopen - 1] == '[';
+        const char c        = *p;
+
+        if (c == ' ' || c == '\t') {
+            p++;
+            continue;
+        }
+        if (c == '\n' || c == '\r') {
+            if (!in_array)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "newline between filter parameters is not valid TOML v1.0");
+            p++;
+            continue;
+        }
+        if (c == '#') {
+            if (!in_array)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "comment in filter parameter string is not valid TOML v1.0");
+            while (p < end && *p != '\n')
+                p++;
+            continue;
+        }
+
+        if (c == '"' || c == '\'') {
+            const bool multi = end - p >= 3 && p[1] == c && p[2] == c;
+
+            p += multi ? 3 : 1;
+            while (p < end) {
+                if (*p == '\\' && c == '"') {
+                    if (end - p >= 2 && (p[1] == 'x' || p[1] == 'e'))
+                        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                                    "string escape '\\%c' in filter parameter string is not valid TOML v1.0",
+                                    p[1]);
+                    p += end - p >= 2 ? 2 : 1;
+                }
+                else if (*p != c)
+                    p++;
+                else if (!multi) {
+                    p++;
+                    break;
+                }
+                else if (end - p >= 3 && p[1] == c && p[2] == c) {
+                    /* The string itself may end in one or two quotes */
+                    p += 3;
+                    for (int i = 0; i < 2 && p < end && *p == c; i++)
+                        p++;
+                    break;
+                }
+                else
+                    p++;
+            }
+        }
+        else if (c == '[' || c == '{') {
+            if (nopen == H5Z__MAX_OPEN)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter string is nested too deeply");
+            opener[nopen++] = c;
+            p++;
+        }
+        else if (c == ']' || c == '}') {
+            if (nopen == 0)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unmatched '%c' in filter parameter string", c);
+            if (c == '}' && comma)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "trailing comma in filter parameter string is not valid TOML v1.0");
+            nopen--;
+            p++;
+        }
+        else if (c == ':') {
+            /* Outside a string, only a time has a colon: HH:MM:SS */
+            if (end - p < 4 || p[3] != ':')
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                            "time without seconds in filter parameter string is not valid TOML v1.0");
+            p += 4;
+            /* A UTC offset is HH:MM */
+            while (p < end && (isalnum((unsigned char)*p) || *p == '.'))
+                p++;
+            if (p < end && (*p == '+' || *p == '-'))
+                p += MIN(end - p, 6);
+        }
+        else
+            p++;
+
+        comma = (c == ',');
+    }
+
+    if (comma)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
+                    "trailing comma in filter parameter string is not valid TOML v1.0");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+}
+
+/*
+ * Wrap the body [BEGIN, END) as the TOML document "__p__ = {...}".  User keys
+ * live inside the inline table, so they cannot collide with "__p__".
+ * H5Z__check_toml10() has already rejected a '}' that would end the table
+ * early and a comment that would hide the closing brace.  Caller frees with
+ * H5MM_xfree().
  */
 static char *
 H5Z__toml_wrap(const char *begin, const char *end)
 {
     size_t content_len = (size_t)(end - begin);
-    size_t wlen        = content_len + sizeof("__p__ = {\n}");
+    size_t wlen        = content_len + sizeof("__p__ = {}");
     char  *buf;
 
     if (NULL != (buf = (char *)H5MM_malloc(wlen)))
-        snprintf(buf, wlen, "__p__ = {%.*s\n}", (int)content_len, begin);
+        snprintf(buf, wlen, "__p__ = {%.*s}", (int)content_len, begin);
     return buf;
 }
 
@@ -379,6 +498,9 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
                     "filter parameter string has unbalanced or doubled outer braces");
 
+    if (H5Z__check_toml10(begin, end) < 0)
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid filter parameter string");
+
     if (NULL == (wrapped = H5Z__toml_wrap(begin, end)))
         HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "out of memory for TOML wrapper buffer");
 
@@ -391,8 +513,7 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
                     "TOML parse error in filter parameter string (string values must be quoted): %s",
                     H5Z__printable(tr_out->errmsg, msg, sizeof(msg)));
 
-    /* A '}' in the body followed by another "key = {" parses, but adds a
-     * second top-level key */
+    /* The document must hold the one table and nothing else */
     *ptab_out = toml_get(tr_out->toptab, "__p__");
     if (tr_out->toptab.u.tab.size != 1 || ptab_out->type != TOML_TABLE)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,

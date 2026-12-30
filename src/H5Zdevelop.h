@@ -268,16 +268,18 @@ extern "C" {
  *          checks a filter's get_config output.  Free the result with
  *          H5Zconfig_close().
  *
- *          \p params is the body of a TOML v1.1.0 inline table, such as
+ *          \p params is the body of a TOML v1.0.0 inline table, such as
  *          "level = 6, mode = \"fast\"".  Integers, floats, booleans and
  *          strings can be read with the H5Zconfig_get_*() functions; arrays
  *          and dates parse but have no accessor.  Float literals use '.' as the
  *          decimal separator whatever the application's LC_NUMERIC locale.
- *          A '#' starts a comment that runs to the end of the line, which in
- *          a one-line string drops every parameter after it.
  *          Parsing fails if:
  *          - the string is not valid TOML (including invalid UTF-8), or its
  *            outer braces are unbalanced or doubled;
+ *          - it uses syntax that TOML v1.1 added: comments, newlines or a
+ *            trailing comma in a table, hexadecimal or ESC string escapes
+ *            (<tt>\\x</tt>, <tt>\\e</tt>), or times without seconds;
+ *          - it nests arrays or tables about 30 levels deep or more;
  *          - it is longer than #H5Z_CONFIG_STRING_MAX bytes, or has more
  *            than #H5Z_CONFIG_MAX_PARAMS leaf keys (keys in nested tables
  *            count individually; an array or empty table counts as one);
