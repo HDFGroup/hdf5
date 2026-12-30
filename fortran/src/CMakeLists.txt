@@ -245,7 +245,8 @@ if (BUILD_SHARED_LIBS)
   )
   # The C stubs call MPI_*_f2c, which MPICH's MPI ABI build has only in its
   # Fortran library. FindMPI lists no libraries when the compiler is the MPI
-  # wrapper, so link with the wrapper, which adds its own Fortran MPI library.
+  # wrapper, so link with the Fortran wrapper, which adds its own MPI library.
+  # The static library has no link step, so it doesn't need this.
   if (HDF5_ENABLE_PARALLEL AND NOT MPI_Fortran_LIBRARIES)
     set_target_properties (${HDF5_F90_C_LIBSH_TARGET} PROPERTIES LINKER_LANGUAGE Fortran)
   endif ()
