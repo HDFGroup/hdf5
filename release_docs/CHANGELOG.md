@@ -192,6 +192,10 @@ Fixes GitHub issue #6757.
 
    Fixes GitHub issue #6725
 
+### Fixed a buffer overflow when decoding a chunked layout from an encoded property list
+
+   The dataset creation property list decoder read the number of chunk dimensions from an encoded property list as a single byte and only rejected a count of zero, then wrote that many dimensions into a fixed-size array holding `H5S_MAX_RANK + 1` entries. A crafted buffer passed to `H5Pdecode()` with a larger count overran that array and read past the end of the input buffer. `H5P__dcrt_layout_dec()` now rejects a count greater than `H5O_LAYOUT_NDIMS`, the bound the object header layout message decoder already enforces.
+
 ## Java Library
 
 ### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`
