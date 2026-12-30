@@ -89,7 +89,7 @@ H5Z__szip_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nel
     *cd_nelmts = H5Z_SZIP_USER_NPARMS;
 
     if (cd_values) {
-        unsigned mask = H5_SZIP_NN_OPTION_MASK; /* default: nearest neighbour */
+        unsigned mask = H5_SZIP_NN_OPTION_MASK; /* default: nearest neighbor */
         unsigned ppb  = 16;                     /* default pixels_per_block */
         htri_t   found;
 
@@ -125,11 +125,11 @@ H5Z__szip_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nel
                 if (found < 0)
                     HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "malformed params string for szip filter");
                 if (found > 0) {
-                    if (lval <= 0 || lval > 32 || (lval & 1))
+                    if (lval <= 0 || lval > H5_SZIP_MAX_PIXELS_PER_BLOCK || (lval & 1))
                         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                                    "szip 'pixels_per_block' must be an even integer in [2,32], "
+                                    "szip 'pixels_per_block' must be an even integer in [2,%d], "
                                     "got %" PRId64,
-                                    lval);
+                                    H5_SZIP_MAX_PIXELS_PER_BLOCK, lval);
                     ppb = (unsigned)lval;
                 }
             }

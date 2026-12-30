@@ -2409,8 +2409,10 @@ fastpath_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelm
     static const char *const none[] = {NULL};
 
     fastpath_set_config_called = 1;
-    fastpath_set_config_empty  = (config != NULL && H5Zconfig_validate_keys(config, none) >= 0);
-    *cd_nelmts                 = 0;
+    /* has_key first: a rejected key would print an error stack */
+    fastpath_set_config_empty = (config != NULL && H5Zconfig_has_key(config, "level") == 0 &&
+                                 H5Zconfig_validate_keys(config, none) >= 0);
+    *cd_nelmts                = 0;
     return 0;
 }
 
@@ -2459,8 +2461,11 @@ test_empty_string_fast_path(void)
         NULL,                 /* get_config      */
         NULL,                 /* description     */
     };
-    hid_t  dcpl = H5I_INVALID_HID;
-    herr_t ret;
+    static const char *const blanks[] = {"   ", "{}", "{ }", " { } "};
+    hid_t                    dcpl2    = H5I_INVALID_HID;
+    hid_t                    dcpl     = H5I_INVALID_HID;
+    herr_t                   ret;
+    size_t                   i;
 
     /* NULL params does not call set_config */
     TESTING("H5Pappend_filter: NULL params (4th arg) takes CDVALUES path; set_config not called");
@@ -2512,6 +2517,58 @@ test_empty_string_fast_path(void)
         TEST_ERROR;
     H5Pclose(dcpl);
     dcpl = H5I_INVALID_HID;
+    PASSED();
+
+    TESTING("H5Pappend_filter/H5Pmodify_filter_by_idx: blank strings are no parameters");
+    for (i = 0; i < NELMTS(blanks); i++) {
+        H5Z_params_t p     = H5Z_PARAMS_STR(blanks[i]);
+        H5Z_params_t empty = H5Z_PARAMS_STR("");
+        H5Z_params_t real  = H5Z_PARAMS_STR("level = 6");
+        char         buf[32];
+
+        /* set_config sees no keys, and no string is stored */
+        fastpath_set_config_empty = 0;
+        if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pappend_filter(dcpl, FASTPATH_FILTER_ID, 0, &p) < 0)
+            TEST_ERROR;
+        if (fastpath_set_config_empty == 0)
+            TEST_ERROR;
+        if (H5Pget_filter_params_by_idx(dcpl, 0, buf, sizeof(buf), NULL) < 0)
+            TEST_ERROR;
+        if (buf[0] != '\0')
+            TEST_ERROR;
+
+        /* Same entry as for an empty string, so no "" was stored either */
+        if ((dcpl2 = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+            TEST_ERROR;
+        if (H5Pappend_filter(dcpl2, FASTPATH_FILTER_ID, 0, &empty) < 0)
+            TEST_ERROR;
+        if (H5Pequal(dcpl, dcpl2) != true)
+            TEST_ERROR;
+
+        /* A blank replacement clears the stored string */
+        if (H5Pmodify_filter_by_idx(dcpl, 0, 0, &real) < 0)
+            TEST_ERROR;
+        if (H5Pget_filter_params_by_idx(dcpl, 0, buf, sizeof(buf), NULL) < 0)
+            TEST_ERROR;
+        if (strcmp(buf, "level = 6") != 0)
+            TEST_ERROR;
+        if (H5Pmodify_filter_by_idx(dcpl, 0, 0, &p) < 0)
+            TEST_ERROR;
+        if (H5Pget_filter_params_by_idx(dcpl, 0, buf, sizeof(buf), NULL) < 0)
+            TEST_ERROR;
+        if (buf[0] != '\0')
+            TEST_ERROR;
+        if (H5Pequal(dcpl, dcpl2) != true)
+            TEST_ERROR;
+        if (H5Pclose(dcpl2) < 0)
+            TEST_ERROR;
+        dcpl2 = H5I_INVALID_HID;
+        if (H5Pclose(dcpl) < 0)
+            TEST_ERROR;
+        dcpl = H5I_INVALID_HID;
+    }
     H5Zunregister(FASTPATH_FILTER_ID);
     PASSED();
 
@@ -2525,6 +2582,13 @@ test_empty_string_fast_path(void)
     {
         H5Z_params_t _p = H5Z_PARAMS_STR("");
         if (H5Pappend_filter(dcpl, NOCFG_FILTER_ID, 0, &_p) < 0)
+            TEST_ERROR;
+    }
+    for (i = 0; i < NELMTS(blanks); i++) {
+        H5Z_params_t _p = H5Z_PARAMS_STR(blanks[i]);
+        if (H5Pappend_filter(dcpl, NOCFG_FILTER_ID, 0, &_p) < 0)
+            TEST_ERROR;
+        if (H5Pmodify_filter_by_idx(dcpl, 0, 0, &_p) < 0)
             TEST_ERROR;
     }
     H5Pclose(dcpl);
@@ -2553,6 +2617,8 @@ error:
     {
         if (dcpl != H5I_INVALID_HID)
             H5Pclose(dcpl);
+        if (dcpl2 != H5I_INVALID_HID)
+            H5Pclose(dcpl2);
         H5Zunregister(FASTPATH_FILTER_ID);
         H5Zunregister(NOCFG_FILTER_ID);
     }
@@ -2758,6 +2824,142 @@ error:
         if (dcpl != H5I_INVALID_HID)
             H5Pclose(dcpl);
         H5Zunregister(CDVALS_CLEAN_FILTER_ID);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+/* A set_config callback that breaks its contract in the way "break" asks for.
+ * H5Pappend_filter and H5Pmodify_filter_by_idx must detect each case and leave
+ * the pipeline as it was. */
+#define CONTRACT_FILTER_ID 543
+
+static herr_t
+contract_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelmts, unsigned cd_values[],
+                    size_t cd_values_size)
+{
+    char   how[16] = "";
+    size_t len     = sizeof(how);
+    size_t u;
+
+    if (H5Zconfig_get_str(config, "break", how, &len) < 0)
+        return FAIL;
+
+    if (NULL == cd_values) {
+        *cd_nelmts = strcmp(how, "too many") == 0 ? (size_t)H5Z_MAX_CD_NELMTS + 1 : 2;
+        return SUCCEED;
+    }
+
+    for (u = 0; u < cd_values_size; u++)
+        cd_values[u] = 42;
+    if (strcmp(how, "larger") == 0)
+        *cd_nelmts = 3;
+    else if (strcmp(how, "smaller") == 0)
+        *cd_nelmts = 1;
+    else if (strcmp(how, "flags") == 0)
+        *flags |= H5Z_FLAG_REVERSE;
+    else if (strcmp(how, "fail") == 0)
+        return FAIL;
+    return SUCCEED;
+}
+
+static size_t
+contract_filter_func(unsigned H5_ATTR_UNUSED flags, size_t H5_ATTR_UNUSED cd_nelmts,
+                     const unsigned H5_ATTR_UNUSED *cd_values, const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx,
+                     hid_t H5_ATTR_UNUSED dxpl_id, size_t H5_ATTR_UNUSED ndims,
+                     const hsize_t H5_ATTR_UNUSED *scaled, size_t nbytes, size_t H5_ATTR_UNUSED *buf_size,
+                     void H5_ATTR_UNUSED **buf)
+{
+    return nbytes;
+}
+
+static int
+test_set_config_contract(void)
+{
+    static const H5Z_class4_t cls = {
+        H5Z_CLASS_T_VERS_4,   /* version         */
+        CONTRACT_FILTER_ID,   /* id              */
+        1,                    /* encoder_present */
+        1,                    /* decoder_present */
+        "contract_filter",    /* name            */
+        NULL,                 /* can_apply       */
+        NULL,                 /* set_local       */
+        contract_filter_func, /* filter          */
+        0,                    /* feature_flags   */
+        contract_set_config,  /* set_config      */
+        NULL,                 /* get_config      */
+        NULL,                 /* description     */
+    };
+    static const struct {
+        const char *params;
+        const char *msg;
+    } bad[] = {
+        {"break = \"larger\"", "different cd_nelmts on second call"},
+        {"break = \"smaller\"", "different cd_nelmts on second call"},
+        {"break = \"flags\"", "callback returned invalid flags"},
+        {"break = \"too many\"", "exceeds H5Z_MAX_CD_NELMTS"},
+        {"break = \"fail\"", "set_config populate call failed"},
+    };
+    hid_t        dcpl = H5I_INVALID_HID;
+    hid_t        orig = H5I_INVALID_HID;
+    H5Z_params_t p;
+    size_t       u;
+    int          modify;
+
+    TESTING("set_config contract violations are rejected");
+
+    if (H5Zregister(&cls) < 0)
+        TEST_ERROR;
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+
+    /* A callback that keeps the contract is accepted */
+    p.type  = H5Z_PARAMS_STRING;
+    p.u.str = "break = \"no\"";
+    if (H5Pappend_filter(dcpl, CONTRACT_FILTER_ID, H5Z_FLAG_OPTIONAL, &p) < 0)
+        TEST_ERROR;
+    if (H5Pmodify_filter_by_idx(dcpl, 0, H5Z_FLAG_OPTIONAL, &p) < 0)
+        TEST_ERROR;
+    if ((orig = H5Pcopy(dcpl)) < 0)
+        TEST_ERROR;
+
+    for (u = 0; u < NELMTS(bad); u++)
+        for (modify = 0; modify < 2; modify++) {
+            walk_messages_t udata = {bad[u].msg, false, false};
+            herr_t          ret;
+
+            p.u.str = bad[u].params;
+            H5E_BEGIN_TRY
+            {
+                ret = modify ? H5Pmodify_filter_by_idx(dcpl, 0, H5Z_FLAG_OPTIONAL, &p)
+                             : H5Pappend_filter(dcpl, CONTRACT_FILTER_ID, H5Z_FLAG_OPTIONAL, &p);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                FAIL_PUTS_ERROR("contract violation was accepted");
+            if (H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, walk_messages, &udata) < 0)
+                TEST_ERROR;
+            if (!udata.found)
+                FAIL_PUTS_ERROR("failed for another reason");
+            if (H5Pequal(dcpl, orig) <= 0)
+                FAIL_PUTS_ERROR("the failed call changed the pipeline");
+        }
+
+    if (H5Pclose(orig) < 0)
+        TEST_ERROR;
+    if (H5Pclose(dcpl) < 0)
+        TEST_ERROR;
+    if (H5Zunregister(CONTRACT_FILTER_ID) < 0)
+        TEST_ERROR;
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(orig);
+        H5Pclose(dcpl);
+        H5Zunregister(CONTRACT_FILTER_ID);
     }
     H5E_END_TRY
     return -1;
@@ -4804,6 +5006,7 @@ main(void)
     /* H5Pappend_filter / H5Pget_filter_params_by_idx callback contracts */
     nerrors += test_callback_contracts() < 0 ? 1 : 0;
     nerrors += test_modify_filter_pattern() < 0 ? 1 : 0;
+    nerrors += test_set_config_contract() < 0 ? 1 : 0;
 
     /* H5Z_class4_t registration and names */
     nerrors += test_filter_name_display() < 0 ? 1 : 0;
