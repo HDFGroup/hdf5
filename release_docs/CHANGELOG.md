@@ -1,4 +1,4 @@
-HDF5 version 2.3.1 released on 2026-12-23
+HDF5 version 2.3.2 released on XXXX-YY-ZZ
 
 # 🔺 HDF5 Changelog
 All notable changes to this project will be documented in this file. This document describes the differences between this release and the previous
@@ -22,7 +22,7 @@ For releases prior to version 2.0.0, please see the release.txt file and for mor
 * [Platforms Tested](CHANGELOG.md#%EF%B8%8F-platforms-tested)
 * [Known Problems](CHANGELOG.md#-known-problems)
 
-# 🔆 Executive Summary: HDF5 Version 2.3.1
+# 🔆 Executive Summary: HDF5 Version 2.3.2
 
 ## Performance Enhancements:
 
@@ -61,7 +61,7 @@ Science Foundation.
 
 ## Changelog and release information:
 
-The full list of changes in this release can be found in [CHANGELOG.md](https://github.com/HDFGroup/hdf5/blob/2.3.1/release_docs/CHANGELOG.md).
+The full list of changes in this release can be found in [CHANGELOG.md](https://github.com/HDFGroup/hdf5/blob/2.3.2/release_docs/CHANGELOG.md).
 
 Information about a specific HDF5 release can be found at https://support.hdfgroup.org/documentation/hdf5/latest/release_specific_info.html.
 

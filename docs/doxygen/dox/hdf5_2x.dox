@@ -27,7 +27,7 @@
 Additional Release Information
 </td>
 <td>
-<a href="https://\SRCURLALL/\PREVIOUS_VER/release_docs/CHANGELOG.md">CHANGELOG.md</a>
+<a href="https://\SRCURLALL/\CURRENT_VER/release_docs/CHANGELOG.md">CHANGELOG.md</a>
 </td>
 </tr>
 <tr>
@@ -55,7 +55,7 @@ Additional Release Information
 <td style="background-color:#F5F5F5">
 </td>
 <td>
-ABI/API Compatibility Reports [tar file](https://github.com/HDFGroup/hdf5/releases/download/\PREVIOUS_VER/hdf5-\PREVIOUS_VER.html.abi.reports.tar.gz)
+ABI/API Compatibility Reports [tar file](https://github.com/HDFGroup/hdf5/releases/download/\CURRENT_VER/hdf5-\CURRENT_VER.html.abi.reports.tar.gz)
 </td>
 </tr>
 <tr>
@@ -71,13 +71,13 @@ ABI/API Compatibility Reports [tar file](https://github.com/HDFGroup/hdf5/releas
 \subsection subsec_download_2x Downloads
 
 Source code and binaries are available at:
-<a href="https://github.com/HDFGroup/hdf5/releases/tag/\PREVIOUS_VER">HDF5 \PREVIOUS_VER on GitHub</a>
+<a href="https://github.com/HDFGroup/hdf5/releases/tag/\CURRENT_VER">HDF5 \CURRENT_VER on GitHub</a>
 
-Please refer to [Build instructions](https://\SRCURLALL/\PREVIOUS_VER/docs/INSTALL.md) for building with CMake.
+Please refer to [Build instructions](https://\SRCURLALL/\CURRENT_VER/docs/INSTALL.md) for building with CMake.
 
 \subsection subsec_obtain_method_2x Methods to obtain (gz file)
 
-To download and extract the source tarfile, please follow one of the methods below, where ${PACKAGEVERSION} is \PREVIOUS_VER for this release.
+To download and extract the source tarfile, please follow one of the methods below, where ${PACKAGEVERSION} is \CURRENT_VER for this release.
 
 1. Download the tarfile in a web browser, and extract it with gzip as:
 @code gzip -cd hdf5-${PACKAGEVERSION}.tar.gz | tar xvf -@endcode
