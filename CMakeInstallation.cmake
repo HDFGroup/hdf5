@@ -203,11 +203,6 @@ install (
 #-----------------------------------------------------------------------------
 # Configure the libhdf5.settings file with library info
 #-----------------------------------------------------------------------------
-if (H5_WORDS_BIGENDIAN)
-  set (BYTESEX big-endian)
-else ()
-  set (BYTESEX little-endian)
-endif ()
 H5_SET_LANG_SETTINGS ()
 configure_file (
     ${HDF5_SOURCE_DIR}/src/libhdf5.settings.in

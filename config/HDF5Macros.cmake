@@ -144,16 +144,19 @@ endmacro ()
 
 # H5_SET_LANG_SETTINGS: Macro to set the Fortran and C++ values reported in
 #    libhdf5.settings and H5build_settings. Values are left empty or NO when
-#    that language's library is not built. Call it right before configuring
-#    either file, since the compiler variables are only set once the language
-#    is enabled.
+#    that language's library is not built. fortran/CMakeLists.txt sets the
+#    Fortran compiler and flags in the parent scope, because those variables
+#    are only visible in the directory that enables Fortran. Call the macro
+#    after the fortran/ and c++/ directories have been processed.
 macro (H5_SET_LANG_SETTINGS)
-  set (H5_FORTRAN_COMPILER "")
   set (H5_FORTRAN_MODULE_DIR "")
   set (H5_FORTRAN_SHARED_LIB NO)
   set (H5_FORTRAN_STATIC_LIB NO)
-  if (HDF5_BUILD_FORTRAN)
-    set (H5_FORTRAN_COMPILER "${CMAKE_Fortran_COMPILER} ${CMAKE_Fortran_COMPILER_VERSION}")
+  if (NOT HDF5_BUILD_FORTRAN)
+    set (H5_FORTRAN_COMPILER "")
+    set (H5_FORTRAN_FLAGS "")
+    set (H5_FORTRAN_H5_FLAGS "")
+  else ()
     set (H5_FORTRAN_MODULE_DIR "${CMAKE_Fortran_MODULE_DIRECTORY}")
     set (H5_FORTRAN_SHARED_LIB ${H5_ENABLE_SHARED_LIB})
     set (H5_FORTRAN_STATIC_LIB ${H5_ENABLE_STATIC_LIB})
