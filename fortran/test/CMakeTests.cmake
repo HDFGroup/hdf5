@@ -49,6 +49,7 @@ set (testhdf5_fortran_CLEANFILES
           test_create.h5
           tget_file_image.h5
           th5o_ref.h5
+          tfloat128.h5
           titerate.h5
           vds.h5
           visit.h5

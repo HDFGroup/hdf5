@@ -23,6 +23,89 @@
 
 int IntKinds_SizeOf[] = H5_FORTRAN_INTEGER_KINDS_SIZEOF;
 
+/* 32-bit float layout in 128 bits, which described 128-bit reals through HDF5 2.3 */
+static hid_t
+legacy_float128_type(void)
+{
+    hid_t type_id;
+
+    if ((type_id = H5Tcopy(H5T_NATIVE_FLOAT)) < 0)
+        return H5I_INVALID_HID;
+    if (H5Tset_precision(type_id, 128) < 0) {
+        H5Tclose(type_id);
+        return H5I_INVALID_HID;
+    }
+    return type_id;
+}
+
+/* IEEE 754 binary128 in the native byte order. There may be no C type for it. */
+static hid_t
+ieee_float128_type(void)
+{
+    hid_t type_id;
+
+    if ((type_id = H5Tcopy(H5T_NATIVE_DOUBLE)) < 0)
+        return H5I_INVALID_HID;
+    if (H5Tset_size(type_id, 16) < 0 || H5Tset_precision(type_id, 128) < 0 ||
+        H5Tset_fields(type_id, 127, 112, 15, 0, 112) < 0 || H5Tset_ebias(type_id, 16383) < 0) {
+        H5Tclose(type_id);
+        return H5I_INVALID_HID;
+    }
+    return type_id;
+}
+
+/* The bytes stored with the legacy type are already those of the real which was written */
+static herr_t
+conv_legacy_float128(hid_t src_id, hid_t dst_id, H5T_cdata_t *cdata, size_t nelmts, size_t buf_stride,
+                     size_t bkg_stride, void *buf, void *bkg, hid_t dxpl_id)
+{
+    (void)src_id;
+    (void)dst_id;
+    (void)nelmts;
+    (void)buf_stride;
+    (void)bkg_stride;
+    (void)buf;
+    (void)bkg;
+    (void)dxpl_id;
+
+    if (cdata->command == H5T_CONV_INIT)
+        cdata->need_bkg = H5T_BKG_NO;
+    return 0;
+}
+
+/* Keep datasets created with the legacy type readable and writable */
+static herr_t
+register_legacy_float128(hid_t real_id)
+{
+    hid_t  legacy_id;
+    herr_t ret_value = 0;
+
+    if ((legacy_id = legacy_float128_type()) < 0)
+        return -1;
+    if (H5Tregister(H5T_PERS_HARD, "legacy_f128_to_real", legacy_id, real_id, conv_legacy_float128) < 0 ||
+        H5Tregister(H5T_PERS_HARD, "real_to_legacy_f128", real_id, legacy_id, conv_legacy_float128) < 0)
+        ret_value = -1;
+    if (H5Tclose(legacy_id) < 0)
+        ret_value = -1;
+    return ret_value;
+}
+
+#if defined(H5_FORTRAN_C_LONG_DOUBLE_IS_UNIQUE) && defined(H5_FORTRAN_HAVE_C_LONG_DOUBLE)
+/* Whether REAL(C_LONG_DOUBLE) is the 128-bit real. If there are two kinds of 16 bytes, it is the
+ * other one, for instance the padded 80-bit extended precision on x86-64. */
+static bool
+long_double_is_float128(void)
+{
+    static const int real_sizes[] = H5_FORTRAN_REAL_KINDS_SIZEOF;
+    int              count        = 0;
+
+    for (size_t i = 0; i < sizeof(real_sizes) / sizeof(real_sizes[0]); i++)
+        if (real_sizes[i] == 16)
+            count++;
+    return sizeof(long double) == 16 && count == 1;
+}
+#endif
+
 /****if* H5_f/h5init_types_c
  * NAME
  *  h5init_types_c
@@ -130,9 +213,7 @@ h5init_types_c(hid_t_f *types, hid_t_f *floatingtypes, hid_t_f *integertypes)
     } /*end else */
 #ifdef H5_HAVE_FLOAT128
     else if (sizeof(double_f) == sizeof(__float128)) {
-        if ((types[7] = H5Tcopy(H5T_NATIVE_FLOAT)) < 0)
-            return ret_value;
-        if (H5Tset_precision(types[7], 128) < 0)
+        if ((types[7] = (hid_t_f)ieee_float128_type()) < 0)
             return ret_value;
     } /*end else */
 #endif
@@ -198,10 +279,15 @@ h5init_types_c(hid_t_f *types, hid_t_f *floatingtypes, hid_t_f *integertypes)
             if ((types[13] = (hid_t_f)H5Tcopy(H5T_NATIVE_LDOUBLE)) < 0)
                 return ret_value;
         }
-        else {
-            if ((types[13] = H5Tcopy(H5T_NATIVE_FLOAT)) < 0)
+        else if (long_double_is_float128()) {
+            if ((types[13] = (hid_t_f)ieee_float128_type()) < 0)
                 return ret_value;
-            if (H5Tset_precision(types[13], 128) < 0)
+        }
+        else {
+            if ((types[13] = (hid_t_f)H5Tcopy(H5T_NATIVE_LDOUBLE)) < 0)
+                return ret_value;
+            /* This kind was also described by the legacy type */
+            if (sizeof(long double) == 16 && register_legacy_float128((hid_t)types[13]) < 0)
                 return ret_value;
         }
     }
@@ -230,9 +316,9 @@ h5init_types_c(hid_t_f *types, hid_t_f *floatingtypes, hid_t_f *integertypes)
     /*
      * FIND H5T_NATIVE_FLOAT_128
      */
-    if ((types[18] = H5Tcopy(H5T_NATIVE_FLOAT)) < 0)
+    if ((types[18] = (hid_t_f)ieee_float128_type()) < 0)
         return ret_value;
-    if (H5Tset_precision(types[18], 128) < 0)
+    if (register_legacy_float128((hid_t)types[18]) < 0)
         return ret_value;
 
     /*--------------------------------------------------------------------------------------*/
