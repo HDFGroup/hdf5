@@ -524,6 +524,88 @@ error:
 } /* end test_revision_index_resizing() */
 
 /*-----------------------------------------------------------------------------
+ * Function:    test_revision_index_resize_collisions()
+ *
+ * Purpose:     With knowledge of the revision index implementation, test
+ *              that entries which collide in the resized hash table are
+ *              re-hashed to the correct bucket.
+ *
+ * Return:      PASSED : 0
+ *              FAILED : -1
+ *-----------------------------------------------------------------------------
+ */
+static int
+test_revision_index_resize_collisions(void)
+{
+    H5FD_onion_revision_index_t *rix_p = NULL;
+    H5FD_onion_index_entry_t     entry = {
+        0, /* logical_page */
+        0, /* phys_addr */
+    };
+    const H5FD_onion_index_entry_t *entry_out_p = NULL;
+    const uint64_t                  init_size   = U64_EXP2(H5FD_ONION_REVISION_INDEX_STARTING_SIZE_LOG2);
+    const uint64_t                  n_pairs     = init_size / 2 + 1; /* enough to force one resize */
+    uint64_t                        n_populated = 0;
+
+    TESTING("revision index collisions when resizing");
+
+    if (NULL == (rix_p = H5FD__onion_revision_index_init(ONION_TEST_PAGE_SIZE_5)))
+        FAIL_STACK_ERROR;
+
+    /* Insert pairs of pages that share a bucket in both the initial table and
+     * the doubled table. In the doubled table, that bucket is in the upper
+     * half, so its number differs from the initial one.
+     */
+    for (uint64_t i = 0; i < n_pairs; i++)
+        for (uint64_t mult = 1; mult <= 3; mult += 2) {
+            entry.logical_page = mult * init_size + i;
+            entry.phys_addr    = entry.logical_page + 1;
+            if (H5FD__onion_revision_index_insert(rix_p, &entry) < 0)
+                FAIL_STACK_ERROR;
+        }
+
+    /* The table must have been resized exactly once */
+    if (2 * init_size != rix_p->_hash_table_size)
+        TEST_ERROR;
+    if (2 * n_pairs != rix_p->n_entries)
+        TEST_ERROR;
+
+    /* The populated bucket count must match the table contents */
+    for (uint64_t i = 0; i < rix_p->_hash_table_size; i++)
+        if (rix_p->_hash_table[i] != NULL)
+            n_populated++;
+    if (n_pairs != n_populated)
+        TEST_ERROR;
+    if (n_populated != rix_p->_hash_table_n_keys_populated)
+        TEST_ERROR;
+
+    /* Every page must still be found */
+    for (uint64_t i = 0; i < n_pairs; i++)
+        for (uint64_t mult = 1; mult <= 3; mult += 2) {
+            uint64_t page_id = mult * init_size + i;
+
+            if (H5FD__onion_revision_index_find(rix_p, page_id, &entry_out_p) != 1)
+                TEST_ERROR;
+            if (entry_out_p->logical_page != page_id)
+                TEST_ERROR;
+            if (entry_out_p->phys_addr != page_id + 1)
+                TEST_ERROR;
+        }
+
+    if (H5FD__onion_revision_index_destroy(rix_p) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    if (rix_p != NULL)
+        (void)H5FD__onion_revision_index_destroy(rix_p);
+
+    return -1;
+} /* end test_revision_index_resize_collisions() */
+
+/*-----------------------------------------------------------------------------
  * Function:    test_revision_index_to_archival_index()
  *
  * Purpose:     Verify to_archival_index().
@@ -4933,6 +5015,7 @@ main(void)
     nerrors -= test_revision_index();
     nerrors -= test_revision_index_collisions();
     nerrors -= test_revision_index_resizing();
+    nerrors -= test_revision_index_resize_collisions();
     nerrors -= test_revision_index_to_archival_index();
     nerrors -= test_fapl();
     nerrors -= test_header_encode_decode();
