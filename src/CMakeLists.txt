@@ -985,6 +985,7 @@ set (H5WB_PRIVATE_HDRS
 
 set (H5Z_SOURCES
     ${HDF5_SRC_DIR}/H5Z.c
+    ${HDF5_SRC_DIR}/H5Zconfig.c
     ${HDF5_SRC_DIR}/H5Zdeflate.c
     ${HDF5_SRC_DIR}/H5Zfletcher32.c
     ${HDF5_SRC_DIR}/H5Znbit.c
@@ -998,6 +999,35 @@ if (H5_ZLIB_HEADER)
   set_source_files_properties(${HDF5_SRC_DIR}/H5Zdeflate.c
                PROPERTIES COMPILE_DEFINITIONS H5_ZLIB_HEADER="${H5_ZLIB_HEADER}"
   )
+endif ()
+
+# Rename the external symbols of the vendored tomlc17 (toml_parse becomes
+# H5Z__toml_c17_parse) so they cannot collide with an application's own copy.
+# The definitions apply to tomlc17.c and to its only user, H5Zconfig.c, so the
+# vendored files stay unmodified.  Keep the list in sync with the external
+# symbols of the compiled object (nm -g) when updating tomlc17.
+set (H5Z_TOMLC17_SOURCE ${HDF5_SRC_DIR}/tomlc17/tomlc17.c)
+list (APPEND H5Z_SOURCES ${H5Z_TOMLC17_SOURCE})
+foreach (toml_sym
+    parse parse_named parse_file parse_file_named parse_file_ex free
+    get seek merge equiv default_option set_option
+)
+  set_property (SOURCE ${H5Z_TOMLC17_SOURCE} ${HDF5_SRC_DIR}/H5Zconfig.c
+      APPEND PROPERTY COMPILE_DEFINITIONS "toml_${toml_sym}=H5Z__toml_c17_${toml_sym}"
+  )
+endforeach ()
+set_property (SOURCE ${H5Z_TOMLC17_SOURCE}
+    APPEND PROPERTY COMPILE_DEFINITIONS "DATUM_ZERO=H5Z__toml_c17_DATUM_ZERO"
+)
+# All compiler warnings are disabled for the vendored code
+if (MSVC)
+  set_property (SOURCE ${H5Z_TOMLC17_SOURCE} APPEND PROPERTY COMPILE_OPTIONS "/W0")
+else ()
+  include (CheckCCompilerFlag)
+  check_c_compiler_flag ("-w" HDF5_C_HAS_W)
+  if (HDF5_C_HAS_W)
+    set_property (SOURCE ${H5Z_TOMLC17_SOURCE} APPEND PROPERTY COMPILE_OPTIONS "-w")
+  endif ()
 endif ()
 
 set (H5Z_PUBLIC_HDRS
