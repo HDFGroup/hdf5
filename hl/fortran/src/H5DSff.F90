@@ -323,6 +323,8 @@ CONTAINS
     INTEGER :: errcode
     INTEGER(C_INT) :: c_idx
     INTEGER(SIZE_T) :: label_size
+    CHARACTER(LEN=1,KIND=C_CHAR), DIMENSION(:), ALLOCATABLE :: c_label ! C string, null terminated
+    INTEGER(SIZE_T) :: nchars, i
 
     INTERFACE
        INTEGER(SIZE_T) FUNCTION H5DSget_label(did, idx, label, size) &
@@ -336,17 +338,27 @@ CONTAINS
        END FUNCTION H5DSget_label
     END INTERFACE
 
+    ! Never ask for more than fits in label, whatever size is
+    nchars = MAX(0_SIZE_T, MIN(size, LEN(label, KIND=SIZE_T)))
+    ALLOCATE(c_label(1:nchars+1_SIZE_T), STAT=errcode)
+    IF (errcode .NE. 0) THEN
+       errcode = -1
+       RETURN
+    END IF
+
     c_idx = INT(idx, C_INT) - 1_C_INT
-    label_size = H5DSget_label(did, c_idx, label, size + 1_SIZE_T)
+    label_size = H5DSget_label(did, c_idx, c_label, nchars + 1_SIZE_T)
 
     IF (label_size < 0_SIZE_T) THEN
        errcode = -1
     ELSE
-       size = INT(label_size, SIZE_T) ! Don't subtract '1'  because H5DSget_label doesn't include the
-                                      ! trailing NULL in the length calculation, Ref. HDFFV-7596
+       label = ' '
+       DO i = 1, MIN(label_size, nchars) ! Excludes the null terminator
+          label(i:i) = c_label(i)
+       END DO
+       size = label_size ! Don't subtract '1'  because H5DSget_label doesn't include the
+                         ! trailing NULL in the length calculation, Ref. HDFFV-7596
        errcode = 0
-       ! Replace C null terminator and pad remainder with Fortran blanks
-       IF (size < INT(LEN(label), SIZE_T)) label(size+1:) = ' '
     END IF
 
   END SUBROUTINE H5DSget_label_f

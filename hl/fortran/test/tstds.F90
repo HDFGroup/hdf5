@@ -300,11 +300,24 @@ SUBROUTINE test_testds(err)
   ENDIF
 
   ! Test label where character length is to small
+  ! and check that nothing is written past the end of the buffer
 
   label_len = 5
-  label = ''
+  label = REPEAT('#', LEN(label))
   CALL H5DSget_label_f(did, DIM2, label(1:label_len), label_len, err)
-  IF(err.LT.0.OR.label(1:5).NE."Label".OR.label_len.NE.7)THEN
+  IF(err.LT.0.OR.label(1:6).NE."Label#".OR.label_len.NE.7)THEN
+     err = FAILED
+     CALL write_test_status(err)
+     RETURN
+  ENDIF
+
+  ! Test label where the size is too small but the string is longer,
+  ! the remainder must be blanks, with no C null terminator
+
+  label_len = 5
+  label = REPEAT('#', LEN(label))
+  CALL H5DSget_label_f(did, DIM2, label, label_len, err)
+  IF(err.LT.0.OR.label.NE."Label".OR.label_len.NE.7)THEN
      err = FAILED
      CALL write_test_status(err)
      RETURN
@@ -313,9 +326,20 @@ SUBROUTINE test_testds(err)
   ! Test label where character length is exact
 
   label_len = 7
-  label = ''
+  label = REPEAT('#', LEN(label))
   CALL H5DSget_label_f(did, DIM2, label(1:label_len), label_len, err)
-  IF(err.LT.0.OR.label(1:label_len).NE."Label12".OR.label_len.NE.7)THEN
+  IF(err.LT.0.OR.label(1:8).NE."Label12#".OR.label_len.NE.7)THEN
+     err = FAILED
+     CALL write_test_status(err)
+     RETURN
+  ENDIF
+
+  ! Test label where the size is much larger than the string
+
+  label_len = HUGE(label_len)
+  label = REPEAT('#', LEN(label))
+  CALL H5DSget_label_f(did, DIM2, label(1:20), label_len, err)
+  IF(err.LT.0.OR.label(1:21).NE."Label12             #".OR.label_len.NE.7)THEN
      err = FAILED
      CALL write_test_status(err)
      RETURN
