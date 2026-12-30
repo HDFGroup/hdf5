@@ -61,6 +61,8 @@ MODULE H5TB
      MODULE PROCEDURE h5tbinsert_field_kind_10_rank_1
      MODULE PROCEDURE h5tbinsert_field_kind_16_rank_1
   END INTERFACE
+  PRIVATE :: h5tbwrite_field_name_c, h5tbread_field_name_c, h5tbwrite_field_index_c, &
+       h5tbread_field_index_c, h5tbinsert_field_c
 CONTAINS
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5tbwrite_field_name_kind_4_rank_1

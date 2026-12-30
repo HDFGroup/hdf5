@@ -399,6 +399,7 @@ MODULE H5LT
      MODULE PROCEDURE h5ltread_dataset_double_kind_16_rank_6
      MODULE PROCEDURE h5ltread_dataset_double_kind_16_rank_7
   END INTERFACE
+  PRIVATE :: h5ltmake_dataset_c, h5ltread_dataset_c, h5ltset_attribute_c, h5ltget_attribute_c
 CONTAINS
 !DEC$if defined(BUILD_HDF5_HL_DLL)
 !DEC$attributes dllexport :: h5ltmake_dataset_real_kind_4_rank_0
