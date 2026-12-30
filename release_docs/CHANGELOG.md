@@ -143,6 +143,27 @@ on a scalar or 3-D source dataset.
 
 Fixes GitHub issue #6893.
 
+### Fixed integer conversions that change byte order and precision or signedness
+
+   Integer conversions with equal storage sizes and opposite byte orders could select a
+   byte-swap converter even when precision or signedness differed. This could turn
+   negative values into positive values or skip a range exception callback. Both
+   byte-swap converters now require matching integer precision and signedness, so these
+   conversions now use the general integer converter.
+
+   This changes the default results of reads, writes and H5Tconvert(). Without an exception
+   callback, out-of-range values in these conversions are now clipped to the range of the
+   destination type, as they already were when the byte order did not change. For example,
+   reading the big-endian unsigned 32-bit value 4294967295 into a little-endian signed
+   32-bit integer now gives 2147483647 instead of -1. This includes one-byte types declared
+   with different byte orders: 200 converted from H5T_STD_U8BE to H5T_STD_I8LE now gives 127
+   instead of -56. A clipped write changes what the file stores: writing the little-endian
+   unsigned 32-bit value 4294967295 to an H5T_STD_I32BE dataset now stores 7f ff ff ff
+   instead of ff ff ff ff. To keep the bits, use a memory type with the same signedness and
+   precision as the file type.
+
+   Fixes GitHub issue #6989.
+
 ### Fixed thread-enabled builds on platforms without pthread cancellation support
 
    CMake now checks whether the pthread cancellation APIs can be compiled and
