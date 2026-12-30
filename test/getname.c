@@ -3747,6 +3747,64 @@ error:
     return 1;
 }
 
+static int
+test_name_by_token(hid_t fapl)
+{
+    char        filename[1024];
+    char       *name     = NULL;
+    hid_t       file_id  = H5I_INVALID_HID;
+    hid_t       group_id = H5I_INVALID_HID;
+    H5O_info2_t oinfo;
+
+    TESTING("names of objects opened by token, with small buffers");
+
+    h5_fixname(FILENAME[1], fapl, filename, sizeof filename);
+    if ((file_id = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if ((group_id = H5Gcreate2(file_id, "/group", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if (H5Oget_info3(group_id, &oinfo, H5O_INFO_BASIC) < 0)
+        TEST_ERROR;
+    if (H5Gclose(group_id) < 0)
+        TEST_ERROR;
+    if ((group_id = H5Oopen_by_token(file_id, oinfo.token)) < 0)
+        TEST_ERROR;
+
+    for (size_t size = 1; size < 10; size++) {
+        /* Allocate the exact size, so that memory checkers can detect an overflow, but also
+         * check the byte after the end of the used size */
+        if (NULL == (name = (char *)malloc(size + 1)))
+            TEST_ERROR;
+        name[size] = 'x';
+        if (H5Iget_name(group_id, name, size) != 6)
+            TEST_ERROR;
+        if (name[size] != 'x')
+            TEST_ERROR;
+        if (strlen(name) != MIN(size - 1, 6) || strncmp(name, "/group", size - 1) != 0)
+            TEST_ERROR;
+        free(name);
+        name = NULL;
+    }
+
+    if (H5Gclose(group_id) < 0)
+        TEST_ERROR;
+    if (H5Fclose(file_id) < 0)
+        TEST_ERROR;
+
+    PASSED();
+    return 0;
+
+error:
+    free(name);
+    H5E_BEGIN_TRY
+    {
+        H5Gclose(group_id);
+        H5Fclose(file_id);
+    }
+    H5E_END_TRY
+    return 1;
+}
+
 int
 main(void)
 {
@@ -3779,6 +3837,7 @@ main(void)
     }
 
     nerrors += test_elinks(fapl);
+    nerrors += test_name_by_token(fapl);
 
     /* Close file */
     H5Fclose(file_id);
