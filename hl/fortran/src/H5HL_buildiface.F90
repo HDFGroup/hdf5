@@ -232,6 +232,8 @@ PROGRAM H5HL_buildiface
   END DO
   WRITE(11,'(A)') "  END INTERFACE"
 
+  ! C interfaces used by the wrappers
+  WRITE(11,'(A)') "  PRIVATE :: h5ltmake_dataset_c, h5ltread_dataset_c, h5ltset_attribute_c, h5ltget_attribute_c"
   WRITE(11,'(A)') 'CONTAINS'
 
 !**********************
@@ -648,6 +650,9 @@ PROGRAM H5HL_buildiface
   END DO
   WRITE(11,'(A)') "  END INTERFACE"
 
+  ! C interfaces used by the wrappers
+  WRITE(11,'(A)') "  PRIVATE :: h5tbwrite_field_name_c, h5tbread_field_name_c, h5tbwrite_field_index_c, &"
+  WRITE(11,'(A)') "       h5tbread_field_index_c, h5tbinsert_field_c"
   WRITE(11,'(A)') 'CONTAINS'
 
   !**********************

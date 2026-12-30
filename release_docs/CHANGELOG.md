@@ -38,6 +38,10 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # ⚠️ Breaking Changes
 
+### The internal C interfaces of the high-level Fortran modules are now private
+
+   `USE H5LT` and `USE H5TB` made the undocumented interfaces that the wrappers use to call C, such as `h5ltmake_dataset_c` and `h5tbinsert_field_c`, available to applications. They are now private to the modules. Programs that called them must use the documented `_f` routines, such as `h5ltmake_dataset_f` and `h5tbinsert_field_f`, instead.
+
 # 🪦 Deprecations
 
 # 🚀 New Features & Improvements
