@@ -26,6 +26,11 @@
 /*****************/
 
 /**
+ * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
+ * \since 3.0.0
+ */
+#define H5Z_CLASS_T_VERS_4 (4)
+/**
  * Version of the H5Z_class_t struct used in conjunction with H5Z_class3_t,
  * introduced in 2.3.0.
  */
@@ -74,11 +79,6 @@
  * \since 3.0.0
  */
 #define H5Z_FEAT_FILTER_CONFIG 0x0000000000000004
-/**
- * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
- * \since 3.0.0
- */
-#define H5Z_CLASS_T_VERS_4 (4)
 
 /**
  * Maximum length of a filter class's \c name, not counting the NUL.  Enforced
@@ -217,47 +217,13 @@ typedef size_t (*H5Z_func_t)(unsigned int flags, size_t cd_nelmts, const unsigne
 //! <!-- [H5Z_func_t_snip] -->
 
 /**
- * The filter table maps filter identification numbers to structs that
- * contain a pointers to the filter function and timing statistics.
- */
-//! <!-- [H5Z_class3_t_snip] -->
-typedef struct H5Z_class3_t {
-    int                  version;         /**< Version number of the H5Z_class_t struct     */
-    H5Z_filter_t         id;              /**< Filter ID number                             */
-    unsigned             encoder_present; /**< Does this filter have an encoder?            */
-    unsigned             decoder_present; /**< Does this filter have a decoder?             */
-    const char          *name;            /**< Comment for debugging                        */
-    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
-    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
-    H5Z_func_t           filter;          /**< The actual filter function                   */
-    uint64_t             feature_flags;   /**< Feature flags                                */
-} H5Z_class3_t;
-//! <!-- [H5Z_class3_t_snip] -->
-
-/**
- * The filter table maps filter identification numbers to structs that
- * contain a pointers to the filter function and timing statistics.
- */
-//! <!-- [H5Z_class2_t_snip] -->
-typedef struct H5Z_class2_t {
-    int                  version;         /**< Version number of the H5Z_class_t struct     */
-    H5Z_filter_t         id;              /**< Filter ID number                             */
-    unsigned             encoder_present; /**< Does this filter have an encoder?            */
-    unsigned             decoder_present; /**< Does this filter have a decoder?             */
-    const char          *name;            /**< Comment for debugging                        */
-    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
-    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
-    H5Z_func_t           filter;          /**< The actual filter function                   */
-} H5Z_class2_t;
-//! <!-- [H5Z_class2_t_snip] -->
-
-/**
  * Opaque handle to a parsed filter parameter string.  The library parses the
  * string once and passes the handle to a filter's set_config callback; read
  * it with the H5Zconfig_*() functions.  That handle is owned by the library
  * and is valid only for the duration of the callback.  H5Zconfig_parse()
  * creates one outside a callback.  Keys passed to the H5Zconfig_*()
- * functions may be at most 255 characters long.
+ * functions may be at most #H5Z_CONFIG_MAX_KEY_PATH bytes long, not counting
+ * the NUL terminator.
  *
  * \since 3.0.0
  */
@@ -341,8 +307,8 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * \brief Extended filter callback type for H5Z_class4_t.
  *
  * Like \c H5Z_func_t, plus the pipeline entry's context \p ctx, the data
- * transfer property list \p dxpl_id and the chunk's scaled coordinates
- * \p scaled of rank \p ndims.  \p ctx is never NULL; a filter that sets
+ * transfer property list \p dxpl_id and the chunk's scaled coordinates: an
+ * array \p scaled of \p ndims elements.  \p ctx is never NULL; a filter that sets
  * #H5Z_FEAT_FILTER_CONFIG reads its configuration with H5Zctx_get_config().  \p scaled is
  * NULL and \p ndims is 0 for data with no chunk position, such as a fractal
  * heap block, or the fill-value chunk that the library filters once and
@@ -357,6 +323,8 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * passed to the H5Dwrite() that wrote the data.  This matches the other
  * transfer properties that affect filters, such as H5Pset_edc_check() and
  * H5Pset_filter_callback().  Keep per-dataset settings in \p cd_values.
+ * The library or the application owns \p dxpl_id: the callback may query it,
+ * but must not modify or close it, or keep it after returning.
  *
  * As for \c H5Z_func_t, the \c H5Z_FEAT_* flags in the class's
  * \c feature_flags tell the library whether the callback may run concurrently
@@ -366,7 +334,7 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * \since 3.0.0
  */
 typedef size_t (*H5Z_func2_t)(unsigned int flags, size_t cd_nelmts, const unsigned int cd_values[],
-                              const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                              const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims, const hsize_t *scaled,
                               size_t nbytes, size_t *buf_size, void **buf);
 
 /**
@@ -394,6 +362,41 @@ typedef struct H5Z_class4_t {
     const char           *description;     /**< Human-readable description; may be NULL */
 } H5Z_class4_t;
 //! <!-- [H5Z_class4_t_snip] -->
+
+/**
+ * The filter table maps filter identification numbers to structs that
+ * contain a pointers to the filter function and timing statistics.
+ */
+//! <!-- [H5Z_class3_t_snip] -->
+typedef struct H5Z_class3_t {
+    int                  version;         /**< Version number of the H5Z_class_t struct     */
+    H5Z_filter_t         id;              /**< Filter ID number                             */
+    unsigned             encoder_present; /**< Does this filter have an encoder?            */
+    unsigned             decoder_present; /**< Does this filter have a decoder?             */
+    const char          *name;            /**< Comment for debugging                        */
+    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
+    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
+    H5Z_func_t           filter;          /**< The actual filter function                   */
+    uint64_t             feature_flags;   /**< Feature flags                                */
+} H5Z_class3_t;
+//! <!-- [H5Z_class3_t_snip] -->
+
+/**
+ * The filter table maps filter identification numbers to structs that
+ * contain a pointers to the filter function and timing statistics.
+ */
+//! <!-- [H5Z_class2_t_snip] -->
+typedef struct H5Z_class2_t {
+    int                  version;         /**< Version number of the H5Z_class_t struct     */
+    H5Z_filter_t         id;              /**< Filter ID number                             */
+    unsigned             encoder_present; /**< Does this filter have an encoder?            */
+    unsigned             decoder_present; /**< Does this filter have a decoder?             */
+    const char          *name;            /**< Comment for debugging                        */
+    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
+    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
+    H5Z_func_t           filter;          /**< The actual filter function                   */
+} H5Z_class2_t;
+//! <!-- [H5Z_class2_t_snip] -->
 
 /********************/
 /* Public Variables */
@@ -423,16 +426,22 @@ extern "C" {
  *          checks a filter's get_config output.  Free the result with
  *          H5Zconfig_close().
  *
- *          \p params is the body of a TOML inline table, such as
- *          "level = 6, mode = \"fast\"".  Float literals use '.' as the
+ *          \p params is the body of a TOML v1.0.0 inline table, such as
+ *          "level = 6, mode = \"fast\"".  Integers, floats, booleans and
+ *          strings can be read with the H5Zconfig_get_*() functions; arrays
+ *          and dates parse but have no accessor.  Float literals use '.' as the
  *          decimal separator whatever the application's LC_NUMERIC locale.
  *          Parsing fails if:
- *          - the string is not valid TOML, or opens with '{' without a
- *            closing '}';
+ *          - the string is not valid TOML (including invalid UTF-8), or its
+ *            outer braces are unbalanced or doubled;
+ *          - it uses syntax that TOML v1.1 added: comments, newlines or a
+ *            trailing comma in a table, hexadecimal or ESC string escapes
+ *            (<tt>\\x</tt>, <tt>\\e</tt>), or times without seconds;
+ *          - it nests arrays or tables about 30 levels deep or more;
  *          - it is longer than #H5Z_CONFIG_STRING_MAX bytes, or has more
  *            than #H5Z_CONFIG_MAX_PARAMS leaf keys (keys in nested tables
  *            count individually; an array or empty table counts as one);
- *          - a quoted key contains '.' or NUL (use a nested table or dotted
+ *          - a quoted key is empty or contains '.' or NUL (use a nested table or dotted
  *            key instead), or a string value contains NUL.
  *
  * \since 3.0.0
@@ -448,8 +457,8 @@ H5_DLL H5Z_config_t *H5Zconfig_parse(const char *params);
  *
  * \return \herr_t
  *
- * \details Do not call this on the config passed to a set_config callback;
- *          the library owns that one.
+ * \details Fails, without freeing anything, on the config passed to a
+ *          set_config callback; the library owns that one.
  *
  * \since 3.0.0
  */
@@ -468,7 +477,9 @@ H5_DLL herr_t H5Zconfig_close(H5Z_config_t *config);
  * \details Fails if \p config contains a key that is not in \p known_keys.
  *          Nested keys are matched by dotted path, so "a = {b = 1}" and
  *          "a.b = 1" both match "a.b".  An empty table, "a = {}", is
- *          matched as "a".  Paths longer than 255 characters are rejected.
+ *          matched as "a".  An array is matched by its own key; keys of
+ *          tables inside it are not checked.  Paths longer than #H5Z_CONFIG_MAX_KEY_PATH
+ *          bytes are rejected.
  *
  * \since 3.0.0
  */
@@ -499,8 +510,9 @@ H5_DLL htri_t H5Zconfig_has_key(const H5Z_config_t *config, const char *key);
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
- * \details Accepts decimal, 0x (hex), 0o (octal) and 0b (binary) integers
- *          with optional sign and TOML underscore digit separators.  Returns
+ * \details Accepts decimal integers with an optional sign, and unsigned
+ *          0x (hex), 0o (octal) and 0b (binary) integers, all with optional
+ *          underscore digit separators.  Returns
  *          negative (H5E_BADVALUE) if the value is not a TOML integer.
  *
  * \since 3.0.0
@@ -518,8 +530,10 @@ H5_DLL htri_t H5Zconfig_get_int(const H5Z_config_t *config, const char *key, int
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
- * \details Returns negative (H5E_BADVALUE) if the value is not a TOML float,
- *          or is inf or nan.
+ * \details Also accepts a TOML integer, so "rate = 8" and "rate = 8.0" are
+ *          equivalent, if its magnitude is at most 2^53 (the range in which
+ *          a double holds every integer exactly).  Returns negative
+ *          (H5E_BADVALUE) for a larger integer, any other type, inf or nan.
  *
  * \since 3.0.0
  */
@@ -552,16 +566,13 @@ H5_DLL htri_t H5Zconfig_get_bool(const H5Z_config_t *config, const char *key, bo
  * \param[in]     key       Key to search for (case-sensitive; a dotted path is allowed)
  * \param[out]    buf       Buffer for the unquoted string, or NULL for a size query
  * \param[in,out] buf_size  On entry, capacity of \p buf; on return, the string
- *                          length excluding the NUL.  May be NULL when \p buf is NULL.
+ *                          length excluding the NUL.  Must not be NULL.
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
  * \details Returns negative (H5E_BADVALUE) if the value is not a TOML string.
  *          If \p buf is too small, returns negative and pushes H5E_OVERFLOW;
- *          \p buf_size still receives the length, and \p buf holds a
- *          truncated, NUL-terminated copy when its capacity is at least 1.
- *          With both \p buf and \p buf_size NULL, only checks that the key
- *          is a string.
+ *          \p buf_size still receives the length and \p buf is unchanged.
  *
  * \since 3.0.0
  */
@@ -631,13 +642,13 @@ H5_DLL const H5Z_config_t *H5Zctx_get_config(const H5Z_filter_ctx_t *ctx);
  *          library copies \c name and \c description, so they need not
  *          outlive the call.  \c filter has the #H5Z_func2_t signature, and
  *          \c description, \c set_config and \c get_config may be NULL.
- *          The \c version and \c name descriptions below apply to
- *          #H5Z_class1_t, #H5Z_class2_t and #H5Z_class3_t.
+ *          The \c name description below applies to #H5Z_class1_t,
+ *          #H5Z_class2_t and #H5Z_class3_t.
  *
  *          \c version is a library-defined value reporting the version number
- *          of the #H5Z_class_t struct. This must be set to #H5Z_CLASS_T_VERS_2
- *          or H5Z_CLASS_T_VERS if using H5Z_class2_t or #H5Z_CLASS_T_VERS_3 if
- *          using H5Z_class3_t.
+ *          of the #H5Z_class_t struct. This must be set to #H5Z_CLASS_T_VERS_4
+ *          if using #H5Z_class4_t, #H5Z_CLASS_T_VERS_3 if using #H5Z_class3_t,
+ *          or #H5Z_CLASS_T_VERS_2 or #H5Z_CLASS_T_VERS if using #H5Z_class2_t.
  *
  *          \c id is the identifier for the new filter. This is a user-defined
  *          value between #H5Z_FILTER_RESERVED and #H5Z_FILTER_MAX. These

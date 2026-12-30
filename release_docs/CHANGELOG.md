@@ -65,7 +65,7 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ### Added typed accessors for filter parameter strings
 
-   Filter plugins can read `key = value` parameter strings through the new opaque `H5Z_config_t` handle, which the library parses once, with `H5Zconfig_has_key()`, `H5Zconfig_get_int()`, `H5Zconfig_get_double()`, `H5Zconfig_get_bool()` and `H5Zconfig_get_str()`; `H5Zconfig_validate_keys()` rejects keys a filter does not recognize. `H5Zconfig_parse()` and `H5Zconfig_close()` create and free a handle outside a callback, e.g. to test a filter's `get_config` output. They are declared in `H5Zdevelop.h`. The strings use a subset of TOML v1.0.0 syntax. This is the first part of the string-based filter configuration API (RFC-HDFG-2026-001).
+   Filter plugins can read `key = value` parameter strings through the new opaque `H5Z_config_t` handle, which the library parses once, with `H5Zconfig_has_key()`, `H5Zconfig_get_int()`, `H5Zconfig_get_double()`, `H5Zconfig_get_bool()` and `H5Zconfig_get_str()`; `H5Zconfig_validate_keys()` rejects keys a filter does not recognize. `H5Zconfig_parse()` and `H5Zconfig_close()` create and free a handle outside a callback, e.g. to test a filter's `get_config` output. They are declared in `H5Zdevelop.h`. The strings are the body of a TOML v1.0.0 inline table; syntax that TOML v1.1 added, such as comments, is rejected. This is the first part of the string-based filter configuration API (RFC-HDFG-2026-001).
 
    The [tomlc17](https://github.com/cktan/tomlc17) TOML parser (MIT license) is now compiled into libhdf5 from `src/tomlc17/`. Its symbols are renamed with an `H5Z__toml_c17_` prefix, so they cannot collide with an application's own copy.
 
@@ -75,7 +75,7 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ### Added the H5Z_class4_t filter class and H5Zget_filter_class_info()
 
-   Filters can now be registered with the new `H5Z_class4_t` structure, declared in `H5Zdevelop.h` with its `version` field set to `H5Z_CLASS_T_VERS_4`. A class4 filter carries a required canonical `name` (1-255 bytes from `[A-Za-z0-9_.-]` starting with a letter, unique among registered class4 filters; the built-in filters' names are reserved), an optional free-form `description`, and optional `set_config`/`get_config` callbacks for string-based configuration. Its first nine members match `H5Z_class3_t`, including `feature_flags`, which takes the same `H5Z_FEAT_*` thread-safety flags. Its filter callback has the new `H5Z_func2_t` signature, which adds the data transfer property list, the chunk's scaled coordinates and the dataset rank to the arguments of `H5Z_func_t`. The library now keeps its own copies of a registered filter's `name` and `description`, so they need not outlive `H5Zregister()`. The built-in deflate, shuffle, Fletcher32, N-bit, scale-offset and szip filters are now registered as class4 filters.
+   Filters can now be registered with the new `H5Z_class4_t` structure, declared in `H5Zdevelop.h` with its `version` field set to `H5Z_CLASS_T_VERS_4`. A class4 filter carries a required `name` (1-255 bytes from `[A-Za-z0-9_.-]` starting with a letter, unique among registered class4 filters; the built-in filters' names are reserved), an optional free-form `description`, and optional `set_config`/`get_config` callbacks for string-based configuration. Its first nine members match `H5Z_class3_t`, including `feature_flags`, which takes the same `H5Z_FEAT_*` thread-safety flags. Its filter callback has the new `H5Z_func2_t` signature, which adds a context handle, the data transfer property list, the dataset rank and the chunk's scaled coordinates to the arguments of `H5Z_func_t`. The library now keeps its own copies of a registered filter's `name` and `description`, so they need not outlive `H5Zregister()`. The built-in deflate, shuffle, Fletcher32, N-bit, scale-offset and szip filters are now registered as class4 filters.
 
    `H5Z_class_t` never selects `H5Z_class4_t` by default (under the `v300` API it selects `H5Z_class3_t`); an application can map it to `H5Z_class4_t` by defining `H5Z_class_t_vers` to 4. `H5Zregister()` and the plugin loader accept all four class versions.
 
@@ -83,7 +83,7 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ### Changed the filter name reported for filters with no known name
 
-   `H5Pget_filter1()`, `H5Pget_filter2()`, `H5Pget_filter_by_id1()` and `H5Pget_filter_by_id2()` now return the decimal filter ID as a string (for example, `"32000"`) as the name of a filter that has no name stored in the pipeline and is not registered. They returned `"Unknown library filter"` for such a filter with an ID below 256, and an empty string otherwise. h5ls and h5dump treat that name as no name, as before.
+   `H5Pget_filter1()`, `H5Pget_filter2()`, `H5Pget_filter_by_id1()` and `H5Pget_filter_by_id2()` now return the decimal filter ID as a string (for example, `"32000"`) for every filter that has no name stored in the pipeline and is not registered, whatever its ID. Previously they returned `"Unknown library filter"` if the ID was below 256 and an empty string otherwise. h5ls and h5dump treat that name as no name, as before.
 
 ### Added string-based filter configuration to dataset creation property lists
 
