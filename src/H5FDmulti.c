@@ -778,6 +778,14 @@ H5FD_multi_sb_decode(H5FD_t *_file, const char *name, const unsigned char *buf)
 
     for (i = 0; i < 6; i++) {
         map[i + 1] = (H5FD_mem_t)buf[i];
+
+        /* The mapping is used to index the per member arrays below, so it has
+         * to be checked here the way H5FD_multi_populate_config() checks a
+         * mapping that comes in through the file access property list
+         */
+        if (map[i + 1] >= H5FD_MEM_NTYPES)
+            H5Epush_ret(__func__, H5E_ERR_CLS, H5E_FILE, H5E_BADRANGE, "file resource type out of range", -1);
+
         if (file->fa.memb_map[i + 1] != map[i + 1])
             map_changed = true;
     }
