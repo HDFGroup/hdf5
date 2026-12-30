@@ -43,4 +43,8 @@ MODULE HDF5
   USE H5Z
   USE H5_gen
   USE H5LIB
+
+  ! C interfaces which are also used by H5_gen, so they can't be private to their modules
+  PRIVATE :: h5awrite_f_c, h5aread_f_c, h5dwrite_f_c, h5dread_f_c
+  PRIVATE :: h5pset_fill_value, h5pget_fill_value, h5pget_c, h5pregister_c, h5pinsert_c
 END MODULE HDF5

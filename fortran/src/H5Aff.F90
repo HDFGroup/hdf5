@@ -75,6 +75,7 @@ MODULE H5A
 
   PRIVATE h5awrite_char_scalar, h5awrite_ptr
   PRIVATE h5aread_char_scalar, h5aread_ptr
+  PRIVATE H5Aopen
 
 
 #ifndef H5_DOXYGEN

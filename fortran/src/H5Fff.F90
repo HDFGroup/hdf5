@@ -48,6 +48,7 @@ MODULE H5F
   INTEGER(SIZE_T), DIMENSION(1:4) :: H5OPEN_NUM_OBJ_BY_TYPE = 0
 
   PRIVATE :: h5open_num_obj_matching, h5open_owns_id
+  PRIVATE :: h5fis_accessible
 
 
 #ifndef H5_DOXYGEN

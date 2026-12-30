@@ -128,6 +128,8 @@ MODULE H5O
      TYPE(meta_size_t) :: meta_size
   END TYPE c_h5o_native_info_t
 
+  PRIVATE h5oget_info_by_name_c
+
   INTERFACE
      INTEGER FUNCTION h5oget_info_by_name_c(loc_id, name, lapl_id_default, object_info, fields, &
           es_id, file, func, line ) &

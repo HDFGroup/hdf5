@@ -46,6 +46,8 @@ MODULE H5FD
   IMPLICIT NONE
 
 #ifndef H5_DOXYGEN
+  PRIVATE h5free_string_array_memory_c
+
   INTERFACE
      ! Helper function to free the C memory allocated by H5FDsubfiling_get_file_mapping
      INTEGER(C_INT) FUNCTION h5free_string_array_memory_c(filenames_ptr, num_files) &
