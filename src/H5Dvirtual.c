@@ -64,6 +64,9 @@
 #include "H5Sprivate.h"  /* Dataspaces                           */
 #include "H5VLprivate.h" /* Virtual Object Layer                 */
 
+/* Include after other headers due to circular dependencies */
+#include "H5bcursor.h" /* Byte cursor                          */
+
 /****************/
 /* Local Macros */
 /****************/
@@ -127,6 +130,8 @@ static herr_t H5D__virtual_pre_io(H5D_dset_io_info_t *dset_info, H5O_storage_vir
                                   H5RT_result_set_t *mappings);
 static herr_t H5D__virtual_post_io(H5O_storage_virtual_t *storage, H5RT_result_set_t *mappings);
 static herr_t H5D__virtual_close_mapping(H5O_storage_virtual_ent_t *mapping);
+static herr_t H5D__virtual_check_source_bounds(const H5S_t                         *src_space,
+                                               const H5O_storage_virtual_srcdset_t *source_dset);
 static herr_t H5D__virtual_read_one_mapping(H5D_dset_io_info_t        *dset_info,
                                             H5O_storage_virtual_ent_t *mapping);
 static herr_t H5D__virtual_read_one_src(H5D_dset_io_info_t            *dset_info,
@@ -671,29 +676,28 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
 
     /* Decode heap block if it exists and we don't already have the list of mappings */
     if (!layout->storage.u.virt.list && layout->storage.u.virt.serial_list_hobjid.addr != HADDR_UNDEF) {
-        const uint8_t *heap_block_p;
-        const uint8_t *heap_block_p_end;
-        uint8_t        heap_vers;
-        size_t         block_size = 0;
-        size_t         tmp_size;
-        hsize_t        tmp_hsize = 0;
-        uint32_t       stored_chksum;
-        uint32_t       computed_chksum;
-        size_t         first_same_file       = SIZE_MAX;
-        bool           clear_file_hash_table = false;
+        H5_bcursor_ret_t bc_ret;
+        H5_bcursor_t     byte_cursor;
+        uint8_t          heap_vers;
+        size_t           block_size = 0;
+        size_t           tmp_size;
+        hsize_t          tmp_hsize = 0;
+        uint32_t         stored_chksum;
+        uint32_t         computed_chksum;
+        size_t           first_same_file       = SIZE_MAX;
+        bool             clear_file_hash_table = false;
 
         /* Read heap */
         if (NULL == (heap_block = (uint8_t *)H5HG_read(f, &(layout->storage.u.virt.serial_list_hobjid), NULL,
                                                        &block_size)))
             HGOTO_ERROR(H5E_OHDR, H5E_READERROR, FAIL, "Unable to read global heap block");
 
-        heap_block_p     = (const uint8_t *)heap_block;
-        heap_block_p_end = heap_block_p + block_size - 1;
+        if (H5_bcursor_init(heap_block, block_size, &byte_cursor) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_CANTINIT, FAIL, "can't initialize byte cursor for decoding");
 
         /* Decode the version number of the heap block encoding */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, 1, heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        heap_vers = (uint8_t)*heap_block_p++;
+        if (H5_bcursor_read(&byte_cursor, 1, &heap_vers) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         assert(H5O_LAYOUT_VDS_GH_ENC_VERS_0 == 0);
         if (heap_vers > (uint8_t)H5O_LAYOUT_VDS_GH_ENC_VERS_1)
@@ -702,9 +706,19 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                         (unsigned)H5O_LAYOUT_VDS_GH_ENC_VERS_1, (unsigned)heap_vers);
 
         /* Number of entries */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, H5F_sizeof_size(f), heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+        bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+        if (H5_BCURSOR_OVERFLOW == bc_ret)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+        else if (H5_BCURSOR_BADARGS == bc_ret)
+            HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
+
+        /* Validate entry count before allocation */
+        if (tmp_hsize > (hsize_t)(SIZE_MAX / sizeof(H5O_storage_virtual_ent_t)))
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                        "virtual dataset mapping count overflows allocation size");
+        if (tmp_hsize > (hsize_t)block_size)
+            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
+                        "virtual dataset mapping count exceeds global heap block size");
 
         /* Allocate entry list */
         if (tmp_hsize > 0) {
@@ -722,23 +736,17 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
 
         /* Decode each entry */
         for (size_t i = 0; i < layout->storage.u.virt.list_nused; i++) {
-            H5O_storage_virtual_ent_t *ent = &layout->storage.u.virt.list[i]; /* Convenience pointer */
-            ptrdiff_t                  avail_buffer_space;
+            H5O_storage_virtual_ent_t *ent   = &layout->storage.u.virt.list[i]; /* Convenience pointer */
             uint8_t                    flags = 0;
-
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
 
             /* Flags */
             if (heap_vers >= H5O_LAYOUT_VDS_GH_ENC_VERS_1) {
-                flags = *heap_block_p++;
+                if (H5_bcursor_read(&byte_cursor, 1, &flags) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
                 if (flags & ~H5O_LAYOUT_ALL_VDS_FLAGS)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "bad flag value for VDS mapping");
             }
-
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
 
             /* Source file name */
             if (flags & H5O_LAYOUT_VDS_SOURCE_SAME_FILE) {
@@ -766,13 +774,14 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             }
             else {
                 if (flags & H5O_LAYOUT_VDS_SOURCE_FILE_SHARED) {
-                    if (avail_buffer_space < H5F_SIZEOF_SIZE(f))
-                        HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding");
-
                     /* Source file is shared (stored in another entry), decode origin entry number
                      */
-                    H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+                    bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+                    if (H5_BCURSOR_OVERFLOW == bc_ret)
+                        HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                    else if (H5_BCURSOR_BADARGS == bc_ret)
+                        HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
+
                     H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                     if ((size_t)tmp_hsize >= i)
                         HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
@@ -783,32 +792,34 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                     ent->source_file_name = layout->storage.u.virt.list[tmp_hsize].source_file_name;
                 }
                 else {
-                    tmp_size = strnlen((const char *)heap_block_p, (size_t)avail_buffer_space);
-                    if (tmp_size == (size_t)avail_buffer_space)
+                    tmp_size = H5_bcursor_strnlen(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor));
+                    if (tmp_size == H5_bcursor_get_num_bytes(&byte_cursor))
                         HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                    "ran off end of input buffer while decoding - unterminated source file "
+                                    "ran off end of buffer while decoding - unterminated source file "
                                     "name string");
                     else
                         tmp_size += 1; /* Add space for NUL terminator */
 
                     /* Check for source dataset name in hash table and add it if not found */
-                    H5D_VIRTUAL_FIND_OR_ADD_NAME(file, layout, heap_block_p, tmp_size - 1, ent, FAIL);
+                    H5D_VIRTUAL_FIND_OR_ADD_NAME(file, layout, H5_bcursor_get_buf_ptr(&byte_cursor),
+                                                 tmp_size - 1, ent, FAIL);
 
                     /* Advance pointer */
-                    heap_block_p += tmp_size;
+                    if (H5_bcursor_skip(&byte_cursor, tmp_size) < 0)
+                        HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
                 }
             }
 
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
             /* Source dataset name */
             if (flags & H5O_LAYOUT_VDS_SOURCE_DSET_SHARED) {
-                if (avail_buffer_space < H5F_SIZEOF_SIZE(f))
-                    HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-
                 /* Source dataset is shared (stored in another entry), decode origin entry number
                  */
-                H5F_DECODE_LENGTH(f, heap_block_p, tmp_hsize);
+                bc_ret = H5_bcursor_decode_file_hsize(&byte_cursor, f, &tmp_hsize);
+                if (H5_BCURSOR_OVERFLOW == bc_ret)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
+                else if (H5_BCURSOR_BADARGS == bc_ret)
+                    HGOTO_ERROR(H5E_DATASET, H5E_BADVALUE, FAIL, "invalid size of file sizes");
+
                 H5_CHECK_OVERFLOW(tmp_hsize, hsize_t, size_t);
                 if ((size_t)tmp_hsize >= i)
                     HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL,
@@ -819,40 +830,31 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
                 ent->source_dset_name = layout->storage.u.virt.list[tmp_hsize].source_dset_name;
             }
             else {
-                tmp_size = strnlen((const char *)heap_block_p, (size_t)avail_buffer_space);
-                if (tmp_size == (size_t)avail_buffer_space)
+                tmp_size = H5_bcursor_strnlen(&byte_cursor, H5_bcursor_get_num_bytes(&byte_cursor));
+                if (tmp_size == H5_bcursor_get_num_bytes(&byte_cursor))
                     HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL,
-                                "ran off end of input buffer while decoding - unterminated source dataset "
+                                "ran off end of buffer while decoding - unterminated source dataset "
                                 "name string");
                 else
                     tmp_size += 1; /* Add space for NUL terminator */
 
                 /* Check for source dataset name in hash table and add it if not found */
-                H5D_VIRTUAL_FIND_OR_ADD_NAME(dset, layout, heap_block_p, tmp_size - 1, ent, FAIL);
+                H5D_VIRTUAL_FIND_OR_ADD_NAME(dset, layout, H5_bcursor_get_buf_ptr(&byte_cursor), tmp_size - 1,
+                                             ent, FAIL);
 
                 /* Advance pointer */
-                heap_block_p += tmp_size;
+                if (H5_bcursor_skip(&byte_cursor, tmp_size) < 0)
+                    HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
             }
 
             /* Source selection */
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding layout");
-
-            if (H5S_SELECT_DESERIALIZE(&ent->source_select, &heap_block_p, (size_t)(avail_buffer_space)) < 0)
+            if (H5S_SELECT_DESERIALIZE(&ent->source_select, &byte_cursor) < 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, FAIL, "can't decode source space selection");
 
             /* Virtual selection */
 
             /* Buffer space must be updated after previous deserialization */
-            avail_buffer_space = heap_block_p_end - heap_block_p + 1;
-
-            if (avail_buffer_space <= 0)
-                HGOTO_ERROR(H5E_DATASPACE, H5E_OVERFLOW, FAIL, "buffer overflow while decoding layout");
-
-            if (H5S_SELECT_DESERIALIZE(&ent->source_dset.virtual_select, &heap_block_p,
-                                       (size_t)(avail_buffer_space)) < 0)
+            if (H5S_SELECT_DESERIALIZE(&ent->source_dset.virtual_select, &byte_cursor) < 0)
                 HGOTO_ERROR(H5E_OHDR, H5E_CANTDECODE, FAIL, "can't decode virtual space selection");
 
             /* Parse source file and dataset names for "printf"
@@ -906,9 +908,8 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
         }
 
         /* Read stored checksum */
-        if (H5_IS_BUFFER_OVERFLOW(heap_block_p, 4, heap_block_p_end))
-            HGOTO_ERROR(H5E_OHDR, H5E_OVERFLOW, FAIL, "ran off end of input buffer while decoding");
-        UINT32DECODE(heap_block_p, stored_chksum);
+        if (H5_bcursor_decode_u32(&byte_cursor, &stored_chksum) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_OVERFLOW, FAIL, "ran off end of buffer while decoding");
 
         /* Compute checksum */
         computed_chksum = H5_checksum_metadata(heap_block, block_size - (size_t)4, 0);
@@ -918,7 +919,7 @@ H5D__virtual_load_layout(H5F_t *f, H5O_layout_t *layout)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "incorrect metadata checksum for global heap block");
 
         /* Verify that the heap block size is correct */
-        if ((size_t)(heap_block_p - heap_block) != block_size)
+        if (H5_bcursor_get_position(&byte_cursor) != block_size)
             HGOTO_ERROR(H5E_OHDR, H5E_BADVALUE, FAIL, "incorrect heap block size");
 
         /* Clear hash tables if requested */
@@ -1386,9 +1387,10 @@ static herr_t
 H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *virtual_ent,
                               H5O_storage_virtual_srcdset_t *source_dset)
 {
-    H5F_t *src_file      = NULL;    /* Source file */
-    bool   src_file_open = false;   /* Whether we have opened and need to close src_file */
-    herr_t ret_value     = SUCCEED; /* Return value */
+    H5F_t       *src_file      = NULL;  /* Source file */
+    bool         src_file_open = false; /* Whether we have opened and need to close src_file */
+    H5S_sel_type sel_type;              /* Source selection type */
+    herr_t       ret_value = SUCCEED;   /* Return value */
 
     FUNC_ENTER_PACKAGE
 
@@ -1441,6 +1443,23 @@ H5D__virtual_open_source_dset(const H5D_t *vdset, H5O_storage_virtual_ent_t *vir
                 (source_dset->dset = H5D__open_name(&src_root_loc, source_dset->dset_name,
                                                     vdset->shared->layout.storage.u.virt.source_dapl)))
                 HGOTO_ERROR(H5E_DATASET, H5E_CANTOPENOBJ, FAIL, "unable to open source dataset");
+
+            /* A hyperslab or point selection has its own rank, which must
+             * match the source dataset's.  An "all" or "none" selection takes
+             * its extent from the source dataset, so it fits any rank.  This
+             * is checked on every open because all source datasets of a
+             * printf-style mapping share one source selection. */
+            sel_type = H5S_GET_SELECT_TYPE(virtual_ent->source_select);
+            if ((sel_type == H5S_SEL_HYPERSLABS || sel_type == H5S_SEL_POINTS) &&
+                H5S_GET_EXTENT_NDIMS(virtual_ent->source_select) !=
+                    H5S_GET_EXTENT_NDIMS(source_dset->dset->shared->space)) {
+                if (H5D_close(source_dset->dset) < 0)
+                    HDONE_ERROR(H5E_DATASET, H5E_CLOSEERROR, FAIL, "unable to close source dataset");
+                source_dset->dset = NULL;
+                HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                            "rank of source selection doesn't match rank of source dataset '%s'",
+                            source_dset->dset_name);
+            } /* end if */
 
             /* Dataset exists */
             source_dset->dset_exists = true;
@@ -3255,6 +3274,61 @@ done:
 } /* end H5D__virtual_post_io() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5D__virtual_check_source_bounds
+ *
+ * Purpose:     Checks that a selection in a source dataset lies within the
+ *              source dataset's current extent.  Source dataset I/O from a
+ *              virtual dataset does not go through the selection checks
+ *              made for application I/O, so this must be checked here.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5D__virtual_check_source_bounds(const H5S_t *src_space, const H5O_storage_virtual_srcdset_t *source_dset)
+{
+    hsize_t src_dims[H5S_MAX_RANK];  /* Current source dataset dimensions */
+    hsize_t sel_start[H5S_MAX_RANK]; /* Selection bounds start */
+    hsize_t sel_end[H5S_MAX_RANK];   /* Selection bounds end (inclusive) */
+    int     rank;                    /* Source dataset rank */
+    int     u;                       /* Local index variable */
+    herr_t  ret_value = SUCCEED;     /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    assert(src_space);
+    assert(source_dset);
+    assert(source_dset->dset);
+
+    /* Nothing to check for an empty selection */
+    if (H5S_GET_SELECT_NPOINTS(src_space) == 0)
+        HGOTO_DONE(SUCCEED);
+
+    /* Get the source dataset's current dimensions */
+    if ((rank = H5S_get_simple_extent_dims(source_dset->dset->shared->space, src_dims, NULL)) < 0)
+        HGOTO_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't get source dataset dimensions");
+    if (rank != H5S_GET_EXTENT_NDIMS(src_space))
+        HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                    "source selection rank doesn't match rank of source dataset '%s'",
+                    source_dset->dset_name);
+
+    /* Get the bounds of the selection */
+    if (H5S_SELECT_BOUNDS(src_space, sel_start, sel_end) < 0)
+        HGOTO_ERROR(H5E_DATASPACE, H5E_CANTGET, FAIL, "can't get source selection bounds");
+
+    /* Check the selection against the source dataset's extent */
+    for (u = 0; u < rank; u++)
+        if (sel_end[u] >= src_dims[u])
+            HGOTO_ERROR(H5E_DATASPACE, H5E_BADRANGE, FAIL,
+                        "virtual dataset mapping selects elements outside the extent of source dataset '%s'",
+                        source_dset->dset_name);
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5D__virtual_check_source_bounds() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5D__virtual_read_one_src
  *
  * Purpose:     Read from a single source dataset in a virtual dataset.
@@ -3288,6 +3362,10 @@ H5D__virtual_read_one_src(H5D_dset_io_info_t *dset_info, H5O_storage_virtual_src
                                             &projected_src_space, true) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTCLIP, FAIL,
                         "can't project virtual intersection onto source space");
+
+        /* Make sure the source elements to read are within the source dataset's extent */
+        if (H5D__virtual_check_source_bounds(projected_src_space, source_dset) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_READERROR, FAIL, "invalid source dataset selection");
 
         {
             /* Initialize source_dinfo */
@@ -3535,6 +3613,10 @@ H5D__virtual_write_one_src(H5D_dset_io_info_t *dset_info, H5O_storage_virtual_sr
                                             &projected_src_space, true) < 0)
             HGOTO_ERROR(H5E_DATASET, H5E_CANTCLIP, FAIL,
                         "can't project virtual intersection onto source space");
+
+        /* Make sure the source elements to write are within the source dataset's extent */
+        if (H5D__virtual_check_source_bounds(projected_src_space, source_dset) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_WRITEERROR, FAIL, "invalid source dataset selection");
 
         {
             /* Initialize source_dinfo */
@@ -3832,14 +3914,16 @@ H5D__virtual_refresh_source_dset(H5D_t **dset)
     if (H5D__refresh(*dset, temp_id) < 0)
         HGOTO_ERROR(H5E_DATASET, H5E_CANTFLUSH, FAIL, "unable to refresh source dataset");
 
+done:
     /* Discard the identifier & replace the dataset */
     if (NULL == (vol_obj = (H5VL_object_t *)H5I_remove(temp_id)))
-        HGOTO_ERROR(H5E_DATASET, H5E_CANTREMOVE, FAIL, "can't unregister source dataset ID");
-    if (NULL == (*dset = (H5D_t *)H5VL_object_unwrap(vol_obj)))
-        HGOTO_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't retrieve library object from VOL object");
-    H5VL_OBJ_DATA_RESET(vol_obj);
+        HDONE_ERROR(H5E_DATASET, H5E_CANTREMOVE, FAIL, "can't unregister source dataset ID");
+    else {
+        if (NULL == (*dset = (H5D_t *)H5VL_object_unwrap(vol_obj)))
+            HDONE_ERROR(H5E_DATASET, H5E_CANTGET, FAIL, "can't retrieve library object from VOL object");
+        H5VL_OBJ_DATA_RESET(vol_obj);
+    }
 
-done:
     if (vol_obj && H5VL_free_object(vol_obj) < 0)
         HDONE_ERROR(H5E_DATASET, H5E_CANTDEC, FAIL, "unable to free VOL object");
 

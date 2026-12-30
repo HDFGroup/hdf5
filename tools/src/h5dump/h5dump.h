@@ -151,8 +151,8 @@
  * \li <strong>F</strong> - is a filename.
  * \li <strong>P</strong> - is the full path from the root group to the object.
  * \li <strong>N</strong> - is an integer greater than 1.
- * \li <strong>T</strong> - is a string containing the floating point format, e.g '%.3g'
- * \li <strong>T</strong> - is a string containing the floating point long double format, e.g '%.3Lg'
+ * \li <strong>T</strong> - is a string containing the floating point format, e.g., '%.3g'
+ * \li <strong>T</strong> - is a string containing the floating point long double format, e.g., '%.3Lg'
  * \li <strong>U</strong> - is a URI reference (as defined in [IETF RFC 2396],
  *        updated by [IETF RFC 2732])
  * \li <strong>B</strong> - is the form of binary output: NATIVE for a memory type, FILE for the

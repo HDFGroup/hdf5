@@ -331,8 +331,6 @@ subfiling_write_precreate(hid_t fapl_id, int mpi_size, int mpi_rank)
     EXAMPLE_DSET_C_DATATYPE *data;
     H5FD_subfiling_config_t  subf_config;
     hsize_t                  dset_dims[EXAMPLE_DSET_DIMS];
-    hsize_t                  start[EXAMPLE_DSET_DIMS];
-    hsize_t                  count[EXAMPLE_DSET_DIMS];
     hid_t                    file_id;
     hid_t                    subfiling_fapl;
     hid_t                    dset_id;

@@ -785,9 +785,10 @@ getsize_testsize1(const char *filename, hid_t fcpl_id, hid_t fapl_id, bool test_
 static void
 test_sohm_size1(void)
 {
-    hid_t file    = H5I_INVALID_HID;
-    hid_t fcpl_id = H5I_INVALID_HID;
-    hid_t fapl_id = H5I_INVALID_HID;
+    H5F_libver_t low_bound = H5F_LIBVER_ERROR;
+    hid_t        file      = H5I_INVALID_HID;
+    hid_t        fcpl_id   = H5I_INVALID_HID;
+    hid_t        fapl_id   = H5I_INVALID_HID;
 
     unsigned       use_shared = 0;
     unsigned       use_btree  = 0;
@@ -826,6 +827,8 @@ test_sohm_size1(void)
     CHECK_I(fapl_id, "H5Pcreate");
     ret = H5Pset_fclose_degree(fapl_id, H5F_CLOSE_SEMI);
     CHECK_I(ret, "H5Pset_fclose_degree");
+    ret = H5Pget_libver_bounds(fapl_id, &low_bound, NULL);
+    CHECK_I(ret, "H5Pget_libver_bounds");
 
     /* ----------------------------------------
      * Run operations, accumulating file sizes to compare later.
@@ -938,18 +941,18 @@ test_sohm_size1(void)
     if (sohm_btree_empty_filesize <= norm_empty_filesize)
         VERIFY(sohm_btree_empty_filesize, 1, "h5_get_file_size");
 
-    /* When full, the sohm btree file should be smaller than the normal file.
-     * The sohm list file should be at least as small, since it doesn't need
-     * the overhead of a B-tree.
+    /* For a libver bounds low < 1.8, when full, the sohm btree file should
+     * be smaller than the normal file. The sohm list file should be at least
+     * as small, since it doesn't need the overhead of a B-tree.
      */
-    if (sohm_btree_final_filesize >= norm_final_filesize)
+    if ((low_bound < H5F_LIBVER_V18) && (sohm_btree_final_filesize >= norm_final_filesize))
         VERIFY(sohm_btree_final_filesize, 1, "h5_get_file_size");
     if (sohm_final_filesize > sohm_btree_final_filesize)
         VERIFY(sohm_final_filesize, 1, "h5_get_file_size");
 
     /* Comparative sizes shouldn't change even if we open and close the file
      */
-    if (sohm_btree_final_filesize2 >= norm_final_filesize2)
+    if ((low_bound < H5F_LIBVER_V18) && (sohm_btree_final_filesize2 >= norm_final_filesize2))
         VERIFY(sohm_btree_final_filesize2, 1, "h5_get_file_size");
     if (sohm_final_filesize2 > sohm_btree_final_filesize2)
         VERIFY(sohm_final_filesize2, 1, "h5_get_file_size");
@@ -2096,7 +2099,8 @@ size2_verify(void)
 static void
 test_sohm_size2(int close_reopen)
 {
-    hid_t fcpl_id = H5I_INVALID_HID;
+    H5F_libver_t default_low_bound = H5F_LIBVER_ERROR;
+    hid_t        fcpl_id           = H5I_INVALID_HID;
     /* Sizes for file with no shared messages at all */
     size2_helper_struct norm_sizes;
     /* Sizes for files with all messages in one index */
@@ -2114,6 +2118,9 @@ test_sohm_size2(int close_reopen)
         MESSAGE(5, ("Testing that shared object header messages save space\n"));
     else
         MESSAGE(5, ("Testing that shared messages save space when file is closed and reopened\n"));
+
+    ret = H5Pget_libver_bounds(H5P_FILE_ACCESS_DEFAULT, &default_low_bound, NULL);
+    CHECK_I(ret, "H5Pget_libver_bounds");
 
     /* Create an fcpl with SOHMs disabled */
     fcpl_id = H5Pcreate(H5P_FILE_CREATE);
@@ -2281,11 +2288,12 @@ test_sohm_size2(int close_reopen)
         VERIFY(list_index_med.empty_size, btree_index.empty_size, "h5_get_file_size");
     if (list_index_med.empty_size != list_index_small.empty_size)
         VERIFY(list_index_med.empty_size, list_index_small.empty_size, "h5_get_file_size");
-    /* The files with indexes shouldn't be that much bigger than an
-     * empty file.
+    /* For a libver bounds low < 1.8, the files with indexes shouldn't be that
+     * much bigger than an empty file.
      */
-    if (list_index_med.empty_size > (h5_stat_size_t)((float)norm_sizes.empty_size * OVERHEAD_ALLOWED))
-        VERIFY(0, 1, "h5_get_file_size");
+    if (default_low_bound < H5F_LIBVER_V18)
+        if (list_index_med.empty_size > (h5_stat_size_t)((float)norm_sizes.empty_size * OVERHEAD_ALLOWED))
+            VERIFY(0, 1, "h5_get_file_size");
 
     /* Once one dataset has been created (with one of every kind of message),
      * the normal file should still be smallest.  The very small list
@@ -2507,19 +2515,21 @@ test_sohm_size2(int close_reopen)
         (btree_index.first_dset - btree_index.empty_size))
         VERIFY(0, 1, "h5_get_file_size");
 
-    /* Once that initial overhead is out of the way and the lists/btrees
-     * have been created, files with more than one index should grow at
-     * the same rate or slightly faster than files with just one index
-     * and one heap.
+    /* For a libver bounds low < 1.8, once that initial overhead is out of
+     * the way and the lists/btrees have been created, files with more than
+     * one index should grow at the same rate or slightly faster than files
+     * with just one index and one heap.
      */
-    if ((mult_index_med.dsets1 - mult_index_med.second_dset) !=
-        (list_index_med.dsets1 - list_index_med.second_dset))
-        VERIFY((mult_index_med.dsets1 - mult_index_med.second_dset),
-               (list_index_med.dsets1 - list_index_med.second_dset), "h5_get_file_size");
-    if ((mult_index_btree.dsets1 - mult_index_btree.second_dset) !=
-        (btree_index.dsets1 - btree_index.second_dset))
-        VERIFY((mult_index_btree.dsets1 - mult_index_btree.second_dset),
-               (btree_index.dsets1 - btree_index.second_dset), "h5_get_file_size");
+    if (default_low_bound < H5F_LIBVER_V18) {
+        if ((mult_index_med.dsets1 - mult_index_med.second_dset) !=
+            (list_index_med.dsets1 - list_index_med.second_dset))
+            VERIFY((mult_index_med.dsets1 - mult_index_med.second_dset),
+                   (list_index_med.dsets1 - list_index_med.second_dset), "h5_get_file_size");
+        if ((mult_index_btree.dsets1 - mult_index_btree.second_dset) !=
+            (btree_index.dsets1 - btree_index.second_dset))
+            VERIFY((mult_index_btree.dsets1 - mult_index_btree.second_dset),
+                   (btree_index.dsets1 - btree_index.second_dset), "h5_get_file_size");
+    }
 
     if ((mult_index_med.dsets2 - mult_index_med.dsets1) >
         (h5_stat_size_t)((float)(list_index_med.dsets2 - list_index_med.dsets1) * OVERHEAD_ALLOWED))

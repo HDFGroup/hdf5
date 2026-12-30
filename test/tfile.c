@@ -6617,7 +6617,15 @@ test_libver_bounds_dataset(hid_t fapl)
         VERIFY(dset->shared->dcpl_cache.fill.version, H5O_FILL_VERSION_2, "H5O_fill_ver_bounds");
     }
     else {
-        VERIFY(dset->shared->layout.version, H5O_layout_ver_bounds[low], "H5O_layout_ver_bounds");
+        unsigned final_version;
+
+        /* From H5D__contig_construct() - upgrade as able*/
+        final_version = dset->shared->layout.version;
+        if (final_version < H5O_LAYOUT_VERSION_3)
+            final_version =
+                MAX(dset->shared->layout.version, MIN(H5O_layout_ver_bounds[low], H5O_LAYOUT_VERSION_3));
+
+        VERIFY(dset->shared->layout.version, final_version, "H5O_layout_ver_bounds");
         VERIFY(dset->shared->dcpl_cache.fill.version, H5O_fill_ver_bounds[low], "H5O_fill_ver_bounds");
     }
 
@@ -6740,8 +6748,18 @@ test_libver_bounds_dataset(hid_t fapl)
                                "H5O_fill_ver_bounds");
                     }
                     else {
-                        VERIFY(dset->shared->layout.version, H5O_layout_ver_bounds[f->shared->low_bound],
-                               "H5O_layout_ver_bounds");
+                        unsigned final_version;
+                        unsigned version_perf;
+
+                        /* From H5D__chunk_construct() - version_perf currently shouldn't upgrade
+                         * beyond version 4 for an unfiltered dataset with two unlimited dimensions
+                         * and a chunk size fitting in 32 bits.
+                         */
+                        version_perf  = H5O_LAYOUT_VERSION_4;
+                        final_version = MAX(dset->shared->layout.version,
+                                            MIN(H5O_layout_ver_bounds[f->shared->low_bound], version_perf));
+
+                        VERIFY(dset->shared->layout.version, final_version, "H5O_layout_ver_bounds");
                         VERIFY(dset->shared->dcpl_cache.fill.version,
                                H5O_fill_ver_bounds[f->shared->low_bound], "H5O_fill_ver_bounds");
                     }
@@ -6750,8 +6768,8 @@ test_libver_bounds_dataset(hid_t fapl)
                     VERIFY(dset->shared->dcpl_cache.pline.version, H5O_pline_ver_bounds[f->shared->low_bound],
                            "H5O_pline_ver_bounds");
 
-                    /* Verify the dataset's chunk indexing type */
-                    if (dset->shared->layout.version == H5O_LAYOUT_VERSION_LATEST)
+                    /* Verify the dataset's chunk indexing type - follows logic in H5D__chunk_construct() */
+                    if (H5O_layout_ver_bounds[f->shared->low_bound] >= H5O_LAYOUT_VERSION_4)
                         VERIFY(dset->shared->layout.u.chunk.idx_type, H5D_CHUNK_IDX_BT2, "chunk_index_type");
                     else
                         VERIFY(dset->shared->layout.u.chunk.idx_type, H5D_CHUNK_IDX_BTREE,

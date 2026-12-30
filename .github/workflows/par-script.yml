@@ -172,7 +172,7 @@ jobs:
       - name: Install Dependencies (${{ matrix.mpi }})
         run: |
           sudo apt-get update
-          sudo apt-get install ninja-build graphviz curl
+          sudo apt-get install ninja-build curl
           sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
           sudo apt install gcc-12 g++-12 gfortran-12
           sudo apt install libaec0 libaec-dev
