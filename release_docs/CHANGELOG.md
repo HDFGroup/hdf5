@@ -76,6 +76,10 @@ Information about a specific HDF5 release can be found at https://support.hdfgro
 
 ## Library
 
+### Fixed a buffer overflow when decoding a chunked layout from an encoded property list
+
+   The dataset creation property list decoder read the number of chunk dimensions from an encoded property list as a single byte and only rejected a count of zero, then wrote that many dimensions into a fixed-size array holding `H5S_MAX_RANK + 1` entries. A crafted buffer passed to `H5Pdecode()` with a larger count overran that array and read past the end of the input buffer. `H5P__dcrt_layout_dec()` now rejects a count greater than `H5O_LAYOUT_NDIMS`, the bound the object header layout message decoder already enforces.
+
 ## Java Library
 
 ## Configuration
