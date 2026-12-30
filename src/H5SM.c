@@ -1875,11 +1875,22 @@ H5SM__delete_from_index(H5F_t *f, H5O_t *open_oh, H5SM_index_header_t *header, c
                 HGOTO_ERROR(H5E_SOHM, H5E_CANTCLOSEOBJ, FAIL, "can't close fractal heap");
             fheap = NULL;
 
+            /* Close B-tree handle before deleting index */
+            if (bt2 && H5B2_close(bt2) < 0)
+                HGOTO_ERROR(H5E_SOHM, H5E_CANTCLOSEOBJ, FAIL, "can't close v2 B-tree for SOHM index");
+            bt2 = NULL;
+
             /* Delete the index and its heap */
             if (H5SM__delete_index(f, header, true) < 0)
                 HGOTO_ERROR(H5E_SOHM, H5E_CANTDELETE, FAIL, "can't delete empty index");
         } /* end if */
         else if (header->index_type == H5SM_BTREE && header->num_messages < header->btree_min) {
+            /* Close the v2 B-tree handle BEFORE converting so H5B2_delete executes
+             * synchronously while the destination SOHM list is still protected. */
+            if (bt2 && H5B2_close(bt2) < 0)
+                HGOTO_ERROR(H5E_SOHM, H5E_CANTCLOSEOBJ, FAIL, "can't close v2 B-tree for SOHM index");
+            bt2 = NULL;
+
             /* Otherwise, if we've just passed the btree-to-list cutoff, convert
              * this B-tree into a list
              */
@@ -1903,8 +1914,9 @@ done:
      * or if there's been an error.
      */
     if (encoding_buf && (NULL == *encoded_mesg || ret_value < 0)) {
-        encoding_buf = H5MM_xfree(encoding_buf);
-        *mesg_size   = 0;
+        encoding_buf  = H5MM_xfree(encoding_buf);
+        *encoded_mesg = NULL;
+        *mesg_size    = 0;
     }
 
     FUNC_LEAVE_NOAPI(ret_value)

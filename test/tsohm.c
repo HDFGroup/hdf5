@@ -3881,6 +3881,111 @@ test_sohm_reject_bad_count(void)
     CHECK_I(ret, "H5Pclose");
 } /* test_sohm_reject_bad_count */
 
+static void
+test_sohm_bt2_to_list_conversion(void)
+{
+    const char         *f_bt2 = "tsohm_bt2_to_list_reg.h5";
+    hid_t               fcpl  = H5I_INVALID_HID;
+    hid_t               fapl  = H5I_INVALID_HID;
+    hid_t               fid   = H5I_INVALID_HID;
+    hid_t               gid   = H5I_INVALID_HID;
+    hid_t               sid   = H5I_INVALID_HID;
+    H5AC_cache_config_t cfg;
+    hsize_t             d4[1]   = {4};
+    int                 bad_del = 0;
+    int                 i;
+    herr_t              ret;
+
+    MESSAGE(5, ("Testing SOHM v2 B-tree-to-list conversion under MDC pressure\n"));
+
+    HDremove(f_bt2);
+    fcpl = H5Pcreate(H5P_FILE_CREATE);
+    CHECK(fcpl, FAIL, "H5Pcreate fcpl");
+    ret = H5Pset_shared_mesg_nindexes(fcpl, 1);
+    CHECK(ret, FAIL, "H5Pset_shared_mesg_nindexes");
+    ret = H5Pset_shared_mesg_index(fcpl, 0, H5O_SHMESG_ATTR_FLAG, 10);
+    CHECK(ret, FAIL, "H5Pset_shared_mesg_index");
+    ret = H5Pset_shared_mesg_phase_change(fcpl, 50, 49);
+    CHECK(ret, FAIL, "H5Pset_shared_mesg_phase_change");
+
+    fapl = H5Pcreate(H5P_FILE_ACCESS);
+    CHECK(fapl, FAIL, "H5Pcreate fapl");
+    ret = H5Pset_libver_bounds(fapl, H5F_LIBVER_LATEST, H5F_LIBVER_LATEST);
+    CHECK(ret, FAIL, "H5Pset_libver_bounds");
+    cfg.version = H5AC__CURR_CACHE_CONFIG_VERSION;
+    ret         = H5Pget_mdc_config(fapl, &cfg);
+    CHECK(ret, FAIL, "H5Pget_mdc_config");
+    cfg.set_initial_size   = true;
+    cfg.initial_size       = 4096;
+    cfg.min_size           = 4096;
+    cfg.max_size           = 4096;
+    cfg.min_clean_fraction = 0.9;
+    cfg.incr_mode          = H5C_incr__off;
+    cfg.flash_incr_mode    = H5C_flash_incr__off;
+    cfg.decr_mode          = H5C_decr__off;
+    ret                    = H5Pset_mdc_config(fapl, &cfg);
+    CHECK(ret, FAIL, "H5Pset_mdc_config");
+
+    fid = H5Fcreate(f_bt2, H5F_ACC_TRUNC, fcpl, fapl);
+    CHECK(fid, FAIL, "H5Fcreate f_bt2");
+    sid = H5Screate_simple(1, d4, NULL);
+    CHECK(sid, FAIL, "H5Screate_simple");
+    gid = H5Gcreate2(fid, "/g", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
+    CHECK(gid, FAIL, "H5Gcreate2");
+    for (i = 0; i < 60; i++) {
+        char  nm[32];
+        int   v[4] = {i, i + 1, i + 2, i + 3};
+        hid_t aid;
+        snprintf(nm, sizeof(nm), "attr_%04d", i);
+        aid = H5Acreate2(gid, nm, H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT);
+        CHECK(aid, FAIL, "H5Acreate2");
+        ret = H5Awrite(aid, H5T_NATIVE_INT, v);
+        CHECK(ret, FAIL, "H5Awrite");
+        ret = H5Aclose(aid);
+        CHECK(ret, FAIL, "H5Aclose");
+    }
+    ret = H5Fflush(fid, H5F_SCOPE_LOCAL);
+    CHECK(ret, FAIL, "H5Fflush");
+    for (i = 0; i < 12; i++) {
+        char nm[32];
+        snprintf(nm, sizeof(nm), "attr_%04d", i);
+        ret = H5Adelete(gid, nm);
+        CHECK(ret, FAIL, "H5Adelete");
+    }
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+    ret = H5Sclose(sid);
+    CHECK(ret, FAIL, "H5Sclose");
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose");
+
+    fid = H5Fopen(f_bt2, H5F_ACC_RDWR, H5P_DEFAULT);
+    CHECK(fid, FAIL, "H5Fopen f_bt2");
+    gid = H5Gopen2(fid, "/g", H5P_DEFAULT);
+    CHECK(gid, FAIL, "H5Gopen2");
+    for (i = 12; i < 60; i++) {
+        char nm[32];
+        snprintf(nm, sizeof(nm), "attr_%04d", i);
+        H5E_BEGIN_TRY
+        {
+            ret = H5Adelete(gid, nm);
+        }
+        H5E_END_TRY
+        if (ret < 0)
+            bad_del++;
+    }
+    VERIFY(bad_del, 0, "remaining SOHM attributes after B-tree-to-list conversion");
+    ret = H5Gclose(gid);
+    CHECK(ret, FAIL, "H5Gclose");
+    ret = H5Fclose(fid);
+    CHECK(ret, FAIL, "H5Fclose");
+    ret = H5Pclose(fapl);
+    CHECK(ret, FAIL, "H5Pclose");
+    ret = H5Pclose(fcpl);
+    CHECK(ret, FAIL, "H5Pclose");
+    HDremove(f_bt2);
+}
+
 /****************************************************************
 **
 **  test_sohm(): Main Shared Object Header Message testing routine.
@@ -3905,6 +4010,9 @@ test_sohm(void H5_ATTR_UNUSED *params)
     /* Get the VFD to use */
     driver_name    = h5_get_test_driver_name();
     default_driver = h5_using_default_driver(driver_name);
+
+    if (default_driver)
+        test_sohm_bt2_to_list_conversion();
 
     test_sohm_fcpl();        /* Test SOHMs and file creation plists */
     test_sohm_fcpl_errors(); /* Bogus H5P* calls for SOHMs */
