@@ -548,6 +548,12 @@ set_tests_properties (H5TEST-external_env PROPERTIES
     ENVIRONMENT "srcdir=${HDF5_TEST_BINARY_DIR}/H5TEST"
     WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
 )
+if (HDF5_ENABLE_USING_MEMCHECKER)
+  # runTest.cmake normally sets this
+  set_property (TEST H5TEST-external_env APPEND PROPERTY
+      ENVIRONMENT "HDF5_EXTFILE_PREFIX=\${ORIGIN}"
+  )
+endif ()
 if ("H5TEST-external_env" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
   set_tests_properties (H5TEST-external_env PROPERTIES DISABLED true)
 endif ()
@@ -582,6 +588,12 @@ set_tests_properties (H5TEST-vds_env PROPERTIES
     ENVIRONMENT "srcdir=${HDF5_TEST_BINARY_DIR}/H5TEST"
     WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
 )
+if (HDF5_ENABLE_USING_MEMCHECKER)
+  # runTest.cmake normally sets this
+  set_property (TEST H5TEST-vds_env APPEND PROPERTY
+      ENVIRONMENT "HDF5_VDS_PREFIX=\${ORIGIN}/tmp_vds_env"
+  )
+endif ()
 if ("H5TEST-vds_env" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")
   set_tests_properties (H5TEST-vds_env PROPERTIES DISABLED true)
 endif ()
@@ -643,6 +655,8 @@ else ()
 endif ()
 set_tests_properties (H5TEST-flush2 PROPERTIES
     FIXTURES_REQUIRED clear_flush
+    ENVIRONMENT "srcdir=${HDF5_TEST_BINARY_DIR}/H5TEST"
+    WORKING_DIRECTORY ${HDF5_TEST_BINARY_DIR}/H5TEST
     DEPENDS H5TEST-flush1
 )
 if ("H5TEST-flush2" MATCHES "${HDF5_DISABLE_TESTS_REGEX}")

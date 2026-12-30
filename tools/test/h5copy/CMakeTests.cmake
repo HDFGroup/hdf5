@@ -243,6 +243,9 @@ macro (ADD_H5_TEST testname)
           NAME ${vol_prefix}H5COPY-${testname}
           COMMAND $<TARGET_FILE:h5copy> ${fparam_flag} ${fparam} -i ./testfiles/${main_infile} -o ./testfiles/${testname}.out.h5 ${vparam} -s ${ARG_SOURCE_NAME} -d ${ARG_DEST_NAME} ${ARG_UNPARSED_ARGUMENTS}
       )
+      if ("${ARG_RESULT_CODE}" STREQUAL "1")
+        set_tests_properties (${vol_prefix}H5COPY-${testname} PROPERTIES WILL_FAIL "true")
+      endif ()
     else () # Perform the same test with error checking
       add_test (
         NAME ${vol_prefix}H5COPY-${testname}

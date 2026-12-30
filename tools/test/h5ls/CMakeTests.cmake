@@ -255,6 +255,7 @@ add_custom_target (h5ls_vol_files ALL COMMENT "Copying files needed by h5ls test
 #
 # OPTIONAL FLAGS:
 # WILL_FAIL - indicates that the test is expected to fail. Defaults to false
+#             Ignored if memchecker is enabled.
 # NATIVE_ONLY - only run this test with the native VOL connector
 # SKIP_TEST - Skip this test.
 #
@@ -300,6 +301,12 @@ macro (ADD_H5_TEST testname)
     # If using memchecker add tests without using scripts
     if (HDF5_ENABLE_USING_MEMCHECKER)
       add_test (NAME ${vol_prefix}H5LS-${testname} COMMAND $<TARGET_FILE:h5ls> ${ARG_UNPARSED_ARGUMENTS})
+
+      # Only the exit code is checked here, so use RESULT_CODE and not WILL_FAIL,
+      # which marks tests where the output does not match
+      if (NOT "${ARG_RESULT_CODE}" STREQUAL "0")
+        set_tests_properties (${vol_prefix}H5LS-${testname} PROPERTIES WILL_FAIL "true")
+      endif ()
     else ()
       # Remove any output file left over from previous test run
       add_test (
@@ -316,10 +323,10 @@ macro (ADD_H5_TEST testname)
               -D "TEST_FILTER_REPLACE:STRING=${ARG_FILTER_OUT}"
               -P "${HDF_RESOURCES_DIR}/runTest.cmake"
       )
-    endif ()
 
-    if (${ARG_WILL_FAIL})
-      set_tests_properties (${vol_prefix}H5LS-${testname} PROPERTIES WILL_FAIL "true")
+      if (${ARG_WILL_FAIL})
+        set_tests_properties (${vol_prefix}H5LS-${testname} PROPERTIES WILL_FAIL "true")
+      endif ()
     endif ()
 
     set_tests_properties (${vol_prefix}H5LS-${testname} PROPERTIES

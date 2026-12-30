@@ -592,6 +592,7 @@ macro (ADD_H5_TEST testname)
         else ()
           set_tests_properties (${REPACK_TESTNAME} PROPERTIES
               ENVIRONMENT "${vol_env}"
+              WORKING_DIRECTORY "${BINARY_DIR_VOL}/testfiles"
           )
         endif ()
 
