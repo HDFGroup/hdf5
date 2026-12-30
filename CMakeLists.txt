@@ -874,10 +874,6 @@ if (HDF5_ENABLE_PARALLEL)
 
   set (CMAKE_REQUIRED_LIBRARIES "${MPI_C_LIBRARIES}")
   set (CMAKE_REQUIRED_INCLUDES "${MPI_C_INCLUDE_DIRS}")
-  # Used by Fortran + MPI
-  CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Comm)
-  CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Info)
-
   # Used by Parallel Compression feature
   set (PARALLEL_FILTERED_WRITES ON)
   CHECK_SYMBOL_EXISTS (MPI_Ibarrier "mpi.h" H5_HAVE_MPI_Ibarrier)

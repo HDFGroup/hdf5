@@ -38,6 +38,10 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # ⚠️ Breaking Changes
 
+### Removed `H5_HAVE_MPI_MULTI_LANG_Comm` and `H5_HAVE_MPI_MULTI_LANG_Info` from `H5pubconf.h`
+
+   These macros said whether the MPI library has `MPI_Comm_c2f()`, `MPI_Comm_f2c()`, `MPI_Info_c2f()` and `MPI_Info_f2c()`. The MPI 3.0 that HDF5 requires always has them, so code that checks these macros should call the functions directly. Code that uses its own replacements when the macros aren't defined would now use the replacements, and must be changed.
+
 # 🪦 Deprecations
 
 # 🚀 New Features & Improvements
@@ -214,6 +218,23 @@ Fixes GitHub issue #6757.
    format string was replaced with direct format specifiers.
 
 ## Configuration
+
+### Fixed the parallel Fortran build against development MPICH (5.1)
+
+   Development MPICH declares `MPI_Fint` and the `MPI_*_c2f()`/`MPI_*_f2c()`
+   API only when `MPI_FORTRAN` is defined, so the Fortran C stubs no longer
+   compiled. They are now compiled with `MPI_FORTRAN` defined.
+
+   The CMake probes for `MPI_Comm_c2f()` and `MPI_Info_c2f()`, and the
+   replacement macros for MPI libraries without them, are removed: the MPI 3.0
+   that HDF5 requires always provides these functions.
+
+   In MPICH's MPI ABI build, only the MPI Fortran library has these functions,
+   so the Fortran C stub libraries are now linked with it. When the compilers
+   are the MPI wrappers, the shared stub library is linked by the MPI Fortran
+   wrapper, so it also depends on the Fortran runtime libraries.
+
+   Fixes GitHub issue #6929.
 
 ### Fixed an issue with library-private compile definitions being propagated to consuming projects
 
