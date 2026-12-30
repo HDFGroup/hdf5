@@ -222,7 +222,9 @@ public website.
 5. Update the `release_docs/HISTORY-XXX.md` file in HDF5 develop with the contents of the
    release's [CHANGELOG.md][u1]
 6. Clear the HDF5 develop [CHANGELOG.md][u1] if needed
-7. Publish any security advisories fixed
+7. Update and publish any security advisories fixed
+    - At a minimum, check and set the affected and patched versions and set the associated CVE ID if
+      there is one
 8. Update the Linux packages in the [`isv:HDFGroup`](https://build.opensuse.org/project/show/isv:HDFGroup)
    project on the openSUSE Build Service.
     - Changing the release status to Release starts `obs-release.yml`, which updates the openSUSE,
