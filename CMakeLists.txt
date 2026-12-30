@@ -874,9 +874,10 @@ if (HDF5_ENABLE_PARALLEL)
 
   set (CMAKE_REQUIRED_LIBRARIES "${MPI_C_LIBRARIES}")
   set (CMAKE_REQUIRED_INCLUDES "${MPI_C_INCLUDE_DIRS}")
-  # Used by Fortran + MPI
-  CHECK_SYMBOL_EXISTS (MPI_Comm_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Comm)
-  CHECK_SYMBOL_EXISTS (MPI_Info_c2f "mpi.h"  H5_HAVE_MPI_MULTI_LANG_Info)
+  # MPI 3.0 always has these. HDF5 doesn't use the macros, but they are in the
+  # installed H5pubconf.h.
+  set (H5_HAVE_MPI_MULTI_LANG_Comm 1)
+  set (H5_HAVE_MPI_MULTI_LANG_Info 1)
 
   # Used by Parallel Compression feature
   set (PARALLEL_FILTERED_WRITES ON)
