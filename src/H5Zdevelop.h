@@ -26,6 +26,11 @@
 /*****************/
 
 /**
+ * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
+ * \since 3.0.0
+ */
+#define H5Z_CLASS_T_VERS_4 (4)
+/**
  * Version of the H5Z_class_t struct used in conjunction with H5Z_class3_t,
  * introduced in 2.3.0.
  */
@@ -74,11 +79,6 @@
  * \since 3.0.0
  */
 #define H5Z_FEAT_FILTER_CONFIG 0x0000000000000004
-/**
- * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
- * \since 3.0.0
- */
-#define H5Z_CLASS_T_VERS_4 (4)
 
 /**
  * Maximum length of a filter class's \c name, not counting the NUL.  Enforced
@@ -217,41 +217,6 @@ typedef size_t (*H5Z_func_t)(unsigned int flags, size_t cd_nelmts, const unsigne
 //! <!-- [H5Z_func_t_snip] -->
 
 /**
- * The filter table maps filter identification numbers to structs that
- * contain a pointers to the filter function and timing statistics.
- */
-//! <!-- [H5Z_class3_t_snip] -->
-typedef struct H5Z_class3_t {
-    int                  version;         /**< Version number of the H5Z_class_t struct     */
-    H5Z_filter_t         id;              /**< Filter ID number                             */
-    unsigned             encoder_present; /**< Does this filter have an encoder?            */
-    unsigned             decoder_present; /**< Does this filter have a decoder?             */
-    const char          *name;            /**< Comment for debugging                        */
-    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
-    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
-    H5Z_func_t           filter;          /**< The actual filter function                   */
-    uint64_t             feature_flags;   /**< Feature flags                                */
-} H5Z_class3_t;
-//! <!-- [H5Z_class3_t_snip] -->
-
-/**
- * The filter table maps filter identification numbers to structs that
- * contain a pointers to the filter function and timing statistics.
- */
-//! <!-- [H5Z_class2_t_snip] -->
-typedef struct H5Z_class2_t {
-    int                  version;         /**< Version number of the H5Z_class_t struct     */
-    H5Z_filter_t         id;              /**< Filter ID number                             */
-    unsigned             encoder_present; /**< Does this filter have an encoder?            */
-    unsigned             decoder_present; /**< Does this filter have a decoder?             */
-    const char          *name;            /**< Comment for debugging                        */
-    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
-    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
-    H5Z_func_t           filter;          /**< The actual filter function                   */
-} H5Z_class2_t;
-//! <!-- [H5Z_class2_t_snip] -->
-
-/**
  * Opaque handle to a parsed filter parameter string.  The library parses the
  * string once and passes the handle to a filter's set_config callback; read
  * it with the H5Zconfig_*() functions.  That handle is owned by the library
@@ -339,8 +304,8 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * \brief Extended filter callback type for H5Z_class4_t.
  *
  * Like \c H5Z_func_t, plus the pipeline entry's context \p ctx, the data
- * transfer property list \p dxpl_id and the chunk's scaled coordinates
- * \p scaled of rank \p ndims.  \p ctx is never NULL; a filter that sets
+ * transfer property list \p dxpl_id and the chunk's scaled coordinates: an
+ * array \p scaled of \p ndims elements.  \p ctx is never NULL; a filter that sets
  * #H5Z_FEAT_FILTER_CONFIG reads its configuration with H5Zctx_get_config().  \p scaled is
  * NULL and \p ndims is 0 for data with no chunk position, such as a fractal
  * heap block, or the fill-value chunk that the library filters once and
@@ -355,6 +320,8 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * passed to the H5Dwrite() that wrote the data.  This matches the other
  * transfer properties that affect filters, such as H5Pset_edc_check() and
  * H5Pset_filter_callback().  Keep per-dataset settings in \p cd_values.
+ * The library or the application owns \p dxpl_id: the callback may query it,
+ * but must not modify or close it, or keep it after returning.
  *
  * As for \c H5Z_func_t, the \c H5Z_FEAT_* flags in the class's
  * \c feature_flags tell the library whether the callback may run concurrently
@@ -364,7 +331,7 @@ typedef herr_t (*H5Z_get_config_func_t)(unsigned flags, size_t cd_nelmts, const 
  * \since 3.0.0
  */
 typedef size_t (*H5Z_func2_t)(unsigned int flags, size_t cd_nelmts, const unsigned int cd_values[],
-                              const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                              const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims, const hsize_t *scaled,
                               size_t nbytes, size_t *buf_size, void **buf);
 
 /**
@@ -392,6 +359,41 @@ typedef struct H5Z_class4_t {
     const char           *description;     /**< Human-readable description; may be NULL */
 } H5Z_class4_t;
 //! <!-- [H5Z_class4_t_snip] -->
+
+/**
+ * The filter table maps filter identification numbers to structs that
+ * contain a pointers to the filter function and timing statistics.
+ */
+//! <!-- [H5Z_class3_t_snip] -->
+typedef struct H5Z_class3_t {
+    int                  version;         /**< Version number of the H5Z_class_t struct     */
+    H5Z_filter_t         id;              /**< Filter ID number                             */
+    unsigned             encoder_present; /**< Does this filter have an encoder?            */
+    unsigned             decoder_present; /**< Does this filter have a decoder?             */
+    const char          *name;            /**< Comment for debugging                        */
+    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
+    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
+    H5Z_func_t           filter;          /**< The actual filter function                   */
+    uint64_t             feature_flags;   /**< Feature flags                                */
+} H5Z_class3_t;
+//! <!-- [H5Z_class3_t_snip] -->
+
+/**
+ * The filter table maps filter identification numbers to structs that
+ * contain a pointers to the filter function and timing statistics.
+ */
+//! <!-- [H5Z_class2_t_snip] -->
+typedef struct H5Z_class2_t {
+    int                  version;         /**< Version number of the H5Z_class_t struct     */
+    H5Z_filter_t         id;              /**< Filter ID number                             */
+    unsigned             encoder_present; /**< Does this filter have an encoder?            */
+    unsigned             decoder_present; /**< Does this filter have a decoder?             */
+    const char          *name;            /**< Comment for debugging                        */
+    H5Z_can_apply_func_t can_apply;       /**< The "can apply" callback for a filter        */
+    H5Z_set_local_func_t set_local;       /**< The "set local" callback for a filter        */
+    H5Z_func_t           filter;          /**< The actual filter function                   */
+} H5Z_class2_t;
+//! <!-- [H5Z_class2_t_snip] -->
 
 /********************/
 /* Public Variables */
@@ -637,13 +639,13 @@ H5_DLL const H5Z_config_t *H5Zctx_get_config(const H5Z_filter_ctx_t *ctx);
  *          library copies \c name and \c description, so they need not
  *          outlive the call.  \c filter has the #H5Z_func2_t signature, and
  *          \c description, \c set_config and \c get_config may be NULL.
- *          The \c version and \c name descriptions below apply to
- *          #H5Z_class1_t, #H5Z_class2_t and #H5Z_class3_t.
+ *          The \c name description below applies to #H5Z_class1_t,
+ *          #H5Z_class2_t and #H5Z_class3_t.
  *
  *          \c version is a library-defined value reporting the version number
- *          of the #H5Z_class_t struct. This must be set to #H5Z_CLASS_T_VERS_2
- *          or H5Z_CLASS_T_VERS if using H5Z_class2_t or #H5Z_CLASS_T_VERS_3 if
- *          using H5Z_class3_t.
+ *          of the #H5Z_class_t struct. This must be set to #H5Z_CLASS_T_VERS_4
+ *          if using #H5Z_class4_t, #H5Z_CLASS_T_VERS_3 if using #H5Z_class3_t,
+ *          or #H5Z_CLASS_T_VERS_2 or #H5Z_CLASS_T_VERS if using #H5Z_class2_t.
  *
  *          \c id is the identifier for the new filter. This is a user-defined
  *          value between #H5Z_FILTER_RESERVED and #H5Z_FILTER_MAX. These

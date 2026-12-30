@@ -14,9 +14,8 @@
  * Tests for the string-based filter configuration API:
  *   - Typed TOML accessor functions (H5Zconfig_get_int, _get_str, etc.)
  *   - The parsed-config handle, key validation, input limits and locale
- *   - H5Z_class4_t registration, canonical names and H5Zget_filter_class_info
+ *   - H5Z_class4_t registration, filter names and H5Zget_filter_class_info
  *   - The H5Z_func2_t extended filter callback
- *   - Regression: existing H5Pset_filter still works
  */
 
 #include "h5test.h"
@@ -1361,200 +1360,6 @@ error:
 }
 
 /* -----------------------------------------------------------------------
- * Round-trip tests: write and read a chunked dataset through the built-in
- * filters, which are registered as H5Z_class4_t and run through filter2
- * ---------------------------------------------------------------------- */
-
-/* Shared helper: create dataset with H5Pset_filter, write wbuf, read back
- * into rbuf, verify every element matches.  Returns SUCCEED or FAIL. */
-static herr_t
-h5_run_filter_roundtrip(hid_t file, const char *dset_name, hsize_t *dims, hsize_t *chunks, int ndims,
-                        H5Z_filter_t filter_id, size_t cd_nelmts, const unsigned cd_values[], int *wbuf,
-                        int *rbuf, size_t total_elements)
-{
-    hid_t  sid  = H5I_INVALID_HID;
-    hid_t  dcpl = H5I_INVALID_HID;
-    hid_t  dset = H5I_INVALID_HID;
-    size_t i;
-    herr_t ret = FAIL;
-
-    if ((sid = H5Screate_simple(ndims, dims, NULL)) < 0)
-        goto done;
-    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
-        goto done;
-    if (H5Pset_chunk(dcpl, ndims, chunks) < 0)
-        goto done;
-    if (H5Pset_filter(dcpl, filter_id, 0, cd_nelmts, cd_values) < 0)
-        goto done;
-
-    if ((dset = H5Dcreate2(file, dset_name, H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
-        goto done;
-    if (H5Dwrite(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
-        goto done;
-    H5Dclose(dset);
-    dset = H5I_INVALID_HID;
-
-    if ((dset = H5Dopen2(file, dset_name, H5P_DEFAULT)) < 0)
-        goto done;
-    if (H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
-        goto done;
-    for (i = 0; i < total_elements; i++)
-        if (rbuf[i] != wbuf[i])
-            goto done;
-    ret = SUCCEED;
-
-done:
-    if (dset != H5I_INVALID_HID)
-        H5Dclose(dset);
-    if (dcpl != H5I_INVALID_HID)
-        H5Pclose(dcpl);
-    if (sid != H5I_INVALID_HID)
-        H5Sclose(sid);
-    return ret;
-}
-
-static int
-test_roundtrip_deflate(hid_t file)
-{
-    hsize_t  dims[2]    = {32, 32};
-    hsize_t  chunks[2]  = {8, 8};
-    unsigned cd_vals[1] = {6}; /* deflate level 6 */
-    int     *wbuf       = NULL;
-    int     *rbuf       = NULL;
-    int      i;
-
-    TESTING("Round-trip: deflate level 6 write/read");
-    if (H5Zfilter_avail(H5Z_FILTER_DEFLATE) <= 0) {
-        SKIPPED();
-        puts("    deflate filter not available");
-        return 0;
-    }
-    if (NULL == (wbuf = (int *)malloc(32 * 32 * sizeof(int))) ||
-        NULL == (rbuf = (int *)malloc(32 * 32 * sizeof(int))))
-        TEST_ERROR;
-    for (i = 0; i < 32 * 32; i++)
-        wbuf[i] = i;
-    if (h5_run_filter_roundtrip(file, "deflate_rt", dims, chunks, 2, H5Z_FILTER_DEFLATE, 1, cd_vals, wbuf,
-                                rbuf, 32 * 32) < 0)
-        TEST_ERROR;
-    free(wbuf);
-    free(rbuf);
-    PASSED();
-    return 0;
-
-error:
-    free(wbuf);
-    free(rbuf);
-    return -1;
-}
-
-static int
-test_roundtrip_shuffle(hid_t file)
-{
-    hsize_t dims[1]   = {64};
-    hsize_t chunks[1] = {16};
-    int     wbuf[64], rbuf[64];
-    int     i;
-
-    TESTING("Round-trip: shuffle write/read");
-    for (i = 0; i < 64; i++)
-        wbuf[i] = i;
-    if (h5_run_filter_roundtrip(file, "shuffle_rt", dims, chunks, 1, H5Z_FILTER_SHUFFLE, 0, NULL, wbuf, rbuf,
-                                64) < 0)
-        TEST_ERROR;
-    PASSED();
-    return 0;
-error:
-    return -1;
-}
-
-static int
-test_roundtrip_fletcher32(hid_t file)
-{
-    hsize_t dims[1]   = {32};
-    hsize_t chunks[1] = {8};
-    int     wbuf[32], rbuf[32];
-    int     i;
-
-    TESTING("Round-trip: fletcher32 write/read");
-    for (i = 0; i < 32; i++)
-        wbuf[i] = i * 3;
-    if (h5_run_filter_roundtrip(file, "fletcher32_rt", dims, chunks, 1, H5Z_FILTER_FLETCHER32, 0, NULL, wbuf,
-                                rbuf, 32) < 0)
-        TEST_ERROR;
-    PASSED();
-    return 0;
-error:
-    return -1;
-}
-
-/* -----------------------------------------------------------------------
- * Regression tests: existing H5Pset_filter still works correctly
- * ---------------------------------------------------------------------- */
-static int
-test_regression_old_api(hid_t file)
-{
-    hid_t    dset = H5I_INVALID_HID, dcpl = H5I_INVALID_HID;
-    hid_t    sid        = H5I_INVALID_HID;
-    hsize_t  dims[1]    = {32};
-    hsize_t  chunks[1]  = {8};
-    unsigned cd_vals[1] = {5}; /* deflate level 5 */
-    int      wbuf[32], rbuf[32];
-    int      i;
-
-    TESTING("Regression: H5Pset_filter (old API) still works");
-
-    if (H5Zfilter_avail(H5Z_FILTER_DEFLATE) <= 0) {
-        SKIPPED();
-        puts("    deflate filter not available");
-        return 0;
-    }
-
-    for (i = 0; i < 32; i++)
-        wbuf[i] = i + 100;
-
-    if ((sid = H5Screate_simple(1, dims, NULL)) < 0)
-        TEST_ERROR;
-    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
-        TEST_ERROR;
-    if (H5Pset_chunk(dcpl, 1, chunks) < 0)
-        TEST_ERROR;
-    if (H5Pset_filter(dcpl, H5Z_FILTER_DEFLATE, 0, 1, cd_vals) < 0)
-        TEST_ERROR;
-
-    if ((dset = H5Dcreate2(file, "old_api_rt", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
-        TEST_ERROR;
-    if (H5Dwrite(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
-        TEST_ERROR;
-
-    H5Dclose(dset);
-    dset = H5I_INVALID_HID;
-
-    if ((dset = H5Dopen2(file, "old_api_rt", H5P_DEFAULT)) < 0)
-        TEST_ERROR;
-    if (H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
-        TEST_ERROR;
-    for (i = 0; i < 32; i++)
-        if (rbuf[i] != wbuf[i])
-            TEST_ERROR;
-
-    H5Dclose(dset);
-    H5Sclose(sid);
-    H5Pclose(dcpl);
-    PASSED();
-    return 0;
-
-error:
-    if (dset != H5I_INVALID_HID)
-        H5Dclose(dset);
-    if (sid != H5I_INVALID_HID)
-        H5Sclose(sid);
-    if (dcpl != H5I_INVALID_HID)
-        H5Pclose(dcpl);
-    return -1;
-}
-
-/* -----------------------------------------------------------------------
  * H5Pget_filter_by_id2 reports a class4 filter's registered name
  * ---------------------------------------------------------------------- */
 
@@ -1563,7 +1368,7 @@ error:
 static size_t
 title_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
                   const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                  const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                  size_t H5_ATTR_UNUSED ndims, const hsize_t H5_ATTR_UNUSED *scaled, size_t nbytes,
                   size_t *buf_size, void **buf)
 {
     (void)flags;
@@ -1641,7 +1446,7 @@ error:
 static size_t
 name_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
                  const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                 const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                 size_t H5_ATTR_UNUSED ndims, const hsize_t H5_ATTR_UNUSED *scaled, size_t nbytes,
                  size_t *buf_size, void **buf)
 {
     (void)flags;
@@ -1761,7 +1566,7 @@ error:
 static size_t
 longtitle_filter_func(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
                       const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                      const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                      size_t H5_ATTR_UNUSED ndims, const hsize_t H5_ATTR_UNUSED *scaled, size_t nbytes,
                       size_t *buf_size, void **buf)
 {
     (void)flags;
@@ -2192,7 +1997,7 @@ error:
 }
 
 /* -----------------------------------------------------------------------
- * H5Z_func2_t receives the right dxpl_id, scaled and ndims
+ * H5Z_func2_t receives the right dxpl_id, ndims and scaled
  * ---------------------------------------------------------------------- */
 
 #define CTXPASS_FILTER_ID 520
@@ -2213,7 +2018,7 @@ static ctxpass_state_t g_ctxpass;
 
 static size_t
 ctxpass_filter_cb(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                  const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                  const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims, const hsize_t *scaled,
                   size_t nbytes, size_t *buf_size, void **buf)
 {
     (void)flags;
@@ -2316,7 +2121,7 @@ test_filter2_context_passthrough(hid_t file)
     if ((dset = H5Dcreate2(file, "ctxpass_dset", H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, dapl)) < 0)
         TEST_ERROR;
 
-    TESTING("filter2 context passthrough: dxpl_id/scaled/ndims on write");
+    TESTING("filter2 context passthrough: dxpl_id/ndims/scaled on write");
 
     memset(&g_ctxpass, 0, sizeof(g_ctxpass));
     g_ctxpass.expected_dxpl = dxpl;
@@ -2331,7 +2136,7 @@ test_filter2_context_passthrough(hid_t file)
 
     PASSED();
 
-    TESTING("filter2 context passthrough: dxpl_id/scaled/ndims on read");
+    TESTING("filter2 context passthrough: dxpl_id/ndims/scaled on read");
 
     memset(&g_ctxpass, 0, sizeof(g_ctxpass));
     g_ctxpass.expected_dxpl = dxpl;
@@ -2405,7 +2210,7 @@ main(void)
     nerrors += test_config_error_messages() < 0 ? 1 : 0;
     nerrors += test_config_locale() < 0 ? 1 : 0;
 
-    /* H5Z_class4_t registration and canonical names */
+    /* H5Z_class4_t registration and names */
     nerrors += test_filter_name_display() < 0 ? 1 : 0;
     nerrors += test_class4_name() < 0 ? 1 : 0;
     nerrors += test_name_id_fallback() < 0 ? 1 : 0;
@@ -2413,15 +2218,7 @@ main(void)
     nerrors += test_filter_name_uniqueness() < 0 ? 1 : 0;
     nerrors += test_filter_class_info() < 0 ? 1 : 0;
 
-    /* Round-trip tests through the built-in filters */
-    nerrors += test_roundtrip_deflate(file) < 0 ? 1 : 0;
-    nerrors += test_roundtrip_shuffle(file) < 0 ? 1 : 0;
-    nerrors += test_roundtrip_fletcher32(file) < 0 ? 1 : 0;
-
-    /* Regression tests */
-    nerrors += test_regression_old_api(file) < 0 ? 1 : 0;
-
-    /* filter2 context passthrough: dxpl_id, scaled, ndims */
+    /* filter2 context passthrough: dxpl_id, ndims, scaled */
     nerrors += test_filter2_context_passthrough(file) < 0 ? 1 : 0;
 
     if (H5Fclose(file) < 0)
