@@ -11,7 +11,9 @@
  * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
 
 /*
- * Generate an HDF5 file with a chunked dataset whose stored chunk layout
+ * Generate HDF5 files with chunked datasets that have a bad chunk layout.
+ *
+ * The first is a file with a chunked dataset whose stored chunk layout
  * dimensionality does not match the dataset's dataspace rank.
  *
  * A valid 3-D chunked dataset of native int is written, then the version-3
@@ -85,6 +87,95 @@ find_once(const unsigned char *buf, size_t len, const unsigned char *pat, size_t
         }
     }
     return found;
+}
+
+/*
+ * Generate an HDF5 file with a chunked dataset whose chunk dimensions have a
+ * product that doesn't fit in 64 bits.
+ *
+ * A valid 2-D chunked dataset of 32-bit integers is written, then the two
+ * chunk edge lengths in the version-3 chunk layout message are patched from
+ * (2, 3) to (2147549185, 2147418113).  Their product is 2^62 + 1, so with
+ * the 4-byte element size the size of a chunk is 2^64 + 4 bytes, which wraps
+ * around to 4.
+ */
+#define BAD_CHUNK_SIZE_FILE "bad_chunk_size.h5"
+
+static int
+gen_bad_chunk_size(void)
+{
+    hid_t          fapl = H5I_INVALID_HID, file = H5I_INVALID_HID, sid = H5I_INVALID_HID;
+    hid_t          dcpl = H5I_INVALID_HID, dset = H5I_INVALID_HID;
+    hsize_t        dims[2]  = {4, 6};
+    hsize_t        chunk[2] = {2, 3}; /* chunk edge lengths, in elements */
+    int32_t        data[4 * 6];
+    unsigned char *buf = NULL;
+    size_t         len, off;
+    int            i;
+
+    /* The chunk edge lengths and the element size as they are stored in the
+     * layout message, see main() */
+    static const unsigned char layout_dims[] = {2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0};
+
+    /* 2147549185 = 0x80010001 and 2147418113 = 0x7fff0001, little-endian */
+    static const unsigned char bad_dims[] = {0x01, 0x00, 0x01, 0x80, 0x01, 0x00, 0xff, 0x7f};
+
+    for (i = 0; i < 4 * 6; i++)
+        data[i] = i;
+
+    if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        TEST_ERROR;
+    /* The high bound caps the layout message at version 3 */
+    if (H5Pset_libver_bounds(fapl, H5F_LIBVER_EARLIEST, H5F_LIBVER_V18) < 0)
+        TEST_ERROR;
+    if ((file = H5Fcreate(BAD_CHUNK_SIZE_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if ((sid = H5Screate_simple(2, dims, NULL)) < 0)
+        TEST_ERROR;
+
+    if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_chunk(dcpl, 2, chunk) < 0)
+        TEST_ERROR;
+
+    if ((dset = H5Dcreate2(file, BAD_CHUNK_DSET, H5T_STD_I32LE, sid, H5P_DEFAULT, dcpl, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if (H5Dwrite(dset, H5T_NATIVE_INT32, H5S_ALL, H5S_ALL, H5P_DEFAULT, data) < 0)
+        TEST_ERROR;
+
+    if (H5Dclose(dset) < 0 || H5Pclose(dcpl) < 0 || H5Sclose(sid) < 0 || H5Fclose(file) < 0 ||
+        H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /* Patch the chunk edge lengths */
+    if (NULL == (buf = slurp(BAD_CHUNK_SIZE_FILE, &len)))
+        TEST_ERROR;
+    if ((off = find_once(buf, len, layout_dims, sizeof(layout_dims))) == (size_t)-1)
+        TEST_ERROR;
+    if (off < 11 || buf[off - 11] != 3 /* version */ || buf[off - 10] != 2 /* chunked */ ||
+        buf[off - 9] != 3 /* ndims */)
+        TEST_ERROR;
+    memcpy(buf + off, bad_dims, sizeof(bad_dims));
+    if (spew(BAD_CHUNK_SIZE_FILE, buf, len) < 0)
+        TEST_ERROR;
+
+    free(buf);
+    printf("Generated %s\n", BAD_CHUNK_SIZE_FILE);
+    return 0;
+
+error:
+    free(buf);
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Pclose(dcpl);
+        H5Sclose(sid);
+        H5Fclose(file);
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+    fprintf(stderr, "failed to generate %s\n", BAD_CHUNK_SIZE_FILE);
+    return -1;
 }
 
 int
@@ -161,6 +252,10 @@ main(void)
 
     free(buf);
     printf("Generated %s\n", BAD_CHUNK_FILE);
+
+    if (gen_bad_chunk_size() < 0)
+        return EXIT_FAILURE;
+
     return EXIT_SUCCESS;
 
 error:

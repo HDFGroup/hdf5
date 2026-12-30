@@ -116,6 +116,7 @@ endforeach ()
 set (HDF5_REFERENCE_TEST_FILES
     aggr.h5
     bad_chunk_ndims.h5
+    bad_chunk_size.h5
     bad_compound.h5
     bad_fill_value.h5
     bad_fletcher32.h5

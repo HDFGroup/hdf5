@@ -854,6 +854,49 @@ done:
 } /* end H5D__chunk_set_info() */
 
 /*-------------------------------------------------------------------------
+ * Function:    H5D__chunk_calc_size
+ *
+ * Purpose:     Compute the size of a chunk in bytes, which is the product
+ *              of the chunk's dimensions.  The last of the dimensions is
+ *              the size of the datatype.
+ *
+ *              The dimensions can come from a file, and their product can
+ *              be too large for an hsize_t.  A size that has wrapped
+ *              around must not be used, as the chunk buffers would be
+ *              smaller than the chunk that the dimensions describe.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+herr_t
+H5D__chunk_calc_size(const hsize_t *dim, unsigned ndims, hsize_t *chunk_size)
+{
+    hsize_t  size;                /* Size of chunk in bytes */
+    unsigned u;                   /* Local index variable */
+    herr_t   ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    /* Sanity checks */
+    assert(dim);
+    assert(ndims > 0);
+    assert(chunk_size);
+
+    size = dim[0];
+    for (u = 1; u < ndims; u++) {
+        if (dim[u] > 0 && size > HSIZET_MAX / dim[u])
+            HGOTO_ERROR(H5E_DATASET, H5E_BADRANGE, FAIL, "chunk size too big to fit in hsize_t");
+        size *= dim[u];
+    } /* end for */
+
+    *chunk_size = size;
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5D__chunk_calc_size() */
+
+/*-------------------------------------------------------------------------
  * Function:    H5D__chunk_set_sizes
  *
  * Purpose:     Sets chunk and type sizes.
@@ -865,7 +908,6 @@ done:
 static herr_t
 H5D__chunk_set_sizes(H5D_t *dset)
 {
-    uint64_t chunk_size;            /* Size of chunk in bytes */
     unsigned max_enc_bytes_per_dim; /* Max. number of bytes required to encode this dimension */
     unsigned u;                     /* Iterator */
     herr_t   ret_value = SUCCEED;   /* Return value */
@@ -913,17 +955,9 @@ H5D__chunk_set_sizes(H5D_t *dset)
         dset->shared->layout.u.chunk.enc_bytes_per_dim = max_enc_bytes_per_dim;
 
     /* Compute and store the total size of a chunk */
-    /* (Use 64-bit value to ensure that we can detect >4GB chunks) */
-    for (u = 1, chunk_size = (uint64_t)dset->shared->layout.u.chunk.dim[0];
-         u < dset->shared->layout.u.chunk.ndims; u++)
-        chunk_size *= (uint64_t)dset->shared->layout.u.chunk.dim[u];
-
-    /* Store chunk size in layout */
-    dset->shared->layout.u.chunk.size = (hsize_t)chunk_size;
-
-    /* Check for overflow converting uint64_t to hsize_t */
-    if ((uint64_t)dset->shared->layout.u.chunk.size != chunk_size)
-        HGOTO_ERROR(H5E_DATASET, H5E_BADRANGE, FAIL, "chunk size too big to fit in hsize_t");
+    if (H5D__chunk_calc_size(dset->shared->layout.u.chunk.dim, dset->shared->layout.u.chunk.ndims,
+                             &dset->shared->layout.u.chunk.size) < 0)
+        HGOTO_ERROR(H5E_DATASET, H5E_BADRANGE, FAIL, "can't compute chunk size");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
