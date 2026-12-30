@@ -31,6 +31,75 @@
     } while (0)
 
 /*-------------------------------------------------------------------------
+ * Function: parse_ud_string_form
+ *
+ * Purpose: Parse the string form of a user-defined filter,
+ *          <filter_number>,<filter_flag>,<key>=<value>[,<key>=<value>,...].
+ *          An '=' after the second comma tells it from the cd_values form,
+ *          which has only digits there.
+ *
+ *          SPEC is the text after "UD=" and STR the whole option, for error
+ *          messages.  On success the caller owns filt->params_str.
+ *
+ * Return: 1, parsed, 0, not the string form, -1, fail
+ *-------------------------------------------------------------------------
+ */
+static int
+parse_ud_string_form(const char *spec, filter_info_t *filt, const char *str)
+{
+    const char   *flag_str;
+    const char   *params;
+    char         *end;
+    unsigned long val;
+
+    if (NULL == (flag_str = strchr(spec, ',')))
+        return 0;
+    flag_str++;
+    if (NULL == (params = strchr(flag_str, ',')))
+        return 0;
+    params++;
+    if (NULL == strchr(params, '='))
+        return 0;
+
+    /* strtoul() accepts a sign and leading spaces, so check for a digit first */
+    errno = 0;
+    val   = strtoul(spec, &end, 10);
+    if (!isdigit((unsigned char)*spec) || end != flag_str - 1) {
+        error_msg("filter number parameter is not a digit in <%s>\n", str);
+        return -1;
+    }
+    if (errno != 0 || val > H5Z_FILTER_MAX) {
+        error_msg("filter number is larger than %d in <%s>\n", H5Z_FILTER_MAX, str);
+        return -1;
+    }
+    filt->filtn = (H5Z_filter_t)val;
+
+    errno = 0;
+    val   = strtoul(flag_str, &end, 10);
+    if (!isdigit((unsigned char)*flag_str) || end != params - 1) {
+        error_msg("filter flag parameter is not a digit in <%s>\n", str);
+        return -1;
+    }
+    if (errno != 0 || val > UINT_MAX) {
+        error_msg("filter flag is too large in <%s>\n", str);
+        return -1;
+    }
+    filt->filt_flag = (unsigned)val;
+
+    if (strlen(params) > H5Z_CONFIG_STRING_MAX) {
+        error_msg("filter parameter string is longer than %d bytes in <%s>\n", H5Z_CONFIG_STRING_MAX, str);
+        return -1;
+    }
+    if (NULL == (filt->params_str = strdup(params))) {
+        error_msg("could not allocate filter parameter string\n");
+        return -1;
+    }
+    filt->cd_nelmts = 0;
+
+    return 1;
+}
+
+/*-------------------------------------------------------------------------
  * Function: parse_filter
  *
  * Purpose: read filter information
@@ -231,163 +300,61 @@ parse_filter(const char *str, unsigned *n_objs, filter_info_t *filt, pack_opt_t 
                  *   has the format
                  *UD=<filter_number,filter_flag,cd_value_count,value_1[,value_2,...,value_N]> BZIP2 example
                  *  UD=307,0,1,9
+                 *   or, with the parameters as a string,
+                 *  UD=<filter_number,filter_flag,key=value[,key=value,...]>
                  *-------------------------------------------------------------------------
                  */
                 else if (strcmp(scomp, "UD") == 0) {
-                    /* UD=id,flags,nelmts,v1,...,vN or UD=id,flags,key=value,... */
-                    bool   is_str_form = false;
-                    size_t scan;
-                    int    cm        = 0;
-                    size_t third_pos = 0;
-                    for (scan = i + 1; scan < len; scan++) {
-                        if (str[scan] == ',') {
-                            cm++;
-                            if (cm == 2) {
-                                third_pos = scan + 1;
-                                break;
-                            }
-                        }
+                    int str_form = parse_ud_string_form(&str[i + 1], filt, str);
+
+                    if (str_form < 0) {
+                        free(obj_list);
+                        exit(EXIT_FAILURE);
                     }
-                    /* Only the key=value form contains '=' */
-                    if (cm == 2 && third_pos < len) {
-                        size_t s;
-                        for (s = third_pos; s < len; s++) {
-                            if (str[s] == '=') {
-                                is_str_form = true;
-                                break;
-                            }
-                        }
-                    }
+                    if (str_form > 0)
+                        return obj_list;
 
-                    if (is_str_form) {
-                        /* set_config fills in cd_values later */
-                        size_t pos = i + 1;
-                        size_t nlen, plen;
-                        char   num[32];
-
-                        /* id */
-                        nlen = 0;
-                        while (pos < len && str[pos] != ',') {
-                            if (!isdigit((unsigned char)str[pos])) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("UD= (TOML form): filter id is not a digit in <%s>\n", str);
-                                exit(EXIT_FAILURE);
+                    l = -1; /* filter number index check */
+                    f = -1; /* filter flag index check */
+                    p = -1; /* CD_VAL count check */
+                    for (m = 0, q = 0, u = i + 1; u < len; u++, m++, q++) {
+                        if (str[u] == ',') {
+                            stype[q] = '\0'; /* end digit */
+                            if (l == -1) {
+                                filt->filtn = atoi(stype);
+                                l           = 0;
                             }
-                            if (nlen + 1 >= sizeof(num)) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("UD= (TOML form): filter id too long in <%s>\n", str);
-                                exit(EXIT_FAILURE);
+                            else if (f == -1) {
+                                filt->filt_flag = (unsigned)strtoul(stype, NULL, 0);
+                                f               = 0;
                             }
-                            num[nlen++] = str[pos++];
+                            else if (p == -1) {
+                                filt->cd_nelmts = strtoull(stype, NULL, 0);
+                                p               = 0;
+                            }
+                            else {
+                                if (filt->cd_nelmts > 0)
+                                    filt->cd_values[j++] = (unsigned)strtoul(stype, NULL, 0);
+                            }
+                            q = 0;
+                            u++; /* skip ',' */
                         }
-                        num[nlen] = '\0';
-                        {
-                            char *end;
-                            long  id_val = strtol(num, &end, 10);
-                            if (*end != '\0' || id_val < 0 || id_val > H5Z_FILTER_MAX) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("UD= (TOML form): filter id out of range in <%s>\n", str);
-                                exit(EXIT_FAILURE);
-                            }
-                            filt->filtn = (H5Z_filter_t)id_val;
-                        }
-                        pos++; /* skip ',' */
-
-                        /* flags */
-                        nlen = 0;
-                        while (pos < len && str[pos] != ',') {
-                            if (!isdigit((unsigned char)str[pos])) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("UD= (TOML form): filter flag is not a digit in <%s>\n", str);
-                                exit(EXIT_FAILURE);
-                            }
-                            if (nlen + 1 >= sizeof(num)) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("UD= (TOML form): filter flag too long in <%s>\n", str);
-                                exit(EXIT_FAILURE);
-                            }
-                            num[nlen++] = str[pos++];
-                        }
-                        num[nlen]       = '\0';
-                        filt->filt_flag = (unsigned)strtoul(num, NULL, 0);
-                        pos++; /* skip ',' */
-
-                        /* remainder is the TOML parameter string */
-                        plen = len - pos;
-                        if (plen >= sizeof(filt->params_str)) {
+                        c = str[u];
+                        if (!isdigit(c) && l == -1) {
                             if (obj_list)
                                 free(obj_list);
-                            error_msg("UD= (TOML form): TOML parameter string too long "
-                                      "(max %zu bytes) in <%s>\n",
-                                      sizeof(filt->params_str) - 1, str);
+                            error_msg("filter number parameter is not a digit in <%s>\n", str);
                             exit(EXIT_FAILURE);
                         }
-                        memcpy(filt->params_str, str + pos, plen);
-                        filt->params_str[plen] = '\0';
-                        filt->cd_nelmts        = 0;
-                        m                      = len - i - 1; /* advance outer loop to end */
-
-                        /* Keep the code below from overwriting filtn/filt_flag */
-                        l = 0;
-                        f = 0;
-                        p = 0;
-                    }
-                    else {
-                        l = -1; /* filter number index check */
-                        f = -1; /* filter flag index check */
-                        p = -1; /* CD_VAL count check */
-                        m = 0;
-                        q = 0;
-                        u = i + 1;
-                        while (u < len) {
-                            if (str[u] == ',') {
-                                stype[q] = '\0'; /* end digit */
-                                if (l == -1) {
-                                    filt->filtn = atoi(stype);
-                                    l           = 0;
-                                }
-                                else if (f == -1) {
-                                    filt->filt_flag = (unsigned)strtoul(stype, NULL, 0);
-                                    f               = 0;
-                                }
-                                else if (p == -1) {
-                                    filt->cd_nelmts = strtoull(stype, NULL, 0);
-                                    p               = 0;
-                                }
-                                else {
-                                    if (filt->cd_nelmts > 0)
-                                        filt->cd_values[j++] = (unsigned)strtoul(stype, NULL, 0);
-                                }
-                                q = 0;
-                                u++; /* skip ',' */
-                                if (u >= len)
-                                    break;
-                            }
-                            c = str[u];
-                            if (!isdigit(c) && l == -1) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("filter number parameter is not a digit in <%s>\n", str);
-                                exit(EXIT_FAILURE);
-                            }
-                            else if (!isdigit(c) && f == -1) {
-                                if (obj_list)
-                                    free(obj_list);
-                                error_msg("filter flag parameter is not a digit in <%s>\n", str);
-                                exit(EXIT_FAILURE);
-                            }
-                            PARSE_BUF_WRITE(stype, sizeof(stype), q, c, obj_list, str);
-                            u++;
-                            m++;
-                            q++;
-                        } /* while u */
-                        stype[q] = '\0';
-                    }
+                        else if (!isdigit(c) && f == -1) {
+                            if (obj_list)
+                                free(obj_list);
+                            error_msg("filter flag parameter is not a digit in <%s>\n", str);
+                            exit(EXIT_FAILURE);
+                        }
+                        PARSE_BUF_WRITE(stype, sizeof(stype), q, c, obj_list, str);
+                    } /* for u */
+                    stype[q] = '\0';
                 } /*if */
 
                 /*-------------------------------------------------------------------------

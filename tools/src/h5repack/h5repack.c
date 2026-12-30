@@ -105,6 +105,10 @@ h5repack_init(pack_opt_t *options, int verbose, bool latest)
 int
 h5repack_end(pack_opt_t *options)
 {
+    for (int i = 0; i < options->n_filter_g; i++) {
+        free(options->filter_g[i].params_str);
+        options->filter_g[i].params_str = NULL;
+    }
     return options_table_free(options->op_tbl);
 } /* end h5repack_end() */
 
@@ -124,6 +128,7 @@ h5repack_addfilter(const char *str, pack_opt_t *options)
     filter_info_t filter;          /* filter info for the current -f option entry */
     unsigned      n_objs;          /* number of objects in the current -f or -l option entry */
     int           is_glb;          /* is the filter global */
+    int           ret_value = 0;
 
     /* parse the -f (--filter) option */
     if (NULL == (obj_list = parse_filter(str, &n_objs, &filter, options, &is_glb)))
@@ -135,18 +140,22 @@ h5repack_addfilter(const char *str, pack_opt_t *options)
 
         n = options->n_filter_g++; /* increase # of global filters */
         if (options->n_filter_g > H5_REPACK_MAX_NFILTERS) {
+            options->n_filter_g--;
             error_msg("maximum number of filters exceeded for <%s>\n", str);
-            free(obj_list);
-            return -1;
+            ret_value = -1;
         }
-
-        options->filter_g[n] = filter;
+        else {
+            /* the options table now owns the parameter string */
+            options->filter_g[n] = filter;
+            filter.params_str    = NULL;
+        }
     }
     else
-        options_add_filter(obj_list, n_objs, filter, options->op_tbl);
+        ret_value = options_add_filter(obj_list, n_objs, filter, options->op_tbl);
 
+    free(filter.params_str);
     free(obj_list);
-    return 0;
+    return ret_value;
 } /* end h5repack_addfilter() */
 
 /*-------------------------------------------------------------------------
@@ -692,8 +701,12 @@ check_options(pack_opt_t *options)
                         break;
                     case H5Z_FILTER_SZIP:
                     case H5Z_FILTER_DEFLATE:
-                        printf(" All with %s, parameter %d\n", get_sfilter(filtn),
-                               options->filter_g[k].cd_values[0]);
+                        if (options->filter_g[k].params_str)
+                            printf(" All with %s, parameters %s\n", get_sfilter(filtn),
+                                   options->filter_g[k].params_str);
+                        else
+                            printf(" All with %s, parameter %d\n", get_sfilter(filtn),
+                                   options->filter_g[k].cd_values[0]);
                         break;
                     default:
                         printf(" User Defined %d\n", filtn);

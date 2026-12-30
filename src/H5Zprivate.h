@@ -44,9 +44,6 @@ typedef struct H5Z_filter_info_t H5Z_filter_info_t;
 /* (avoids dynamic memory allocation in most cases) */
 #define H5Z_COMMON_NAME_LEN 12
 
-/* Maximum length of a dotted filter parameter key ("a.b.c") */
-#define H5Z_CONFIG_MAX_KEY_PATH 256
-
 /****************************/
 /* Library Private Typedefs */
 /****************************/
@@ -97,10 +94,10 @@ H5_DLL herr_t H5Z_append(struct H5O_pline_t *pline, H5Z_filter_t filter, unsigne
                          const unsigned int cd_values[]);
 H5_DLL herr_t H5Z_modify(const struct H5O_pline_t *pline, H5Z_filter_t filter, unsigned flags,
                          size_t cd_nelmts, bool keep_config, const unsigned int cd_values[]);
-H5_DLL herr_t H5Z_pipeline(const struct H5O_pline_t *pline, unsigned flags, hid_t dxpl_id,
-                           const hsize_t *scaled, size_t ndims, unsigned *filter_mask /*in,out*/,
-                           H5Z_EDC_t edc_read, H5Z_cb_t cb_struct, size_t *nbytes /*in,out*/,
-                           size_t *buf_size /*in,out*/, void **buf /*in,out*/);
+H5_DLL herr_t H5Z_pipeline(const struct H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, size_t ndims,
+                           const hsize_t *scaled, unsigned *filter_mask /*in,out*/, H5Z_EDC_t edc_read,
+                           H5Z_cb_t cb_struct, size_t *nbytes /*in,out*/, size_t *buf_size /*in,out*/,
+                           void **buf /*in,out*/);
 H5_DLL herr_t H5Z_find_entry(bool attempt, H5Z_filter_t id, H5Z_entry_t **entry);
 H5_DLL herr_t H5Z_can_apply(hid_t dcpl_id, hid_t type_id, unsigned *universal_filter_mask);
 H5_DLL herr_t H5Z_set_local(hid_t dcpl_id, hid_t type_id, unsigned universal_filter_mask);

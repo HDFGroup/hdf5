@@ -9497,7 +9497,13 @@ link may have changed. If the link does not work, use the latest version of this
             unrecognized critical block.</td>
       </tr>
       <tr>
-        <td align="center"><code>0x0003-0xFFFF</code></td>
+        <td align="center"><code>0x0003</code></td>
+        <td align="center">Yes</td>
+        <td>Required configuration string: a configuration string that the filter reads when it runs, and
+            so cannot decode the data without (see below)</td>
+      </tr>
+      <tr>
+        <td align="center"><code>0x0004-0xFFFF</code></td>
         <td align="center">N/A</td>
         <td>Unassigned</td>
       </tr>
@@ -9541,7 +9547,7 @@ link may have changed. If the link does not work, use the latest version of this
   <td>Block Data</td>
   <td>The block's payload, exactly <em>Block Length</em> bytes, interpreted according to <em>Block
       Type</em>.<br />
-      For a configuration string block (type <code>0x0001</code>), the payload is the caller's filter
+      For a configuration string block (type <code>0x0001</code> or <code>0x0003</code>), the payload is the caller's filter
       parameter string in canonical form: the contents of a
       <a href="https://toml.io/en/v1.0.0">TOML v1.0.0</a> inline table (comma-separated
       <code>key = value</code> pairs) with any optional outer braces and surrounding whitespace stripped,
@@ -9549,7 +9555,9 @@ link may have changed. If the link does not work, use the latest version of this
       &mdash; can recover the exact values by enclosing the bytes in braces. The string is UTF-8 and is <strong>not</strong> null-terminated; its length is given entirely
       by <em>Block Length</em>, which the library limits to 4096 (<code>H5Z_CONFIG_STRING_MAX</code>) on
       write and on read. A configuration string block is written only for a filter that has a stored
-      string, and at most once in a filter description. This
+      string. A filter description contains at most one, of either type: <code>0x0003</code> if the
+      filter reads the string when it runs, <code>0x0001</code> if it needs only the client data values.
+      The string in a block of type <code>0x0003</code> is not empty. Either
       block allows a filter's configuration to be recovered by a program that has not loaded the filter
       plugin: see <code>H5Pget_filter_params_by_idx()</code> in the C API reference.</td>
 </tr>

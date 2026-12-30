@@ -359,17 +359,22 @@ apply_filters(const char    *name,    /* object name from traverse list */
             }
         }
 
+        for (i = 0; i < obj->nfilters; i++)
+            if (obj->filter[i].filtn != H5Z_FILTER_NONE) {
+                if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
+                    H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
+                break;
+            }
+
         for (i = 0; i < obj->nfilters; i++) {
             if (obj->filter[i].filtn < 0)
                 H5TOOLS_GOTO_ERROR((-1), "invalid filter");
 
             /* key=value form */
-            if (obj->filter[i].params_str[0] != '\0') {
+            if (obj->filter[i].params_str) {
                 H5Z_params_t params;
                 params.type  = H5Z_PARAMS_STRING;
                 params.u.str = obj->filter[i].params_str;
-                if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                    H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                 if (H5Pappend_filter(dcpl_id, obj->filter[i].filtn, obj->filter[i].filt_flag, &params) < 0)
                     H5TOOLS_GOTO_ERROR((-1), "H5Pappend_filter failed");
                 continue;
@@ -392,8 +397,6 @@ apply_filters(const char    *name,    /* object name from traverse list */
 
                     aggression = obj->filter[i].cd_values[0];
                     /* set up for deflated data */
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_deflate(dcpl_id, aggression) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_deflate failed");
                 } break;
@@ -410,8 +413,6 @@ apply_filters(const char    *name,    /* object name from traverse list */
                     pixels_per_block = obj->filter[i].cd_values[H5Z_SZIP_PARM_PPB];
 
                     /* set up for szip data */
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_szip(dcpl_id, options_mask, pixels_per_block) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_szip failed");
                 } break;
@@ -421,8 +422,6 @@ apply_filters(const char    *name,    /* object name from traverse list */
                  *-------------------------------------------------------------------------
                  */
                 case H5Z_FILTER_SHUFFLE:
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_shuffle(dcpl_id) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_shuffle failed");
                     break;
@@ -432,8 +431,6 @@ apply_filters(const char    *name,    /* object name from traverse list */
                  *-------------------------------------------------------------------------
                  */
                 case H5Z_FILTER_FLETCHER32:
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_fletcher32(dcpl_id) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_fletcher32 failed");
                     break;
@@ -442,8 +439,6 @@ apply_filters(const char    *name,    /* object name from traverse list */
                  *-------------------------------------------------------------------------
                  */
                 case H5Z_FILTER_NBIT:
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_nbit(dcpl_id) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_nbit failed");
                     break;
@@ -458,14 +453,10 @@ apply_filters(const char    *name,    /* object name from traverse list */
                     scale_type   = (H5Z_SO_scale_type_t)obj->filter[i].cd_values[0];
                     scale_factor = (int)obj->filter[i].cd_values[1];
 
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_scaleoffset(dcpl_id, scale_type, scale_factor) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_scaleoffset failed");
                 } break;
                 default: {
-                    if (H5Pset_chunk(dcpl_id, obj->chunk.rank, obj->chunk.chunk_lengths) < 0)
-                        H5TOOLS_GOTO_ERROR((-1), "H5Pset_chunk failed");
                     if (H5Pset_filter(dcpl_id, obj->filter[i].filtn, obj->filter[i].filt_flag,
                                       obj->filter[i].cd_nelmts, obj->filter[i].cd_values) < 0)
                         H5TOOLS_GOTO_ERROR((-1), "H5Pset_filter failed");

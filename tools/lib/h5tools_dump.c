@@ -3197,21 +3197,8 @@ h5tools_float_is_short_binary(double v)
     double f;
     int    e;
 
-    /* Reject zero, inf and nan on the bit pattern: fast-math builds can fold
-     * isfinite() to 1 and make "v == 0.0" true for subnormals */
-#if H5_SIZEOF_DOUBLE == 8
-    {
-        uint64_t mag;
-
-        memcpy(&mag, &v, sizeof(v));
-        mag &= 0x7fffffffffffffffULL; /* drop the sign bit */
-        if (mag == 0 || mag >= 0x7ff0000000000000ULL)
-            return false;
-    }
-#else
     if (v == 0.0 || !isfinite(v))
         return false;
-#endif
 
     /* f is in [0.5, 1), so f * 2^13 is integral iff there are at most 13
      * significant bits.  The comparisons are meant to be exact. */
@@ -3812,34 +3799,34 @@ h5tools_dump_dcpl(FILE *stream, const h5tool_format_t *info, h5tools_context_t *
 
         if (nfilters) {
             for (i = 0; i < nfilters; i++) {
-                /* Too large for the stack */
                 const size_t params_buf_size = H5Z_CONFIG_STRING_MAX + 1;
-                char        *params_str_buf  = (char *)malloc(params_buf_size);
-                char        *params_annot    = (char *)malloc(params_buf_size);
+                char        *params_str_buf  = NULL;
+                char        *params_annot    = NULL;
                 char        *params_str      = NULL;
                 const char  *filter_descr    = NULL;
                 bool         have_extra;
-
-                /* On allocation failure, still print the filter, without the
-                 * extra lines */
-                if (params_annot)
-                    params_annot[0] = '\0';
 
                 cd_nelmts = NELMTS(cd_values);
                 filtn     = H5Pget_filter2(dcpl_id, (unsigned)i, &filt_flags, &cd_nelmts, cd_values,
                                            sizeof(f_name), f_name, NULL);
 
-                if (filtn < 0) {
-                    free(params_str_buf);
-                    free(params_annot);
+                if (filtn < 0)
                     continue; /* nothing to print for invalid filter */
-                }
 
-                if (dcpl_id >= 0 && ctx->show_filter_params && params_str_buf && params_annot) {
+                if (ctx->show_filter_params) {
                     size_t plen = 0;
-                    if (H5Pget_filter_params_by_idx(dcpl_id, (unsigned)i, params_str_buf, params_buf_size,
-                                                    &plen) >= 0 &&
-                        plen > 0) {
+
+                    /* Too large for the stack.  If they can't be allocated,
+                     * the filter is still printed, without its string. */
+                    params_str_buf = (char *)malloc(params_buf_size);
+                    params_annot   = (char *)malloc(params_buf_size);
+                    if (params_str_buf == NULL || params_annot == NULL) {
+                        error_msg("unable to allocate buffers for a filter parameter string\n");
+                        h5tools_setstatus(EXIT_FAILURE);
+                    }
+                    else if (H5Pget_filter_params_by_idx(dcpl_id, (unsigned)i, params_str_buf,
+                                                         params_buf_size, &plen) >= 0 &&
+                             plen > 0) {
                         /* plen is the full length, which may exceed what was copied */
                         size_t copied          = (plen < params_buf_size) ? plen : params_buf_size - 1;
                         params_str_buf[copied] = '\0';
@@ -3851,7 +3838,11 @@ h5tools_dump_dcpl(FILE *stream, const h5tool_format_t *info, h5tools_context_t *
                          * most 4 ("\xHH"). */
                         size_t ebuf_size = 4 * copied + 1;
                         char  *ebuf      = (char *)malloc(ebuf_size);
-                        if (ebuf) {
+                        if (ebuf == NULL) {
+                            error_msg("unable to allocate a buffer for a filter parameter string\n");
+                            h5tools_setstatus(EXIT_FAILURE);
+                        }
+                        else {
                             size_t in_i, out_i = 0;
                             for (in_i = 0; in_i < copied && out_i < ebuf_size; in_i++) {
                                 unsigned char c = (unsigned char)params_str_buf[in_i];

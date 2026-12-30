@@ -398,6 +398,27 @@ main(void)
     SKIPPED();
 #endif
 
+    TESTING("    adding deflate filter with a parameter string");
+#ifdef H5_HAVE_FILTER_DEFLATE
+    if (h5repack_init(&pack_options, 0, true) < 0)
+        GOERROR;
+    if (h5repack_addfilter("dset1,dset2:UD=1,0,level=9", &pack_options) < 0)
+        GOERROR;
+    if (h5repack_addlayout("dset1:CHUNK=20x10", &pack_options) < 0)
+        GOERROR;
+    if (h5repack(H5REPACK_FNAME4, H5REPACK_FNAME4OUT, &pack_options) < 0)
+        GOERROR;
+    if (h5diff(H5REPACK_FNAME4, H5REPACK_FNAME4OUT, NULL, NULL, &diff_options) > 0)
+        GOERROR;
+    if (h5repack_verify(H5REPACK_FNAME4, H5REPACK_FNAME4OUT, &pack_options) <= 0)
+        GOERROR;
+    if (h5repack_end(&pack_options) < 0)
+        GOERROR;
+    PASSED();
+#else
+    SKIPPED();
+#endif
+
     /*-------------------------------------------------------------------------
      * test all objects option
      *-------------------------------------------------------------------------

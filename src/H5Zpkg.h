@@ -64,6 +64,7 @@ struct H5Z_filter_ctx_t {
 };
 
 H5_DLL herr_t H5Z__unregister(H5Z_filter_t filter_id);
+H5_DLL herr_t H5Z__config_init(void);
 H5_DLL herr_t H5Z__config_validate_keys(const H5Z_config_t *config, const char *const *known_keys);
 H5_DLL htri_t H5Z__config_has_key(const H5Z_config_t *config, const char *key);
 H5_DLL htri_t H5Z__config_get_int(const H5Z_config_t *config, const char *key, int64_t *out);

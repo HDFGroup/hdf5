@@ -493,9 +493,9 @@ This section contains a brief explanation of the symbols used in the DDL.
 // not as a sibling of that entry.
 
 <filter_params_string> ::= PARAMS_STRING <quoted_toml_data>
-// the human-readable form of this filter's cd_values, as returned by the
-// filter's get_config callback, or the raw "cd_values=..." form if the
-// filter has no get_config callback
+// the configuration string stored with the filter; if none is stored, the
+// string that the filter's get_config callback builds from its cd_values; or
+// the raw "cd_values=..." form if there is no such callback either
 
 <quoted_toml_data> ::= a TOML key=value string, enclosed in single quotes
 // unlike <string_data>, single quotes are used here rather than double

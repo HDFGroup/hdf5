@@ -2122,10 +2122,10 @@ H5_DLL herr_t H5Pget_attr_phase_change(hid_t plist_id, unsigned *max_compact, un
  *          If \p name is a pointer to an array of at least \p namelen bytes,
  *          the filter name will be copied into that array. The name is
  *          always null-terminated, and truncated if \p namelen is too
- *          small. The name returned is the canonical name of the filter:
- *          the value stored in the file when the filter was added, the
- *          \p name registered with H5Zregister(), or, if neither is
- *          available, the decimal filter ID as a string.
+ *          small. The name returned is the one stored in the filter
+ *          pipeline, or, if none is stored, the \p name registered with
+ *          H5Zregister(), or, if the filter is not registered or has no
+ *          name, the decimal filter ID as a string.
  *
  *          \p filter_config is the bit field described in
  *          H5Zget_filter_info().
@@ -2150,7 +2150,7 @@ H5_DLL H5Z_filter_t H5Pget_filter2(hid_t plist_id, unsigned idx, unsigned int *f
  * \param[in,out] cd_nelmts     Number of elements in \p cd_values
  * \param[out]    cd_values[]   Auxiliary data for the filter
  * \param[in]     namelen       Length of \p name buffer in bytes
- * \param[out]    name[]        Canonical name of the filter (see \details below)
+ * \param[out]    name[]        Name of the filter, as for H5Pget_filter2()
  * \param[out]    filter_config Bit field, as described in
  *                              H5Zget_filter_info()
  *
@@ -2175,9 +2175,9 @@ H5_DLL H5Z_filter_t H5Pget_filter2(hid_t plist_id, unsigned idx, unsigned int *f
  *
  *          On input, the \p namelen parameter indicates the number of
  *          characters allocated for the filter name by the calling program
- *          in the array \p name[]. On exit \p name[] contains the
- *          canonical name of the filter, always null-terminated and
- *          truncated if \p namelen is too small.
+ *          in the array \p name[]. On exit \p name[] contains the name
+ *          of the filter, chosen as for H5Pget_filter2(), always
+ *          null-terminated and truncated if \p namelen is too small.
  *
  *          \p filter_config is the bit field described in
  *          H5Zget_filter_info().
@@ -2787,7 +2787,7 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  *                      string in TOML inline-table format (e.g. \c "level=6"
  *                      or \c "{level=6, mode=\"fast\"}").
  *                      Set \c params->u.str to a NUL-terminated string, or
- *                      \c NULL / \c "" for no parameters.
+ *                      \c NULL, \c "" or \c "{}" for no parameters.
  *                      Convenience macro (C only):
  *                      \code
  *                        H5Z_params_t p = H5Z_PARAMS_STR("level=6");
@@ -2816,11 +2816,13 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  *          callback converts the string to \c cd_values.  The filter must be
  *          available at call time, or the function fails with H5E_NOFILTER.  The
  *          library parses the string once and passes \c set_config the parsed
- *          config; an empty or \c NULL string gives a config with no keys.  A
- *          filter without \c set_config accepts only an empty string.
+ *          config; a \c NULL or blank string gives a config with no keys.  A
+ *          filter without \c set_config accepts only such a string.  A string
+ *          is blank if nothing but spaces remains inside its outer braces.
  *
- *          A non-empty string is also stored, in canonical form, on the
- *          pipeline entry and returned by H5Pget_filter_params_by_idx().  It
+ *          A string that is not blank is also stored on the pipeline entry,
+ *          without its outer braces and surrounding whitespace, and returned
+ *          by H5Pget_filter_params_by_idx().  It
  *          is written to the file in a version 3 filter pipeline message, so
  *          a dataset whose pipeline carries one can only be created in a file
  *          whose high library version bound is at least #H5F_LIBVER_V300;
@@ -2833,10 +2835,11 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  * \anchor subsec_filter_param_string
  * <b>Parameter string syntax (#H5Z_PARAMS_STRING)</b>
  *
- *          The parameter string is a subset of TOML inline-table syntax: a
+ *          The parameter string is a subset of TOML v1.0.0 inline-table syntax: a
  *          comma-separated list of \c key=value pairs.  Both the bare form
  *          (\c "level=6") and the explicitly braced form (\c "{level=6}") are
- *          accepted.  The maximum length is #H5Z_CONFIG_STRING_MAX bytes.
+ *          accepted.  The maximum length is #H5Z_CONFIG_STRING_MAX bytes,
+ *          not counting the NUL terminator.
  *
  *          Supported value types:
  *          - <b>Integer</b> - unquoted decimal with optional sign, or TOML
@@ -2845,8 +2848,10 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  *            Example: \c "level=6", \c "offset=-4", \c "mask=0xff"
  *          - <b>Float</b> - decimal floating-point with a decimal point or
  *            exponent (e.g. \c 3.14, \c 6.0e2).  C99 hex-float literals
- *            (\c 0x1.8p+1) are not TOML and are rejected.\n
- *            Example: \c "scale=1.5", \c "tol=1.0e-6"
+ *            (\c 0x1.8p+1) are not TOML and are rejected.  A whole number
+ *            up to 2^53 in magnitude is also accepted where a filter expects
+ *            a float.\n
+ *            Example: \c "scale=1.5", \c "tol=1.0e-6", \c "rate=8"
  *          - <b>Boolean</b> - bare \c true or \c false (lowercase).\n
  *            Example: \c "lossless=true"
  *          - <b>String</b> - double-quoted with standard TOML escape sequences
@@ -10567,9 +10572,10 @@ H5_DLL herr_t H5Pencode1(hid_t plist_id, void *buf, size_t *nalloc);
  *          If \p name is a pointer to an array of at least \p namelen
  *          bytes, the filter name will be copied into that array. The name
  *          is always null-terminated, and truncated if \p namelen is too
- *          small. The name returned is the canonical name of the filter: the
- *          name appearing in the file, the name registered for the filter,
- *          or, if neither is available, the decimal filter ID as a string.
+ *          small. The name returned is the one stored in the filter
+ *          pipeline, or, if none is stored, the \p name registered with
+ *          H5Zregister(), or, if the filter is not registered or has no
+ *          name, the decimal filter ID as a string.
  *
  * \version 1.8.5 Function extended to work with group creation property
  *                lists.
@@ -10624,7 +10630,7 @@ H5_DLL H5Z_filter_t H5Pget_filter1(hid_t plist_id, unsigned filter, unsigned int
  *          On input, the \p namelen parameter indicates the number of
  *          characters allocated for the filter name by the calling program
  *          in the array \p name[]. On exit \p name[] contains the
- *          canonical name of the filter, as for H5Pget_filter1(), always
+ *          name of the filter, chosen as for H5Pget_filter1(), always
  *          null-terminated and truncated if \p namelen is too small.
  *
  *          If the filter specified in \p id is not set for the property

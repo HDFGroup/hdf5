@@ -155,6 +155,14 @@ jobs:
            sudo apt install libssl3 libssl-dev libcurl4 libcurl4-openssl-dev
         if: matrix.ostype == 'ubuntu'
 
+      # tfilter2 needs a comma-decimal locale and skips that check without one
+      - name: Install a comma-decimal locale (Linux)
+        run: |
+           sudo locale-gen de_DE.UTF-8
+           locale -a | grep -i '^de_DE'
+           echo "HDF5_REQUIRE_LOCALE_TEST=1" >> $GITHUB_ENV
+        if: matrix.ostype == 'ubuntu'
+
       # CMake gets libaec from fetchcontent
 
       - name: Install CMake
