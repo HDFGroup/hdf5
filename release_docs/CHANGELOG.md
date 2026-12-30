@@ -250,6 +250,17 @@ Fixes GitHub issue #6757.
 
 ## Configuration
 
+### Fixed the parallel Fortran build against MPICH 5.1
+
+   MPICH 5.1 declares `MPI_Fint` and the `MPI_*_c2f()`/`MPI_*_f2c()` API only
+   when `MPI_FORTRAN` is defined, so the Fortran C stubs no longer compiled.
+   They are now compiled with `MPI_FORTRAN` defined, and linked with the MPI
+   Fortran library, which MPICH's MPI ABI build needs. When the compilers are
+   the MPI wrappers, the shared stub library is linked by the MPI Fortran
+   wrapper, so it also depends on the Fortran runtime libraries.
+
+   Fixes GitHub issue #6929.
+
 ### Fixed an issue with library-private compile definitions being propagated to consuming projects
 
    For consuming projects linking against a CMake target named hdf5::hdf5 (from CMake's
