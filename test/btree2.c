@@ -966,6 +966,304 @@ error:
     return 1;
 } /* test_insert_split_root() */
 
+static bool error_stack_has(const char *needle);
+
+/*-------------------------------------------------------------------------
+ * Function:    iter_count_cb
+ *
+ * Purpose:    v2 B-tree iterator callback that counts the records
+ *
+ * Return:    H5_ITER_CONT
+ *
+ *-------------------------------------------------------------------------
+ */
+static int
+iter_count_cb(const void H5_ATTR_UNUSED *_record, void *_op_data)
+{
+    (*(hsize_t *)_op_data)++;
+    return (H5_ITER_CONT);
+} /* end iter_count_cb() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_iterate_node_ptr_mismatch
+ *
+ * Purpose:    Tests that iterating over a B-tree fails if a node pointer
+ *              has another number of records than the node it points to.
+ *              The number of records in a node pointer is only used when
+ *              the node is loaded, so this makes two node pointers of the
+ *              root node point to the same leaf node, which is in the
+ *              metadata cache when it's used the second time.
+ *
+ * Return:    Success:    0
+ *        Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static unsigned
+test_iterate_node_ptr_mismatch(hid_t fapl, const H5B2_create_t *cparam)
+{
+    hid_t            file = H5I_INVALID_HID; /* File ID */
+    H5F_t           *f    = NULL;            /* Internal file object pointer */
+    H5B2_t          *bt2  = NULL;            /* v2 B-tree wrapper */
+    H5B2_hdr_t      *hdr;                    /* v2 B-tree header */
+    H5B2_internal_t *internal = NULL;        /* Root node of the B-tree */
+    H5B2_node_ptr_t  saved_node_ptr;         /* Node pointer that is changed */
+    haddr_t          bt2_addr;               /* Address of B-tree created */
+    hsize_t          record;                 /* Record to insert into tree */
+    hsize_t          count;                  /* Number of records, for iterator */
+    unsigned         u;                      /* Local index variable */
+    bool             rejected;               /* Whether the expected check failed */
+    herr_t           ret;                    /* Generic error return value */
+
+    TESTING("B-tree iterate: node pointer with wrong number of records");
+
+    /* Create the file for the test */
+    if (create_file(&file, &f, fapl) < 0)
+        TEST_ERROR;
+
+    /* Create the v2 B-tree & get its address */
+    if (create_btree(f, cparam, &bt2, &bt2_addr) < 0)
+        TEST_ERROR;
+
+    /* Insert enough records to split the root node into two leaf nodes */
+    for (u = 0; u < (INSERT_SPLIT_ROOT_NREC + 2); u++) {
+        record = (hsize_t)u;
+        if (H5B2_insert(bt2, &record) < 0)
+            FAIL_STACK_ERROR;
+    } /* end for */
+    if (bt2->hdr->depth != 1)
+        TEST_ERROR;
+
+    count = 0;
+    if (H5B2_iterate(bt2, iter_count_cb, &count) < 0)
+        FAIL_STACK_ERROR;
+    if (count != (INSERT_SPLIT_ROOT_NREC + 2))
+        TEST_ERROR;
+
+    /* Make the second node pointer of the root node point to the first leaf node, with one
+     * record less than that has. The root node isn't marked as dirty, the change is only made
+     * to the node in the metadata cache.
+     */
+    hdr    = bt2->hdr;
+    hdr->f = bt2->f;
+    if (NULL ==
+        (internal = H5B2__protect_internal(hdr, hdr, &hdr->root, hdr->depth, false, H5AC__NO_FLAGS_SET)))
+        FAIL_STACK_ERROR;
+    if (internal->nrec != 1 || internal->node_ptrs[0].node_nrec < 2)
+        TEST_ERROR;
+    saved_node_ptr                   = internal->node_ptrs[1];
+    internal->node_ptrs[1].addr      = internal->node_ptrs[0].addr;
+    internal->node_ptrs[1].node_nrec = (uint16_t)(internal->node_ptrs[0].node_nrec - 1);
+    if (H5AC_unprotect(f, H5AC_BT2_INT, hdr->root.addr, internal, H5AC__NO_FLAGS_SET) < 0)
+        FAIL_STACK_ERROR;
+    internal = NULL;
+
+    /* The iteration must fail when it gets to the second node pointer */
+    count    = 0;
+    rejected = false;
+    H5E_BEGIN_TRY
+    {
+        ret = H5B2_iterate(bt2, iter_count_cb, &count);
+        if (ret < 0)
+            rejected =
+                error_stack_has("number of records in v2 B-tree leaf node doesn't match its node pointer");
+    }
+    H5E_END_TRY
+    if (ret != FAIL || !rejected)
+        TEST_ERROR;
+
+    /* Restore the node pointer */
+    hdr->f = bt2->f;
+    if (NULL ==
+        (internal = H5B2__protect_internal(hdr, hdr, &hdr->root, hdr->depth, false, H5AC__NO_FLAGS_SET)))
+        FAIL_STACK_ERROR;
+    internal->node_ptrs[1] = saved_node_ptr;
+    if (H5AC_unprotect(f, H5AC_BT2_INT, hdr->root.addr, internal, H5AC__NO_FLAGS_SET) < 0)
+        FAIL_STACK_ERROR;
+    internal = NULL;
+
+    count = 0;
+    if (H5B2_iterate(bt2, iter_count_cb, &count) < 0)
+        FAIL_STACK_ERROR;
+    if (count != (INSERT_SPLIT_ROOT_NREC + 2))
+        TEST_ERROR;
+
+    /* Close the v2 B-tree */
+    if (H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    bt2 = NULL;
+
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        if (internal)
+            H5AC_unprotect(f, H5AC_BT2_INT, bt2->hdr->root.addr, internal, H5AC__NO_FLAGS_SET);
+        if (bt2)
+            H5B2_close(bt2);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* test_iterate_node_ptr_mismatch() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_iterate_internal_node_ptr_mismatch
+ *
+ * Purpose:    Tests that iterating over a B-tree fails if a node pointer
+ *              leads to an internal node that has another number of
+ *              records, or another depth, than the node pointer says.
+ *              Those are only used when the node is loaded, so this makes
+ *              a node pointer of the root node of a level 2 B-tree point
+ *              to an internal node that is in the metadata cache already:
+ *
+ *              - the first child of the root node, with one record less
+ *                than that has
+ *
+ *              - the root node itself, which is then used one level
+ *                further down than the level it was loaded for
+ *
+ * Return:    Success:    0
+ *        Failure:    1
+ *
+ *-------------------------------------------------------------------------
+ */
+static unsigned
+test_iterate_internal_node_ptr_mismatch(hid_t fapl, const H5B2_create_t *cparam)
+{
+    hid_t            file = H5I_INVALID_HID; /* File ID */
+    H5F_t           *f    = NULL;            /* Internal file object pointer */
+    H5B2_t          *bt2  = NULL;            /* v2 B-tree wrapper */
+    H5B2_hdr_t      *hdr;                    /* v2 B-tree header */
+    H5B2_internal_t *internal = NULL;        /* Root node of the B-tree */
+    H5B2_node_ptr_t  saved_node_ptr;         /* Node pointer that is changed */
+    haddr_t          bt2_addr;               /* Address of B-tree created */
+    hsize_t          record;                 /* Record to insert into tree */
+    hsize_t          count;                  /* Number of records, for iterator */
+    hsize_t          nrecords;               /* Number of records in the B-tree */
+    unsigned         u, v;                   /* Local index variables */
+    bool             rejected;               /* Whether the expected check failed */
+    herr_t           ret;                    /* Generic error return value */
+
+    /* The cases, and the error that each must give */
+    static const char *const expected[2] = {
+        "number of records in v2 B-tree internal node doesn't match its node pointer",
+        "depth of v2 B-tree internal node doesn't match the depth it's used at"};
+
+    TESTING("B-tree iterate: node pointer to wrong internal node");
+
+    /* Create the file for the test */
+    if (create_file(&file, &f, fapl) < 0)
+        TEST_ERROR;
+
+    /* Create the v2 B-tree & get its address */
+    if (create_btree(f, cparam, &bt2, &bt2_addr) < 0)
+        TEST_ERROR;
+
+    /* Insert enough records to make a level 2 B-tree */
+    nrecords = (INSERT_SPLIT_ROOT_NREC * 29) + 1;
+    for (u = 0; u < nrecords; u++) {
+        record = (hsize_t)u;
+        if (H5B2_insert(bt2, &record) < 0)
+            FAIL_STACK_ERROR;
+    } /* end for */
+    if (bt2->hdr->depth != 2)
+        TEST_ERROR;
+
+    /* This also gets the internal nodes into the metadata cache */
+    count = 0;
+    if (H5B2_iterate(bt2, iter_count_cb, &count) < 0)
+        FAIL_STACK_ERROR;
+    if (count != nrecords)
+        TEST_ERROR;
+
+    hdr = bt2->hdr;
+    for (v = 0; v < 2; v++) {
+        /* Change the second node pointer of the root node. The root node isn't marked as
+         * dirty, the change is only made to the node in the metadata cache.
+         */
+        hdr->f = bt2->f;
+        if (NULL ==
+            (internal = H5B2__protect_internal(hdr, hdr, &hdr->root, hdr->depth, false, H5AC__NO_FLAGS_SET)))
+            FAIL_STACK_ERROR;
+        if (internal->nrec < 1 || internal->node_ptrs[0].node_nrec < 2)
+            TEST_ERROR;
+        saved_node_ptr = internal->node_ptrs[1];
+        if (0 == v) {
+            /* The first child of the root node, with one record less than that has */
+            internal->node_ptrs[1].addr      = internal->node_ptrs[0].addr;
+            internal->node_ptrs[1].node_nrec = (uint16_t)(internal->node_ptrs[0].node_nrec - 1);
+        } /* end if */
+        else {
+            /* The root node itself, with the number of records that it has */
+            internal->node_ptrs[1].addr      = hdr->root.addr;
+            internal->node_ptrs[1].node_nrec = internal->nrec;
+        } /* end else */
+        if (H5AC_unprotect(f, H5AC_BT2_INT, hdr->root.addr, internal, H5AC__NO_FLAGS_SET) < 0)
+            FAIL_STACK_ERROR;
+        internal = NULL;
+
+        /* The iteration must fail when it gets to the second node pointer */
+        count    = 0;
+        rejected = false;
+        H5E_BEGIN_TRY
+        {
+            ret = H5B2_iterate(bt2, iter_count_cb, &count);
+            if (ret < 0)
+                rejected = error_stack_has(expected[v]);
+        }
+        H5E_END_TRY
+        if (ret != FAIL || !rejected)
+            TEST_ERROR;
+
+        /* Restore the node pointer */
+        hdr->f = bt2->f;
+        if (NULL ==
+            (internal = H5B2__protect_internal(hdr, hdr, &hdr->root, hdr->depth, false, H5AC__NO_FLAGS_SET)))
+            FAIL_STACK_ERROR;
+        internal->node_ptrs[1] = saved_node_ptr;
+        if (H5AC_unprotect(f, H5AC_BT2_INT, hdr->root.addr, internal, H5AC__NO_FLAGS_SET) < 0)
+            FAIL_STACK_ERROR;
+        internal = NULL;
+
+        count = 0;
+        if (H5B2_iterate(bt2, iter_count_cb, &count) < 0)
+            FAIL_STACK_ERROR;
+        if (count != nrecords)
+            TEST_ERROR;
+    } /* end for */
+
+    /* Close the v2 B-tree */
+    if (H5B2_close(bt2) < 0)
+        FAIL_STACK_ERROR;
+    bt2 = NULL;
+
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        if (internal)
+            H5AC_unprotect(f, H5AC_BT2_INT, bt2->hdr->root.addr, internal, H5AC__NO_FLAGS_SET);
+        if (bt2)
+            H5B2_close(bt2);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    return 1;
+} /* test_iterate_internal_node_ptr_mismatch() */
+
 /*-------------------------------------------------------------------------
  * Function:    test_insert_level1_2leaf_redistrib
  *
@@ -10584,6 +10882,8 @@ main(void)
         /* (Iteration, find & index routines exercised in these routines as well) */
         nerrors += test_insert_basic(fapl, &cparam, &tparam);
         nerrors += test_insert_split_root(fapl, &cparam, &tparam);
+        nerrors += test_iterate_node_ptr_mismatch(fapl, &cparam);
+        nerrors += test_iterate_internal_node_ptr_mismatch(fapl, &cparam);
         nerrors += test_insert_level1_2leaf_redistrib(fapl, &cparam, &tparam);
         nerrors += test_insert_level1_side_split(fapl, &cparam, &tparam);
         nerrors += test_insert_level1_3leaf_redistrib(fapl, &cparam, &tparam);
