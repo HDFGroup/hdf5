@@ -129,6 +129,180 @@ CONTAINS
   ! Make/Read dataset functions
   !-------------------------------------------------------------------------
 
+#ifndef H5_DOXYGEN
+  ! The type of a real buffer in memory. The types of default real and double precision are the
+  ! ones the library chose for them, which h5kind_to_type does not always return if the
+  ! compiler was told to change the default kinds.
+  INTEGER(HID_T) FUNCTION h5ltreal_kind_to_type(real_kind) RESULT(type_id)
+
+    IMPLICIT NONE
+    INTEGER, INTENT(in) :: real_kind
+
+    IF(real_kind.EQ.KIND(1.0D0))THEN
+       type_id = H5T_NATIVE_DOUBLE
+    ELSE IF(real_kind.EQ.KIND(1.0))THEN
+       type_id = H5T_NATIVE_REAL
+    ELSE
+       type_id = h5kind_to_type(real_kind, H5_REAL_KIND)
+    ENDIF
+
+  END FUNCTION h5ltreal_kind_to_type
+
+  ! Can values be converted between file_type_id and a real buffer of type mem_type_id? The type of
+  ! a 128-bit real can have the mantissa of a smaller one (GitHub issue #7074), so the converted
+  ! values would be wrong. Without a conversion the bytes are copied, which is correct.
+  LOGICAL FUNCTION h5ltreal_conv_ok(file_type_id, mem_type_id, real_digits) RESULT(ok)
+
+    IMPLICIT NONE
+    INTEGER(HID_T), INTENT(in) :: file_type_id
+    INTEGER(HID_T), INTENT(in) :: mem_type_id
+    INTEGER,        INTENT(in) :: real_digits ! DIGITS() of the buffer
+    INTEGER(SIZE_T) :: spos, epos, esize, mpos, msize
+    INTEGER :: errcode
+
+    ok = .FALSE.
+    IF(mem_type_id.LT.0) RETURN ! No type for this kind
+    CALL h5tequal_f(file_type_id, mem_type_id, ok, errcode)
+    IF(errcode.LT.0) ok = .FALSE.
+    IF(ok .OR. errcode.LT.0) RETURN
+
+    CALL h5tget_fields_f(mem_type_id, spos, epos, esize, mpos, msize, errcode)
+    ! The mantissa can be a few bits shorter: the leading one may not be stored, and a real can
+    ! be a pair of doubles
+    ok = errcode.GE.0 .AND. msize+8.GE.real_digits
+
+  END FUNCTION h5ltreal_conv_ok
+
+  ! Read a dataset into a real buffer
+  INTEGER FUNCTION h5ltread_dataset_real(loc_id, dset_name, mem_type_id, buf, real_digits) RESULT(errcode)
+
+    IMPLICIT NONE
+    INTEGER(HID_T),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER(HID_T),   INTENT(in) :: mem_type_id
+    TYPE(C_PTR),      INTENT(in) :: buf
+    INTEGER,          INTENT(in) :: real_digits
+    INTEGER(HID_T) :: dset_id, type_id
+    INTEGER :: ierr
+    LOGICAL :: ok
+
+    CALL h5dopen_f(loc_id, TRIM(dset_name), dset_id, errcode)
+    IF(errcode.LT.0) RETURN
+    CALL h5dget_type_f(dset_id, type_id, errcode)
+    ok = errcode.GE.0
+    IF(ok)THEN
+       ok = h5ltreal_conv_ok(type_id, mem_type_id, real_digits)
+       CALL h5tclose_f(type_id, ierr)
+    ENDIF
+    CALL h5dclose_f(dset_id, ierr)
+
+    errcode = -1
+    IF(ok) errcode = h5ltread_dataset_ptr(loc_id, dset_name, mem_type_id, buf)
+
+  END FUNCTION h5ltread_dataset_real
+
+  ! Create a dataset of type file_type_id and write a buffer of type mem_type_id to it.
+  ! H5LTmake_dataset uses one type for both.
+  INTEGER FUNCTION h5ltmake_dataset_conv(loc_id, dset_name, rank, dims, file_type_id, mem_type_id, buf, &
+       real_digits) RESULT(errcode)
+
+    IMPLICIT NONE
+    INTEGER(HID_T),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER,          INTENT(in) :: rank
+    INTEGER(HSIZE_T), DIMENSION(*), INTENT(in) :: dims
+    INTEGER(HID_T),   INTENT(in) :: file_type_id
+    INTEGER(HID_T),   INTENT(in) :: mem_type_id
+    TYPE(C_PTR),      INTENT(in) :: buf
+    INTEGER,          INTENT(in) :: real_digits ! DIGITS() of the buffer
+    INTEGER(HID_T) :: space_id, dset_id
+
+    INTERFACE
+       INTEGER(HID_T) FUNCTION H5Screate_simple(rank, dims, maxdims) BIND(C, NAME='H5Screate_simple')
+         IMPORT :: C_INT, C_PTR, HID_T, HSIZE_T
+         IMPLICIT NONE
+         INTEGER(C_INT), VALUE :: rank
+         INTEGER(HSIZE_T), DIMENSION(*) :: dims
+         TYPE(C_PTR), VALUE :: maxdims
+       END FUNCTION H5Screate_simple
+       INTEGER(HID_T) FUNCTION H5Dcreate2(loc_id, name, type_id, space_id, lcpl_id, dcpl_id, dapl_id) &
+            BIND(C, NAME='H5Dcreate2')
+         IMPORT :: C_CHAR, HID_T
+         IMPLICIT NONE
+         INTEGER(HID_T), VALUE :: loc_id
+         CHARACTER(KIND=C_CHAR), DIMENSION(*) :: name
+         INTEGER(HID_T), VALUE :: type_id
+         INTEGER(HID_T), VALUE :: space_id
+         INTEGER(HID_T), VALUE :: lcpl_id
+         INTEGER(HID_T), VALUE :: dcpl_id
+         INTEGER(HID_T), VALUE :: dapl_id
+       END FUNCTION H5Dcreate2
+       INTEGER(C_INT) FUNCTION H5Dwrite(dset_id, mem_type_id, mem_space_id, file_space_id, dxpl_id, buf) &
+            BIND(C, NAME='H5Dwrite')
+         IMPORT :: C_INT, C_PTR, HID_T
+         IMPLICIT NONE
+         INTEGER(HID_T), VALUE :: dset_id
+         INTEGER(HID_T), VALUE :: mem_type_id
+         INTEGER(HID_T), VALUE :: mem_space_id
+         INTEGER(HID_T), VALUE :: file_space_id
+         INTEGER(HID_T), VALUE :: dxpl_id
+         TYPE(C_PTR), VALUE :: buf
+       END FUNCTION H5Dwrite
+       INTEGER(C_INT) FUNCTION H5Dclose(dset_id) BIND(C, NAME='H5Dclose')
+         IMPORT :: C_INT, HID_T
+         IMPLICIT NONE
+         INTEGER(HID_T), VALUE :: dset_id
+       END FUNCTION H5Dclose
+       INTEGER(C_INT) FUNCTION H5Sclose(space_id) BIND(C, NAME='H5Sclose')
+         IMPORT :: C_INT, HID_T
+         IMPLICIT NONE
+         INTEGER(HID_T), VALUE :: space_id
+       END FUNCTION H5Sclose
+    END INTERFACE
+
+    errcode = -1
+    IF(.NOT.h5ltreal_conv_ok(file_type_id, mem_type_id, real_digits)) RETURN
+
+    ! C dimensions are in the reverse order
+    space_id = H5Screate_simple(INT(rank, C_INT), dims(rank:1:-1), C_NULL_PTR)
+    IF(space_id.LT.0) RETURN
+
+    dset_id = H5Dcreate2(loc_id, TRIM(dset_name)//C_NULL_CHAR, file_type_id, space_id, &
+         H5P_DEFAULT_F, H5P_DEFAULT_F, H5P_DEFAULT_F)
+    IF(dset_id.GE.0)THEN
+       IF(H5Dwrite(dset_id, mem_type_id, H5S_ALL_F, H5S_ALL_F, H5P_DEFAULT_F, buf).GE.0) errcode = 0
+       IF(H5Dclose(dset_id).LT.0) errcode = -1
+    ENDIF
+
+    IF(H5Sclose(space_id).LT.0) errcode = -1
+
+  END FUNCTION h5ltmake_dataset_conv
+
+  ! Read a dataset into a buffer of type type_id
+  INTEGER FUNCTION h5ltread_dataset_ptr(loc_id, dset_name, type_id, buf) RESULT(errcode)
+
+    IMPLICIT NONE
+    INTEGER(HID_T),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER(HID_T),   INTENT(in) :: type_id
+    TYPE(C_PTR),      INTENT(in) :: buf
+
+    INTERFACE
+       INTEGER(C_INT) FUNCTION H5LTread_dataset(loc_id, dset_name, type_id, buf) BIND(C, NAME='H5LTread_dataset')
+         IMPORT :: C_CHAR, C_INT, C_PTR, HID_T
+         IMPLICIT NONE
+         INTEGER(HID_T), VALUE :: loc_id
+         CHARACTER(KIND=C_CHAR), DIMENSION(*) :: dset_name
+         INTEGER(HID_T), VALUE :: type_id
+         TYPE(C_PTR), VALUE :: buf
+       END FUNCTION H5LTread_dataset
+    END INTERFACE
+
+    errcode = INT(H5LTread_dataset(loc_id, TRIM(dset_name)//C_NULL_CHAR, type_id, buf))
+
+  END FUNCTION h5ltread_dataset_ptr
+#endif
+
 #ifdef H5_DOXYGEN
   !>
   !! \ingroup FH5LT
@@ -383,9 +557,9 @@ CONTAINS
   !! \attention \fortran_approved
   !!
   !! \param loc_id    Location identifier. The identifier may be that of a file or group.
-  !! \param dset_name The name of the dataset to create.
-  !! \param type_id   Identifier of the datatype to use when creating the dataset.
-  !! \param buf       Buffer with data to be written to the dataset.
+  !! \param dset_name The name of the dataset to read.
+  !! \param type_id   Identifier of the datatype of \p buf in memory.
+  !! \param buf       Buffer to receive the data read from the dataset.
   !! \param errcode   \fortran_error
   !!
   !! See C API: @ref H5LTread_dataset()
@@ -425,9 +599,9 @@ CONTAINS
   !! \attention \fortran_obsolete
   !!
   !! \param loc_id    Location identifier. The identifier may be that of a file or group.
-  !! \param dset_name The name of the dataset to create.
-  !! \param type_id   Identifier of the datatype to use when creating the dataset.
-  !! \param buf       Buffer with data to be written to the dataset.
+  !! \param dset_name The name of the dataset to read.
+  !! \param type_id   Identifier of the datatype of \p buf in memory.
+  !! \param buf       Buffer to receive the data read from the dataset.
   !! \param dims      An array of the size of each dimension. Limited to seven dimensions.
   !! \param errcode   \fortran_error
   !!
@@ -601,6 +775,122 @@ CONTAINS
     errcode = h5ltread_dataset_c(loc_id,namelen,dset_name,type_id,f_ptr)
 
   END SUBROUTINE h5ltread_dataset_f_int7
+#endif
+
+  ! H5HL_buildiface.F90 generates the subroutines for each kind and rank of buf
+#ifdef H5_DOXYGEN
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Creates and writes a dataset of default real values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to create.
+  !! \param rank      Number of dimensions of dataspace.
+  !! \param dims      An array of the size of each dimension. Limited to seven dimensions.
+  !! \param buf       Buffer with data to be written to the dataset. It can be of any real kind.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The name of the subroutine determines the datatype of the dataset, which is always
+  !!          H5T_NATIVE_REAL, whatever the kind of \p buf is. If the kind is different, the
+  !!          values are converted when they are written, which can lose precision or overflow.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTmake_dataset_float()
+  !!
+  SUBROUTINE h5ltmake_dataset_float_f(loc_id, dset_name, rank, dims, buf, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER,          INTENT(in) :: rank
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    REAL(KIND=ANY),   INTENT(in), DIMENSION(*,*,...) :: buf
+    INTEGER :: errcode
+  END SUBROUTINE h5ltmake_dataset_float_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Creates and writes a dataset of double precision values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to create.
+  !! \param rank      Number of dimensions of dataspace.
+  !! \param dims      An array of the size of each dimension. Limited to seven dimensions.
+  !! \param buf       Buffer with data to be written to the dataset. It can be of any real kind.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The name of the subroutine determines the datatype of the dataset, which is always
+  !!          H5T_NATIVE_DOUBLE, whatever the kind of \p buf is. If the kind is different, the
+  !!          values are converted when they are written, which can lose precision or overflow.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTmake_dataset_double()
+  !!
+  SUBROUTINE h5ltmake_dataset_double_f(loc_id, dset_name, rank, dims, buf, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    INTEGER,          INTENT(in) :: rank
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    REAL(KIND=ANY),   INTENT(in), DIMENSION(*,*,...) :: buf
+    INTEGER :: errcode
+  END SUBROUTINE h5ltmake_dataset_double_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Reads a dataset of floating-point values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to read.
+  !! \param buf       Buffer to receive the data read from the dataset. It can be of any real kind.
+  !! \param dims      An array of the size of each dimension of \p buf. Limited to seven dimensions.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
+  !!          which can lose precision or overflow. The kind of \p buf determines the result, and
+  !!          not the name of the subroutine, so h5ltread_dataset_double_f does the same.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTread_dataset_float()
+  !!
+  SUBROUTINE h5ltread_dataset_float_f(loc_id, dset_name, buf, dims, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    REAL(KIND=ANY),   INTENT(inout), DIMENSION(*,*,...) :: buf
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    INTEGER :: errcode
+  END SUBROUTINE h5ltread_dataset_float_f
+
+  !>
+  !! \ingroup FH5LT
+  !!
+  !! \brief Reads a dataset of floating-point values.
+  !!
+  !! \param loc_id    Location identifier. The identifier may be that of a file or group.
+  !! \param dset_name The name of the dataset to read.
+  !! \param buf       Buffer to receive the data read from the dataset. It can be of any real kind.
+  !! \param dims      An array of the size of each dimension of \p buf. Limited to seven dimensions.
+  !! \param errcode   \fortran_error
+  !!
+  !! \details The values are converted from the datatype of the dataset to the kind of \p buf,
+  !!          which can lose precision or overflow. The kind of \p buf determines the result, and
+  !!          not the name of the subroutine, so h5ltread_dataset_float_f does the same.
+  !!          The subroutine fails if HDF5 has no correct datatype for the kind of \p buf.
+  !!
+  !! See C API: @ref H5LTread_dataset_double()
+  !!
+  SUBROUTINE h5ltread_dataset_double_f(loc_id, dset_name, buf, dims, errcode)
+    IMPLICIT NONE
+    INTEGER(hid_t),   INTENT(in) :: loc_id
+    CHARACTER(LEN=*), INTENT(in) :: dset_name
+    REAL(KIND=ANY),   INTENT(inout), DIMENSION(*,*,...) :: buf
+    INTEGER(hsize_t), DIMENSION(*), INTENT(in) :: dims
+    INTEGER :: errcode
+  END SUBROUTINE h5ltread_dataset_double_f
+#else
 
   !-------------------------------------------------------------------------
   ! Function: h5ltmake_dataset_int_f_1
@@ -1286,7 +1576,7 @@ CONTAINS
   !!
   !! \param loc_id          Location identifier. The identifier may be that of a file or group.
   !! \param obj_name        The name of the object that the attribute is attached to.
-  !! \param attr_name       The name of the attribute to create.
+  !! \param attr_name       The name of the attribute to read.
   !! \param buf             The data buffer.
   !! \param buf_type        Valid data types are CHARACTER, INTEGER or REAL.
   !!                        NOTE: only the first character matters and is case insensitive.
@@ -1336,10 +1626,10 @@ CONTAINS
   !!
   !! \attention  \fortran_obsolete
   !!
-  !! \param loc_id    Identifier of the object (dataset or group) to create the attribute within
+  !! \param loc_id    Identifier of the object (file or group) to locate the object within
   !! \param obj_name  The name of the object that the attribute is attached to.
   !! \param attr_name The attribute name.
-  !! \param buf       Buffer with data to be written to the attribute.
+  !! \param buf       Buffer to receive the data read from the attribute.
   !! \param errcode   \fortran_error
   !!
   !! See C API: @ref H5LTget_attribute_int()
@@ -1381,10 +1671,10 @@ CONTAINS
   !!
   !! \attention  \fortran_obsolete
   !!
-  !! \param loc_id    Identifier of the object (dataset or group) to create the attribute within
+  !! \param loc_id    Identifier of the object (file or group) to locate the object within
   !! \param obj_name  The name of the object that the attribute is attached to.
   !! \param attr_name The attribute name.
-  !! \param buf       Buffer with data to be written to the attribute.
+  !! \param buf       Buffer to receive the data read from the attribute.
   !! \param errcode   \fortran_error
   !!
   !! See C API: @ref H5LTget_attribute_float()
@@ -1425,10 +1715,10 @@ CONTAINS
   !!
   !! \attention  \fortran_obsolete
   !!
-  !! \param loc_id    Identifier of the object (dataset or group) to create the attribute within
+  !! \param loc_id    Identifier of the object (file or group) to locate the object within
   !! \param obj_name  The name of the object that the attribute is attached to.
   !! \param attr_name The attribute name.
-  !! \param buf       Buffer with data to be written to the attribute.
+  !! \param buf       Buffer to receive the data read from the attribute.
   !! \param errcode   \fortran_error
   !!
   !! See C API: @ref H5LTget_attribute_double()
@@ -1470,10 +1760,10 @@ CONTAINS
   !!
   !! \attention  \fortran_obsolete
   !!
-  !! \param loc_id    Identifier of the object (dataset or group) to create the attribute within
+  !! \param loc_id    Identifier of the object (file or group) to locate the object within
   !! \param obj_name  The name of the object that the attribute is attached to.
   !! \param attr_name The attribute name.
-  !! \param buf       Buffer with data to be written to the attribute.
+  !! \param buf       Buffer to receive the data read from the attribute.
   !! \param errcode   \fortran_error
   !!
   !! See C API: @ref H5LTget_attribute_string()
