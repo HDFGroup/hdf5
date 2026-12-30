@@ -35,8 +35,8 @@
 static htri_t H5Z__can_apply_szip(hid_t dcpl_id, hid_t type_id, hid_t space_id);
 static herr_t H5Z__set_local_szip(hid_t dcpl_id, hid_t type_id, hid_t space_id);
 static size_t H5Z__filter_szip(unsigned flags, size_t cd_nelmts, const unsigned cd_values[],
-                               const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled,
-                               size_t ndims, size_t nbytes, size_t *buf_size, void **buf);
+                               const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims,
+                               const hsize_t *scaled, size_t nbytes, size_t *buf_size, void **buf);
 static herr_t H5Z__szip_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelmts,
                                    unsigned cd_values[], size_t cd_values_size);
 static herr_t H5Z__szip_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], char *buf,
@@ -89,7 +89,7 @@ H5Z__szip_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nel
     *cd_nelmts = H5Z_SZIP_USER_NPARMS;
 
     if (cd_values) {
-        unsigned mask = H5_SZIP_NN_OPTION_MASK; /* default: nearest neighbour */
+        unsigned mask = H5_SZIP_NN_OPTION_MASK; /* default: nearest neighbor */
         unsigned ppb  = 16;                     /* default pixels_per_block */
         htri_t   found;
 
@@ -125,11 +125,11 @@ H5Z__szip_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nel
                 if (found < 0)
                     HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "malformed params string for szip filter");
                 if (found > 0) {
-                    if (lval <= 0 || lval > 32 || (lval & 1))
+                    if (lval <= 0 || lval > H5_SZIP_MAX_PIXELS_PER_BLOCK || (lval & 1))
                         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                                    "szip 'pixels_per_block' must be an even integer in [2,32], "
+                                    "szip 'pixels_per_block' must be an even integer in [2,%d], "
                                     "got %" PRId64,
-                                    lval);
+                                    H5_SZIP_MAX_PIXELS_PER_BLOCK, lval);
                     ppb = (unsigned)lval;
                 }
             }
@@ -425,7 +425,7 @@ done:
 static size_t
 H5Z__filter_szip(unsigned flags, size_t cd_nelmts, const unsigned cd_values[],
                  const H5Z_filter_ctx_t H5_ATTR_UNUSED *ctx, hid_t H5_ATTR_UNUSED dxpl_id,
-                 const hsize_t H5_ATTR_UNUSED *scaled, size_t H5_ATTR_UNUSED ndims, size_t nbytes,
+                 size_t H5_ATTR_UNUSED ndims, const hsize_t H5_ATTR_UNUSED *scaled, size_t nbytes,
                  size_t *buf_size, void **buf)
 {
     size_t         ret_value = 0;    /* Return value */
