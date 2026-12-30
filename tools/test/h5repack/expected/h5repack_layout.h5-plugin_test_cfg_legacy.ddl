@@ -11,8 +11,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -35,8 +35,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -59,8 +59,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -83,8 +83,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -107,8 +107,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -131,8 +131,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }
@@ -155,8 +155,8 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 9 }
-            PARAMS_STRING 'mode=rate,rate=0.9'
+            PARAMS { 858993459 1070805811 }
+            PARAMS_STRING 'mode="rate",rate=2.9999999999999999e-01'
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
          }
       }

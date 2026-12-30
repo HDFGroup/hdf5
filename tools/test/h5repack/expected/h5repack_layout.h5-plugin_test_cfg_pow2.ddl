@@ -11,7 +11,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -36,7 +36,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -61,7 +61,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -86,7 +86,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -111,7 +111,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -136,7 +136,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"
@@ -161,7 +161,7 @@ GROUP "/" {
          USER_DEFINED_FILTER {
             FILTER_ID 261
             COMMENT dynlib3
-            PARAMS { 1 }
+            PARAMS { 0 1069547520 }
             PARAMS_STRING 'mode="rate",rate=1.2500000000000000e-01'
             # rate = 0x1p-3
             DESCRIPTION "Test filter with string-based configuration (mode=rate)"

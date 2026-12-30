@@ -3752,8 +3752,8 @@ H5D__chunk_thread_read(void *_threaded_chunk_info)
         /* Perform filter pipeline. Defer going to done on error so the chunk cache is always patched. */
         /* chunk.ndims includes the element-size dim; pass dataset rank */
         if (H5_UNLIKELY(H5Z_pipeline(threaded_chunk_info->old_pline, H5Z_FLAG_REVERSE, H5CX_get_dxpl(),
-                                     threaded_chunk_info->udata.common.scaled,
                                      threaded_chunk_info->udata.common.layout->ndims - 1,
+                                     threaded_chunk_info->udata.common.scaled,
                                      &(threaded_chunk_info->udata.filter_mask),
                                      threaded_chunk_info->threaded_io_info->err_detect,
                                      threaded_chunk_info->threaded_io_info->filter_cb,
@@ -4962,9 +4962,9 @@ H5D__chunk_flush_entry(const H5D_t *dset, H5D_rdcc_ent_t *ent, bool reset)
             } /* end else */
             H5_CHECKED_ASSIGN(nbytes, size_t, udata.chunk_block.length, hsize_t);
             /* chunk.ndims includes the element-size dim; pass dataset rank */
-            if (H5Z_pipeline(&(dset->shared->dcpl_cache.pline), 0, H5CX_get_dxpl(), ent->scaled,
-                             dset->shared->layout.u.chunk.ndims - 1, &(udata.filter_mask), err_detect,
-                             filter_cb, &nbytes, &alloc, &buf) < 0)
+            if (H5Z_pipeline(&(dset->shared->dcpl_cache.pline), 0, H5CX_get_dxpl(),
+                             dset->shared->layout.u.chunk.ndims - 1, ent->scaled, &(udata.filter_mask),
+                             err_detect, filter_cb, &nbytes, &alloc, &buf) < 0)
                 HGOTO_ERROR(H5E_DATASET, H5E_CANTFILTER, FAIL, "output pipeline failed");
 
             H5_CHECKED_ASSIGN(udata.chunk_block.length, hsize_t, nbytes, size_t);
@@ -5556,9 +5556,10 @@ H5D__chunk_lock(const H5D_io_info_t H5_ATTR_NDEBUG_UNUSED *io_info, const H5D_ds
 
                         /* Perform filter pipeline */
                         /* chunk.ndims includes the element-size dim; pass dataset rank */
-                        if (H5Z_pipeline(old_pline, H5Z_FLAG_REVERSE, H5CX_get_dxpl(), udata->common.scaled,
-                                         udata->common.layout->ndims - 1, &(udata->filter_mask), err_detect,
-                                         filter_cb, &chunk_nbytes, &buf_alloc, &chunk) < 0)
+                        if (H5Z_pipeline(old_pline, H5Z_FLAG_REVERSE, H5CX_get_dxpl(),
+                                         udata->common.layout->ndims - 1, udata->common.scaled,
+                                         &(udata->filter_mask), err_detect, filter_cb, &chunk_nbytes,
+                                         &buf_alloc, &chunk) < 0)
                             HGOTO_ERROR(H5E_DATASET, H5E_CANTFILTER, FAIL, "data pipeline read failed");
 
                         /* Make sure the chunk is the correct size after being unfiltered */
@@ -6083,7 +6084,7 @@ H5D__chunk_allocate(const H5D_t *dset, bool full_overwrite, const hsize_t old_di
             filter_mask = dset->shared->universal_filter_mask;
 
             /* Push the chunk through the filters (no chunk position for fill template) */
-            if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), NULL, 0, &filter_mask, err_detect, filter_cb,
+            if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), 0, NULL, &filter_mask, err_detect, filter_cb,
                              &orig_chunk_size, &buf_size, &fb_info.fill_buf) < 0)
                 HGOTO_ERROR(H5E_PLINE, H5E_WRITEERROR, FAIL, "output pipeline failed");
         } /* end if */
@@ -6230,7 +6231,7 @@ H5D__chunk_allocate(const H5D_t *dset, bool full_overwrite, const hsize_t old_di
 
                     /* Push the chunk through the filters */
                     /* chunk.ndims includes the element-size dim; pass dataset rank */
-                    if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), scaled, layout->u.chunk.ndims - 1,
+                    if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), layout->u.chunk.ndims - 1, scaled,
                                      &filter_mask, err_detect, filter_cb, &nbytes, &fb_info.fill_buf_size,
                                      &fb_info.fill_buf) < 0)
                         HGOTO_ERROR(H5E_PLINE, H5E_WRITEERROR, FAIL, "output pipeline failed");
@@ -7712,7 +7713,7 @@ H5D__chunk_copy_cb(const H5D_chunk_rec_t *chunk_rec, void *_udata)
         unsigned filter_mask = chunk_rec->filter_mask;
 
         /* Execute filter pipeline */
-        if (H5Z_pipeline(pline, H5Z_FLAG_REVERSE, H5CX_get_dxpl(), chunk_rec->scaled, udata->dset_ndims,
+        if (H5Z_pipeline(pline, H5Z_FLAG_REVERSE, H5CX_get_dxpl(), udata->dset_ndims, chunk_rec->scaled,
                          &filter_mask, H5Z_NO_EDC, filter_cb, &nbytes, &udata->buf_size, &udata->buf) < 0)
             HGOTO_ERROR(H5E_PLINE, H5E_CANTFILTER, H5_ITER_ERROR, "data pipeline read failed");
 
@@ -7778,7 +7779,7 @@ H5D__chunk_copy_cb(const H5D_chunk_rec_t *chunk_rec, void *_udata)
     /* Need to compress variable-length or reference data elements or a chunk found in cache before writing to
      * file */
     if (must_filter && (is_vlen || fix_ref || udata->chunk_in_cache)) {
-        if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), chunk_rec->scaled, udata->dset_ndims,
+        if (H5Z_pipeline(pline, 0, H5CX_get_dxpl(), udata->dset_ndims, chunk_rec->scaled,
                          &(udata_dst.filter_mask), H5Z_NO_EDC, filter_cb, &nbytes, &udata->buf_size,
                          &udata->buf) < 0)
             HGOTO_ERROR(H5E_PLINE, H5E_CANTFILTER, H5_ITER_ERROR, "output pipeline failed");
@@ -8515,7 +8516,7 @@ H5D__chunk_format_convert_cb(const H5D_chunk_rec_t *chunk_rec, void *_udata)
             HGOTO_ERROR(H5E_IO, H5E_READERROR, H5_ITER_ERROR, "unable to read raw data chunk");
 
         /* Pass the chunk through the pipeline */
-        if (H5Z_pipeline(new_idx_info->pline, 0, H5CX_get_dxpl(), chunk_rec->scaled, udata->dset_ndims,
+        if (H5Z_pipeline(new_idx_info->pline, 0, H5CX_get_dxpl(), udata->dset_ndims, chunk_rec->scaled,
                          &filter_mask, H5Z_NO_EDC, filter_cb, &nbytes, &read_size, &buf) < 0)
             HGOTO_ERROR(H5E_PLINE, H5E_CANTFILTER, H5_ITER_ERROR, "output pipeline failed");
 

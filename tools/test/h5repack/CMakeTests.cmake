@@ -1912,8 +1912,9 @@ if (BUILD_SHARED_LIBS)
   # string value, so it must be quoted.
   ADD_H5_UD_TEST (plugin_test_cfg 0 h5repack_layout.h5 -v -f UD=261,0,mode="rate",rate=3.5)
   # Guard against regressions in the UD= string-vs-raw-integer dispatch: the
-  # same class4 plugin exercised via the legacy raw cd_values form.
-  ADD_H5_UD_TEST (plugin_test_cfg_legacy 0 h5repack_layout.h5 -v -f UD=261,0,1,9)
+  # same class4 plugin exercised via the legacy raw cd_values form.  The two
+  # values are the low and high 32 bits of the double 0.3.
+  ADD_H5_UD_TEST (plugin_test_cfg_legacy 0 h5repack_layout.h5 -v -f UD=261,0,2,858993459,1070805811)
   # h5dump -p annotates a float that is a small multiple of a power of two with
   # its hexadecimal spelling, which the decimal form hides: 1.25e-01 is 0x1p-3.
   # The annotation is display-only and sits outside the quoted PARAMS_STRING.
