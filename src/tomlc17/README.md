@@ -3,9 +3,8 @@
 ## Overview
 
 This directory contains a vendored copy of [tomlc17](https://github.com/cktan/tomlc17),
-a lightweight TOML 1.0 parser written in C by CK Tan.  Only the two upstream
-files needed by the HDF5 filter configuration API are included, plus the
-HDF5-authored files listed under "Files".
+a lightweight TOML 1.1 parser written in C by CK Tan.  Only the two upstream
+files needed by the HDF5 filter configuration API are included.
 
 ## Upstream details
 
@@ -13,28 +12,31 @@ HDF5-authored files listed under "Files".
 |---------------|------------------------------------------------|
 | Upstream URL  | https://github.com/cktan/tomlc17               |
 | License       | MIT (see `LICENSE` in this directory)          |
-| Vendored on   | 2026-11-12                                     |
-| Release / tag | `R261109` (commit `aa4ca1bc5`)                 |
+| Vendored on   | 2026-12-30                                     |
+| Release / tag | `R261116` (commit `bfc5b9cd9`)                 |
 
-Because tomlc17 does not include a version constant in its source, the
-vendored files are identified by their SHA-256 checksums:
+`tomlc17.h` defines `TOMLC17_RELEASE_AFTER`, but it is updated by hand and
+lags the release tags: at `R261116` it still reads `"260618"`.  The vendored
+files are therefore identified by the tag and commit above and their SHA-256
+checksums:
 
 | File         | SHA-256                                                            |
 |--------------|--------------------------------------------------------------------|
-| `tomlc17.c`  | `7476923b6c9b8f0858b82b63ed6107f57448882983390e70c31327f7d3e2a362` |
+| `tomlc17.c`  | `41cedef3c1214a5bbfac750bd2017ac7ba2952429b436af50f2582decf6e29cf` |
 | `tomlc17.h`  | `29c0909092f4b23c7edce705167064f4a90548db5334b4aa2cd95d7ad801adb9` |
 
 ## HDF5-local modifications
 
 None.  Both files are byte-for-byte identical to upstream tag
-`R261109`, and are intentionally excluded from the HDF5 clang-format pass (see
+`R261116`, and are intentionally excluded from the HDF5 clang-format pass (see
 `.github/workflows/clang-format-check.yml` and `bin/format_source`) so that
 future upstream updates can be dropped in without any re-formatting step.
-Symbols are renamed in all builds by compiling `tomlc17.c` through
-`h5_tomlc17.c`, which includes `h5_toml_prefix.h` first, not by editing the
-sources.
+The external symbols are renamed by compile definitions set on `tomlc17.c` and
+`H5Zconfig.c` in `src/CMakeLists.txt`, not by editing the sources.
 
-`R261109` includes the upstream `scan_float()` fixes for subnormal float
+`R261116` fixes a bypass of the parser's nesting limit (30 levels) that let a
+4 KiB string recurse several hundred levels deep.  It also includes the
+upstream `scan_float()` fixes for subnormal float
 literals (<https://github.com/cktan/tomlc17/issues/48>, commit `64a063b86`)
 and for their rejection when denormals-are-zero is set, e.g. under Intel icx
 or `-ffast-math` (<https://github.com/cktan/tomlc17/issues/49>, commit
@@ -68,14 +70,12 @@ change.  Platforms with neither facility rely on the upstream substitution.
 
 ## Files
 
-| File               | Description                                              |
-|--------------------|----------------------------------------------------------|
-| `tomlc17.h`        | Public API header (upstream)                             |
-| `tomlc17.c`        | Parser implementation (upstream)                         |
-| `LICENSE`          | MIT license (CK Tan)                                     |
-| `h5_toml_prefix.h` | HDF5: renames the tomlc17 symbols                        |
-| `h5_tomlc17.c`     | HDF5: compiles `tomlc17.c` with `h5_toml_prefix.h` first |
-| `README.md`        | This file                                                |
+| File        | Description                      |
+|-------------|----------------------------------|
+| `tomlc17.h` | Public API header (upstream)     |
+| `tomlc17.c` | Parser implementation (upstream) |
+| `LICENSE`   | MIT license (CK Tan)             |
+| `README.md` | This file                        |
 
 ## Updating the vendored copy
 
@@ -88,6 +88,6 @@ change.  Platforms with neither facility rely on the upstream substitution.
 5. Check whether the new tag fixes anything under "Known limitations" and
    update that section.
 6. Check whether the new tag adds any external symbols (`nm -g` on the
-   object), and add them to `h5_toml_prefix.h`.
+   object), and add them to the list in `src/CMakeLists.txt`.
 7. Do **not** run clang-format on these files.
 8. Run the HDF5 test suite (`ctest -R tfilter2`) to verify compatibility.

@@ -18,7 +18,17 @@
 
 #include "h5test.h"
 
+/*
+ * This file needs to access private routines from the H5Z package.
+ */
+#define H5Z_FRIEND /*suppress error about including H5Zpkg      */
+#include "H5Zpkg.h"
+
 #include <locale.h>
+
+/* Set by CFG_CALL, so that a test of an accessor error can check that the
+ * string itself parsed */
+static bool cfg_parsed = false;
 
 /* Parse PARAMS, call an accessor on the result, and free it.  A NULL PARAMS
  * passes a NULL config so that the accessor's own argument check runs. */
@@ -27,9 +37,11 @@
         H5Z_config_t *cfg_ = NULL;                                                                           \
         htri_t        r_   = FAIL;                                                                           \
                                                                                                              \
+        cfg_parsed = false;                                                                                  \
         if ((params) && NULL == (cfg_ = H5Zconfig_parse(params)))                                            \
             return FAIL;                                                                                     \
-        r_ = (call);                                                                                         \
+        cfg_parsed = true;                                                                                   \
+        r_         = (call);                                                                                 \
         H5Zconfig_close(cfg_);                                                                               \
         return r_;                                                                                           \
     } while (0)
@@ -159,7 +171,7 @@ test_parser(void)
         ret = cfg_get_int("level = 6", NULL, &ival);
     }
     H5E_END_TRY
-    if (ret >= 0)
+    if (ret >= 0 || !cfg_parsed)
         TEST_ERROR;
     PASSED();
 
@@ -226,7 +238,7 @@ test_parser(void)
         ret = cfg_get_str("level = 6", "level", vbuf, &vsz);
     }
     H5E_END_TRY
-    if (ret >= 0)
+    if (ret >= 0 || !cfg_parsed)
         TEST_ERROR;
     PASSED();
 
@@ -268,7 +280,7 @@ test_parser(void)
         ret = cfg_get_double("tol = inf", "tol", &dval);
     }
     H5E_END_TRY
-    if (ret >= 0)
+    if (ret >= 0 || !cfg_parsed)
         TEST_ERROR;
     PASSED();
 
@@ -278,7 +290,7 @@ test_parser(void)
         ret = cfg_get_double("tol = nan", "tol", &dval);
     }
     H5E_END_TRY
-    if (ret >= 0)
+    if (ret >= 0 || !cfg_parsed)
         TEST_ERROR;
     PASSED();
 
@@ -413,7 +425,7 @@ test_parser(void)
         ret = cfg_get_bool("flag = 1", "flag", &bval);
     }
     H5E_END_TRY
-    if (ret >= 0)
+    if (ret >= 0 || !cfg_parsed)
         TEST_ERROR;
     PASSED();
 
@@ -464,29 +476,6 @@ test_parser(void)
     }
     PASSED();
 
-    return 0;
-
-error:
-    return -1;
-}
-
-/* H5Zconfig_get_str: buf != NULL but buf_size == NULL is rejected */
-static int
-test_config_get_str_null_buf_size(void)
-{
-    const char *params = "key = \"value\"";
-    char        buf[32];
-    htri_t      ret;
-
-    TESTING("H5Zconfig_get_str: buf != NULL, buf_size == NULL is rejected");
-    H5E_BEGIN_TRY
-    {
-        ret = cfg_get_str(params, "key", buf, NULL);
-    }
-    H5E_END_TRY
-    if (ret >= 0)
-        TEST_ERROR;
-    PASSED();
     return 0;
 
 error:
@@ -577,6 +566,15 @@ parse_fails(const char *params)
     return true;
 }
 
+/* H5Ewalk2 callback: set *UDATA if the parser's nesting limit was hit */
+static herr_t
+find_nesting_error(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *udata)
+{
+    if (err->desc && strstr(err->desc, "stack overflow"))
+        *(bool *)udata = true;
+    return 0;
+}
+
 /* Input the wrapper must reject, and edge cases it must accept */
 static int
 test_config_strict_input(void)
@@ -595,6 +593,38 @@ test_config_strict_input(void)
         TEST_ERROR;
     PASSED();
 
+    /* Each "[k]" header used to lower the parser's nesting count, defeating
+     * its limit on recursion (fixed in tomlc17 R261116).  The string is invalid
+     * either way, so check that it fails on nesting. */
+    TESTING("H5Zconfig_parse: table headers do not defeat the nesting limit");
+    {
+        char      str[1024] = "}\n";
+        const int depth     = 100;
+        bool      nesting   = false;
+        size_t    len;
+        int       i;
+
+        for (i = 0; i < depth; i++) {
+            len = strlen(str);
+            snprintf(str + len, sizeof(str) - len, "[k%d]\n", i);
+        }
+        strcat(str, "x = ");
+        len = strlen(str);
+        memset(str + len, '[', (size_t)depth);
+        memset(str + len + depth, ']', (size_t)depth);
+        str[len + 2 * (size_t)depth] = '\0';
+
+        H5E_BEGIN_TRY
+        {
+            cfg = H5Zconfig_parse(str);
+            H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, find_nesting_error, &nesting);
+        }
+        H5E_END_TRY
+        if (cfg != NULL || !nesting)
+            TEST_ERROR;
+    }
+    PASSED();
+
     TESTING("H5Zconfig_parse: '{' without a closing '}' is rejected");
     if (!parse_fails("{a = 1"))
         TEST_ERROR;
@@ -604,6 +634,32 @@ test_config_strict_input(void)
 
     TESTING("H5Zconfig_parse: trailing comment is allowed");
     if (cfg_get_int("a = 1 # comment", "a", &ival) <= 0 || ival != 1)
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_parse: doubled outer braces are rejected");
+    if (!parse_fails("{{a = 1}}") || !parse_fails("{ {a = 1} }") || !parse_fails("{{}}"))
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_parse: surrounding newlines are ignored");
+    if (cfg_get_int("{a = 1}\n", "a", &ival) <= 0 || ival != 1)
+        TEST_ERROR;
+    if (cfg_get_int("\r\n{a = 2}\r\n", "a", &ival) <= 0 || ival != 2)
+        TEST_ERROR;
+    if (cfg_get_int("a = 3\n", "a", &ival) <= 0 || ival != 3)
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_parse: invalid UTF-8 is rejected");
+    if (!parse_fails("s = \"\xff\xfe\"") || !parse_fails("s = \"\xc0\xaf\""))
+        TEST_ERROR;
+    if (cfg_has_key("s = \"\xc3\xa9\"", "s") <= 0)
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_parse: empty quoted key is rejected");
+    if (!parse_fails("\"\" = 1") || !parse_fails("\"\" = {level = 9}"))
         TEST_ERROR;
     PASSED();
 
@@ -654,14 +710,14 @@ error:
     return -1;
 }
 
-/* H5Z_CONFIG_STRING_MAX, H5Z_CONFIG_MAX_PARAMS and the 255-character key limit */
+/* H5Z_CONFIG_STRING_MAX, H5Z_CONFIG_MAX_PARAMS and H5Z_CONFIG_MAX_KEY_PATH */
 static int
 test_config_limits(void)
 {
-    const char   *known[] = {"k", NULL};
-    char         *buf     = NULL;
-    char          key[300];
-    H5Z_config_t *cfg = NULL;
+    char         *buf = NULL;
+    char          key[H5Z_CONFIG_MAX_KEY_PATH + 2];
+    const char   *long_known[] = {key, NULL};
+    H5Z_config_t *cfg          = NULL;
     size_t        len;
     int           i;
     herr_t        ret;
@@ -714,15 +770,32 @@ test_config_limits(void)
         TEST_ERROR;
     PASSED();
 
-    TESTING("H5Zconfig_*: keys longer than 255 characters are errors");
-    if (NULL == (cfg = H5Zconfig_parse("k = 1")))
+    TESTING("H5Zconfig_parse: an array or empty table counts as one parameter");
+    buf[0] = '\0';
+    for (i = 0; i < H5Z_CONFIG_MAX_PARAMS - 1; i++)
+        snprintf(buf + strlen(buf), H5Z_CONFIG_STRING_MAX - strlen(buf), "k%d = %d, ", i, i);
+    strcat(buf, "a = [1, 2, 3]");
+    if (NULL == (cfg = H5Zconfig_parse(buf)))
         TEST_ERROR;
-    memset(key, 'k', 255);
-    key[255] = '\0';
-    if (H5Zconfig_has_key(cfg, key) != 0)
+    H5Zconfig_close(cfg);
+    cfg = NULL;
+    strcat(buf, ", e = {}");
+    if (!parse_fails(buf))
         TEST_ERROR;
-    key[255] = 'k';
-    key[256] = '\0';
+    PASSED();
+
+    TESTING("H5Zconfig_*: H5Z_CONFIG_MAX_KEY_PATH bytes work, one more is an error");
+    memset(key, 'k', H5Z_CONFIG_MAX_KEY_PATH);
+    key[H5Z_CONFIG_MAX_KEY_PATH] = '\0';
+    snprintf(buf, H5Z_CONFIG_STRING_MAX, "%s = 1", key);
+    if (NULL == (cfg = H5Zconfig_parse(buf)))
+        TEST_ERROR;
+    if (H5Zconfig_has_key(cfg, key) <= 0)
+        TEST_ERROR;
+    if (H5Zconfig_validate_keys(cfg, long_known) < 0)
+        TEST_ERROR;
+    key[H5Z_CONFIG_MAX_KEY_PATH]     = 'k';
+    key[H5Z_CONFIG_MAX_KEY_PATH + 1] = '\0';
     H5E_BEGIN_TRY
     {
         ret = H5Zconfig_has_key(cfg, key);
@@ -733,15 +806,27 @@ test_config_limits(void)
     H5Zconfig_close(cfg);
     cfg = NULL;
 
-    /* A 300-character key parses but cannot be validated */
-    memset(key, 'k', 299);
-    key[299] = '\0';
+    /* A longer key or dotted path parses but cannot be validated, even if
+     * it is in the list of known keys */
     snprintf(buf, H5Z_CONFIG_STRING_MAX, "%s = 1", key);
     if (NULL == (cfg = H5Zconfig_parse(buf)))
         TEST_ERROR;
     H5E_BEGIN_TRY
     {
-        ret = H5Zconfig_validate_keys(cfg, known);
+        ret = H5Zconfig_validate_keys(cfg, long_known);
+    }
+    H5E_END_TRY
+    if (ret >= 0)
+        TEST_ERROR;
+    H5Zconfig_close(cfg);
+    cfg    = NULL;
+    key[1] = '.';
+    snprintf(buf, H5Z_CONFIG_STRING_MAX, "%s = 1", key);
+    if (NULL == (cfg = H5Zconfig_parse(buf)))
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        ret = H5Zconfig_validate_keys(cfg, long_known);
     }
     H5E_END_TRY
     if (ret >= 0)
@@ -778,6 +863,30 @@ test_config_validate_more(void)
     cfg = NULL;
     PASSED();
 
+    TESTING("H5Zconfig_validate_keys: unknown nested keys are rejected");
+    {
+        const struct {
+            const char        *params;
+            const char *const *known;
+        } bad[] = {{"opt = {fast = true, typo = 1}", dotted}, {"opt.fast = true", opt}, {"opt = 1", dotted}};
+        size_t i;
+
+        for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+            if (NULL == (cfg = H5Zconfig_parse(bad[i].params)))
+                TEST_ERROR;
+            H5E_BEGIN_TRY
+            {
+                ret = H5Zconfig_validate_keys(cfg, bad[i].known);
+            }
+            H5E_END_TRY
+            if (ret >= 0)
+                TEST_ERROR;
+            H5Zconfig_close(cfg);
+            cfg = NULL;
+        }
+    }
+    PASSED();
+
     TESTING("H5Zconfig_validate_keys: unknown empty table is rejected");
     if (NULL == (cfg = H5Zconfig_parse("level = 1, unknown = {}")))
         TEST_ERROR;
@@ -808,6 +917,168 @@ error:
     return -1;
 }
 
+/* Accessor argument checks, type mismatches and the int64_t range */
+static int
+test_config_accessor_errors(void)
+{
+    const char *not_int[]    = {"v = \"6\"", "v = 6.0", "v = true", "v = [6]", "v = {a = 6}"};
+    const char *not_double[] = {"v = \"1.5\"", "v = true", "v = [1.5]", "v = 9007199254740993",
+                                "v = -9007199254740993"};
+    const char *known[]      = {"v", NULL};
+    int64_t     ival         = 42;
+    double      dval         = 42.0;
+    herr_t      ret;
+    size_t      i;
+
+    TESTING("H5Zconfig_get_int: non-integer values are type errors");
+    for (i = 0; i < sizeof(not_int) / sizeof(not_int[0]); i++) {
+        H5E_BEGIN_TRY
+        {
+            ret = cfg_get_int(not_int[i], "v", &ival);
+        }
+        H5E_END_TRY
+        if (ret >= 0 || !cfg_parsed || ival != 42)
+            TEST_ERROR;
+    }
+    PASSED();
+
+    TESTING("H5Zconfig_get_double: non-numeric and inexact values are errors");
+    for (i = 0; i < sizeof(not_double) / sizeof(not_double[0]); i++) {
+        H5E_BEGIN_TRY
+        {
+            ret = cfg_get_double(not_double[i], "v", &dval);
+        }
+        H5E_END_TRY
+        if (ret >= 0 || !cfg_parsed || !dbl_same(dval, 42.0))
+            TEST_ERROR;
+    }
+    PASSED();
+
+    TESTING("H5Zconfig_get_double: integers up to 2^53 are converted");
+    if (cfg_get_double("v = 8", "v", &dval) <= 0 || !dbl_same(dval, 8.0))
+        TEST_ERROR;
+    if (cfg_get_double("v = -8", "v", &dval) <= 0 || !dbl_same(dval, -8.0))
+        TEST_ERROR;
+    if (cfg_get_double("v = 9007199254740992", "v", &dval) <= 0 || !dbl_same(dval, 9007199254740992.0))
+        TEST_ERROR;
+    if (cfg_get_double("v = -9007199254740992", "v", &dval) <= 0 || !dbl_same(dval, -9007199254740992.0))
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_get_int: int64_t limits; larger values fail to parse");
+    if (cfg_get_int("v = 9223372036854775807", "v", &ival) <= 0 || ival != INT64_MAX)
+        TEST_ERROR;
+    if (cfg_get_int("v = -9223372036854775808", "v", &ival) <= 0 || ival != INT64_MIN)
+        TEST_ERROR;
+    if (!parse_fails("v = 9223372036854775808") || !parse_fails("v = 0xffffffffffffffff"))
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_*: NULL and empty arguments are errors");
+    H5E_BEGIN_TRY
+    {
+        ret = cfg_get_int("v = 1", "v", NULL);
+        if (ret < 0)
+            ret = cfg_get_double("v = 1.0", "v", NULL);
+        if (ret < 0)
+            ret = cfg_get_bool("v = true", "v", NULL);
+        if (ret < 0)
+            ret = cfg_has_key("v = 1", "");
+        if (ret < 0)
+            ret = cfg_has_key(NULL, "v");
+        if (ret < 0)
+            ret = H5Zconfig_validate_keys(NULL, known);
+    }
+    H5E_END_TRY
+    if (ret >= 0)
+        TEST_ERROR;
+    PASSED();
+
+    return 0;
+
+error:
+    return -1;
+}
+
+/* H5Zconfig_close() refuses a config that belongs to the library, as passed
+ * to a set_config callback */
+static int
+test_config_ownership(void)
+{
+    H5Z_config_t *cfg  = NULL;
+    int64_t       ival = 0;
+    hid_t         sid  = H5I_INVALID_HID;
+    herr_t        ret;
+
+    TESTING("H5Zconfig_close: library-owned config is rejected");
+    if (NULL == (cfg = H5Z_config_parse("level = 6")))
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        ret = H5Zconfig_close(cfg);
+    }
+    H5E_END_TRY
+    if (ret >= 0)
+        TEST_ERROR;
+    /* Still usable */
+    if (H5Zconfig_get_int(cfg, "level", &ival) <= 0 || ival != 6)
+        TEST_ERROR;
+    if (H5Z_config_close(cfg) < 0)
+        TEST_ERROR;
+    PASSED();
+
+    /* The library must shut down and restart, and the config stay valid */
+    TESTING("H5Zconfig_parse: config left open across H5close");
+    if (NULL == (cfg = H5Zconfig_parse("level = 6")))
+        TEST_ERROR;
+    if (H5close() < 0)
+        TEST_ERROR;
+    if ((sid = H5Screate(H5S_SCALAR)) < 0 || H5Sclose(sid) < 0)
+        TEST_ERROR;
+    if (H5Zconfig_get_int(cfg, "level", &ival) <= 0 || ival != 6)
+        TEST_ERROR;
+    if (H5Zconfig_close(cfg) < 0)
+        TEST_ERROR;
+    PASSED();
+
+    return 0;
+
+error:
+    return -1;
+}
+
+/* H5Z_canonicalize_params() accepts exactly what H5Zconfig_parse() does */
+static int
+test_canonicalize_params(void)
+{
+    const struct {
+        const char *in;
+        const char *out;
+    } cases[]    = {{" { a = 1 } \n", "a = 1"},           {"a = 1", "a = 1"},
+                    {"\ta = {b = 1}\r\n", "a = {b = 1}"}, {"{}", ""},
+                    {" {{a = 1}} ", "{{a = 1}}"},         {"{a = 1", "{a = 1"}};
+    char  *canon = NULL;
+    size_t i;
+
+    TESTING("H5Z_canonicalize_params: outer braces and whitespace");
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        if (NULL == (canon = H5Z_canonicalize_params(cases[i].in)))
+            TEST_ERROR;
+        if (strcmp(canon, cases[i].out) != 0)
+            TEST_ERROR;
+        if (parse_fails(cases[i].in) != parse_fails(canon))
+            TEST_ERROR;
+        canon = (char *)H5MM_xfree(canon);
+    }
+    PASSED();
+
+    return 0;
+
+error:
+    H5MM_xfree(canon);
+    return -1;
+}
+
 /* H5Zconfig_get_str at and around the exact buffer size */
 static int
 test_config_get_str_sizes(void)
@@ -824,7 +1095,7 @@ test_config_get_str_sizes(void)
         TEST_ERROR;
     PASSED();
 
-    TESTING("H5Zconfig_get_str: buffer of length fails and truncates");
+    TESTING("H5Zconfig_get_str: buffer of length fails and is left unchanged");
     sz = 5;
     memset(buf, 'X', sizeof(buf));
     H5E_BEGIN_TRY
@@ -832,12 +1103,33 @@ test_config_get_str_sizes(void)
         ret = cfg_get_str(params, "name", buf, &sz);
     }
     H5E_END_TRY
-    if (ret >= 0 || sz != 5 || strcmp(buf, "hell") != 0)
+    if (ret >= 0 || sz != 5 || buf[0] != 'X' || buf[4] != 'X')
         TEST_ERROR;
     PASSED();
 
-    TESTING("H5Zconfig_get_str: buf and buf_size both NULL checks the type");
-    if (cfg_get_str(params, "name", NULL, NULL) <= 0)
+    TESTING("H5Zconfig_get_str: NULL buf_size is rejected");
+    H5E_BEGIN_TRY
+    {
+        ret = cfg_get_str(params, "name", NULL, NULL);
+    }
+    H5E_END_TRY
+    if (ret >= 0 || !cfg_parsed)
+        TEST_ERROR;
+    H5E_BEGIN_TRY
+    {
+        ret = cfg_get_str(params, "name", buf, NULL);
+    }
+    H5E_END_TRY
+    if (ret >= 0 || !cfg_parsed)
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig_get_str: empty value and absent key");
+    sz = 1;
+    if (cfg_get_str("name = \"\"", "name", buf, &sz) <= 0 || sz != 0 || buf[0] != '\0')
+        TEST_ERROR;
+    sz = 5;
+    if (cfg_get_str(params, "other", buf, &sz) != 0 || sz != 5)
         TEST_ERROR;
     PASSED();
 
@@ -912,11 +1204,13 @@ main(void)
 
     /* Parser tests */
     nerrors += test_parser() < 0 ? 1 : 0;
-    nerrors += test_config_get_str_null_buf_size() < 0 ? 1 : 0;
     nerrors += test_config_handle() < 0 ? 1 : 0;
     nerrors += test_config_strict_input() < 0 ? 1 : 0;
     nerrors += test_config_limits() < 0 ? 1 : 0;
     nerrors += test_config_validate_more() < 0 ? 1 : 0;
+    nerrors += test_config_accessor_errors() < 0 ? 1 : 0;
+    nerrors += test_config_ownership() < 0 ? 1 : 0;
+    nerrors += test_canonicalize_params() < 0 ? 1 : 0;
     nerrors += test_config_get_str_sizes() < 0 ? 1 : 0;
     nerrors += test_config_locale() < 0 ? 1 : 0;
 

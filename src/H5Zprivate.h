@@ -44,9 +44,6 @@ typedef struct H5Z_filter_info_t H5Z_filter_info_t;
 /* (avoids dynamic memory allocation in most cases) */
 #define H5Z_COMMON_NAME_LEN 12
 
-/* Maximum length of a dotted filter parameter key ("a.b.c") */
-#define H5Z_CONFIG_MAX_KEY_PATH 256
-
 /****************************/
 /* Library Private Typedefs */
 /****************************/

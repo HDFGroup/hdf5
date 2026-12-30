@@ -233,7 +233,8 @@ typedef struct H5Z_class2_t {
  * it with the H5Zconfig_*() functions.  That handle is owned by the library
  * and is valid only for the duration of the callback.  H5Zconfig_parse()
  * creates one outside a callback.  Keys passed to the H5Zconfig_*()
- * functions may be at most 255 characters long.
+ * functions may be at most #H5Z_CONFIG_MAX_KEY_PATH bytes long, not counting
+ * the NUL terminator.
  *
  * \since 3.0.0
  */
@@ -267,16 +268,20 @@ extern "C" {
  *          checks a filter's get_config output.  Free the result with
  *          H5Zconfig_close().
  *
- *          \p params is the body of a TOML inline table, such as
- *          "level = 6, mode = \"fast\"".  Float literals use '.' as the
+ *          \p params is the body of a TOML v1.1.0 inline table, such as
+ *          "level = 6, mode = \"fast\"".  Integers, floats, booleans and
+ *          strings can be read with the H5Zconfig_get_*() functions; arrays
+ *          and dates parse but have no accessor.  Float literals use '.' as the
  *          decimal separator whatever the application's LC_NUMERIC locale.
+ *          A '#' starts a comment that runs to the end of the line, which in
+ *          a one-line string drops every parameter after it.
  *          Parsing fails if:
- *          - the string is not valid TOML, or opens with '{' without a
- *            closing '}';
+ *          - the string is not valid TOML (including invalid UTF-8), or its
+ *            outer braces are unbalanced or doubled;
  *          - it is longer than #H5Z_CONFIG_STRING_MAX bytes, or has more
  *            than #H5Z_CONFIG_MAX_PARAMS leaf keys (keys in nested tables
  *            count individually; an array or empty table counts as one);
- *          - a quoted key contains '.' or NUL (use a nested table or dotted
+ *          - a quoted key is empty or contains '.' or NUL (use a nested table or dotted
  *            key instead), or a string value contains NUL.
  *
  * \since 3.0.0
@@ -292,8 +297,8 @@ H5_DLL H5Z_config_t *H5Zconfig_parse(const char *params);
  *
  * \return \herr_t
  *
- * \details Do not call this on the config passed to a set_config callback;
- *          the library owns that one.
+ * \details Fails, without freeing anything, on the config passed to a
+ *          set_config callback; the library owns that one.
  *
  * \since 3.0.0
  */
@@ -312,7 +317,9 @@ H5_DLL herr_t H5Zconfig_close(H5Z_config_t *config);
  * \details Fails if \p config contains a key that is not in \p known_keys.
  *          Nested keys are matched by dotted path, so "a = {b = 1}" and
  *          "a.b = 1" both match "a.b".  An empty table, "a = {}", is
- *          matched as "a".  Paths longer than 255 characters are rejected.
+ *          matched as "a".  An array is matched by its own key; keys of
+ *          tables inside it are not checked.  Paths longer than #H5Z_CONFIG_MAX_KEY_PATH
+ *          bytes are rejected.
  *
  * \since 3.0.0
  */
@@ -343,8 +350,9 @@ H5_DLL htri_t H5Zconfig_has_key(const H5Z_config_t *config, const char *key);
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
- * \details Accepts decimal, 0x (hex), 0o (octal) and 0b (binary) integers
- *          with optional sign and TOML underscore digit separators.  Returns
+ * \details Accepts decimal integers with an optional sign, and unsigned
+ *          0x (hex), 0o (octal) and 0b (binary) integers, all with optional
+ *          underscore digit separators.  Returns
  *          negative (H5E_BADVALUE) if the value is not a TOML integer.
  *
  * \since 3.0.0
@@ -362,8 +370,10 @@ H5_DLL htri_t H5Zconfig_get_int(const H5Z_config_t *config, const char *key, int
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
- * \details Returns negative (H5E_BADVALUE) if the value is not a TOML float,
- *          or is inf or nan.
+ * \details Also accepts a TOML integer, so "rate = 8" and "rate = 8.0" are
+ *          equivalent, if its magnitude is at most 2^53 (the range in which
+ *          a double holds every integer exactly).  Returns negative
+ *          (H5E_BADVALUE) for a larger integer, any other type, inf or nan.
  *
  * \since 3.0.0
  */
@@ -396,16 +406,13 @@ H5_DLL htri_t H5Zconfig_get_bool(const H5Z_config_t *config, const char *key, bo
  * \param[in]     key       Key to search for (case-sensitive; a dotted path is allowed)
  * \param[out]    buf       Buffer for the unquoted string, or NULL for a size query
  * \param[in,out] buf_size  On entry, capacity of \p buf; on return, the string
- *                          length excluding the NUL.  May be NULL when \p buf is NULL.
+ *                          length excluding the NUL.  Must not be NULL.
  *
  * \return Positive if found, 0 if not found, negative on error.
  *
  * \details Returns negative (H5E_BADVALUE) if the value is not a TOML string.
  *          If \p buf is too small, returns negative and pushes H5E_OVERFLOW;
- *          \p buf_size still receives the length, and \p buf holds a
- *          truncated, NUL-terminated copy when its capacity is at least 1.
- *          With both \p buf and \p buf_size NULL, only checks that the key
- *          is a string.
+ *          \p buf_size still receives the length and \p buf is unchanged.
  *
  * \since 3.0.0
  */
