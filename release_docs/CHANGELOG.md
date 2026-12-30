@@ -38,6 +38,10 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 # ⚠️ Breaking Changes
 
+### The internal C interfaces of the Fortran modules are now private
+
+   `USE HDF5` made the undocumented interfaces that the Fortran wrappers use to call C, such as `h5dread_f_c`, `h5pset_c` and `H5Gget_info`, available to applications. They are now private. Programs that called them must use the documented `_f` routines, such as `h5dread_f`, `h5pset_f` and `h5gget_info_f`, or declare their own interfaces to the C functions.
+
 # 🪦 Deprecations
 
 # 🚀 New Features & Improvements

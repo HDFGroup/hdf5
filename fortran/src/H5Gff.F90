@@ -55,6 +55,10 @@ MODULE H5G
   END TYPE H5G_info_t
 
 #ifndef H5_DOXYGEN
+  PRIVATE H5Gget_info, H5Gget_info_async
+  PRIVATE H5Gget_info_by_idx, H5Gget_info_by_idx_async
+  PRIVATE H5Gget_info_by_name, H5Gget_info_by_name_async
+
   INTERFACE H5Gget_info_f
      MODULE PROCEDURE h5Gget_info_f90
      MODULE PROCEDURE h5Gget_info_f03

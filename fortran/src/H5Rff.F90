@@ -70,6 +70,7 @@ MODULE H5R
   PRIVATE h5rcreate_object_deprec_f, h5rcreate_region_deprec_f, h5rcreate_ptr_f
   PRIVATE h5rdereference_object_f, h5rdereference_region_f, h5rdereference_ptr_f
   PRIVATE h5rget_name_object_f, h5rget_name_region_f, h5rget_name_ptr_f
+  PRIVATE h5rget_name_ptr_c, h5rdereference_ptr_c, h5rcreate_ptr_c, h5rget_region_ptr_c
 
 !> @brief hdset_reg_ref_t_f03 C compatible reference
   TYPE :: hdset_reg_ref_t_f03

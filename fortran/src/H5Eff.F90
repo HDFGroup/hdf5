@@ -56,6 +56,8 @@ MODULE H5E
      TYPE(C_PTR)    :: desc      !< Optional supplied description
   END TYPE h5e_error_t
 
+  PRIVATE h5eprint_c
+
   INTERFACE h5eprint_f
      MODULE PROCEDURE h5eprint1_f
      MODULE PROCEDURE h5eprint2_f
