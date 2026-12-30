@@ -207,19 +207,27 @@
         "HDF5_ENABLE_PLUGIN_SUPPORT": "ON",
         "H5PL_ALLOW_EXTERNAL_SUPPORT": {
           "type": "STRING",
-          "value": "TGZ"
+          "value": "GIT"
         },
         "HDF5_FILTER_PLUGINS_PACKAGE_NAME": {
           "type": "STRING",
           "value": "h5pl"
         },
+        "HDF5_FILTER_PLUGINS_GIT_URL": {
+          "type": "STRING",
+          "value": "https://github.com/HDFGroup/hdf5_plugins.git"
+        },
+        "HDF5_FILTER_PLUGINS_GIT_TAG": {
+          "type": "STRING",
+          "value": "release/2_3_2"
+        },
         "HDF5_FILTER_PLUGINS_TGZ_ORIGPATH": {
           "type": "STRING",
-          "value": "https://github.com/HDFGroup/hdf5_plugins/releases/download/snapshot"
+          "value": "https://github.com/HDFGroup/hdf5_plugins/releases/download/2.3.2"
         },
         "HDF5_FILTER_PLUGINS_TGZ_NAME": {
           "type": "STRING",
-          "value": "hdf5_plugins-master.tar.gz"
+          "value": "hdf5_plugins-2.3.2.tar.gz"
         },
         "HDF_ENABLE_BLOSC_ZLIB_SUPPORT": "OFF",
         "BLOSC_ZLIB_USE_EXTERNAL": "0"
