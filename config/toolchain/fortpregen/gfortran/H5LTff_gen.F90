@@ -31,6 +31,8 @@ MODULE H5LT
   USE h5fortran_types
   USE H5LT_CONST
   IMPLICIT NONE
+  PRIVATE :: h5ltreal_kind_to_type, h5ltreal_conv_ok, h5ltmake_dataset_conv, &
+       h5ltread_dataset_real, h5ltread_dataset_ptr
   INTERFACE h5ltmake_dataset_f
      MODULE PROCEDURE h5ltmake_dataset_real_kind_4_rank_0
      MODULE PROCEDURE h5ltmake_dataset_real_kind_4_rank_1

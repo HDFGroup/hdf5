@@ -125,6 +125,9 @@ PROGRAM H5HL_buildiface
   WRITE(11,'(A)') '  USE h5fortran_types'
   WRITE(11,'(A)') '  USE H5LT_CONST'
   WRITE(11,'(A)') '  IMPLICIT NONE'
+  ! Internal procedures of H5LT_CONST
+  WRITE(11,'(A)') "  PRIVATE :: h5ltreal_kind_to_type, h5ltreal_conv_ok, h5ltmake_dataset_conv, &"
+  WRITE(11,'(A)') "       h5ltread_dataset_real, h5ltread_dataset_ptr"
 !***************
 ! H5LT INTERFACES
 !***************
