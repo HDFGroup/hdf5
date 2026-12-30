@@ -60,6 +60,7 @@ static const char *FILENAME[] = {"sec2_file",            /*0*/
                                  "splitter.log",         /*13*/
                                  "ctl_file",             /*14*/
                                  "ctl_splitter_wo_file", /*15*/
+                                 "multi_ext_file",       /*16*/
                                  NULL};
 
 #define LOG_FILENAME "log_vfd_out.log"
@@ -1882,6 +1883,496 @@ error:
 
     return FAIL;
 } /* end test_multi_compat() */
+
+/* Address space layout for test_multi_super_ext() */
+#define MULTI_EXT_REGION     (HADDR_MAX / 8)
+#define MULTI_EXT_OHDR_ADDR  (5 * MULTI_EXT_REGION)
+#define MULTI_EXT_SMALL_SIZE 1024
+#define MULTI_EXT_USERBLOCK  4096
+
+/* Layout of a version 3 superblock with 8-byte addresses */
+#define MULTI_EXT_SBLOCK_SIZE     48
+#define MULTI_EXT_SBLOCK_EXT_OFF  20
+#define MULTI_EXT_SBLOCK_EOF_OFF  28
+#define MULTI_EXT_SBLOCK_CSUM_OFF 44
+
+/*-------------------------------------------------------------------------
+ * Function:    multi_ext_fapl
+ *
+ * Purpose:     Helper for test_multi_super_ext(). Creates a MULTI fapl
+ *              with a separate member file for each type of data.
+ *
+ *              The low bound determines the superblock version. Only
+ *              version 2 and later superblocks have an extension.
+ *
+ * Return:      Success:        FAPL ID
+ *              Failure:        H5I_INVALID_HID
+ *
+ *-------------------------------------------------------------------------
+ */
+static hid_t
+multi_ext_fapl(H5F_libver_t low, haddr_t btree_addr, haddr_t draw_addr, haddr_t ohdr_addr)
+{
+    static const char *memb_name[H5FD_MEM_NTYPES] = {"%s-X.h5", "%s-s.h5", "%s-b.h5", "%s-r.h5",
+                                                     "%s-g.h5", "%s-l.h5", "%s-o.h5"};
+    hid_t              fapl                       = H5I_INVALID_HID;
+    H5FD_mem_t         mt, memb_map[H5FD_MEM_NTYPES];
+    hid_t              memb_fapl[H5FD_MEM_NTYPES];
+    haddr_t            memb_addr[H5FD_MEM_NTYPES];
+
+    for (mt = H5FD_MEM_DEFAULT; mt < H5FD_MEM_NTYPES; mt++) {
+        memb_map[mt]  = mt;
+        memb_fapl[mt] = H5P_DEFAULT;
+    }
+    memb_addr[H5FD_MEM_DEFAULT] = 0;
+    memb_addr[H5FD_MEM_SUPER]   = 0;
+    memb_addr[H5FD_MEM_BTREE]   = btree_addr;
+    memb_addr[H5FD_MEM_DRAW]    = draw_addr;
+    memb_addr[H5FD_MEM_GHEAP]   = 3 * MULTI_EXT_REGION;
+    memb_addr[H5FD_MEM_LHEAP]   = 4 * MULTI_EXT_REGION;
+    memb_addr[H5FD_MEM_OHDR]    = ohdr_addr;
+
+    if ((fapl = H5Pcreate(H5P_FILE_ACCESS)) < 0)
+        TEST_ERROR;
+    if (H5Pset_fapl_multi(fapl, memb_map, memb_fapl, memb_name, memb_addr, true) < 0)
+        TEST_ERROR;
+    if (H5Pset_libver_bounds(fapl, low, H5F_LIBVER_LATEST) < 0)
+        TEST_ERROR;
+
+    return fapl;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+
+    return H5I_INVALID_HID;
+} /* end multi_ext_fapl() */
+
+/*-------------------------------------------------------------------------
+ * Function:    multi_ext_create
+ *
+ * Purpose:     Helper for test_multi_super_ext(). Creates an empty file.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+multi_ext_create(const char *filename, hid_t fcpl, hid_t fapl)
+{
+    hid_t fid = H5I_INVALID_HID;
+
+    if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, fcpl, fapl)) < 0)
+        TEST_ERROR;
+    if (H5Fclose(fid) < 0)
+        TEST_ERROR;
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+
+    return FAIL;
+} /* end multi_ext_create() */
+
+/*-------------------------------------------------------------------------
+ * Function:    multi_ext_check_open
+ *
+ * Purpose:     Helper for test_multi_super_ext(). Checks that a file can
+ *              or can't be opened, both read-only and read-write.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+multi_ext_check_open(const char *filename, hid_t fapl, bool should_open)
+{
+    const unsigned flags[] = {H5F_ACC_RDONLY, H5F_ACC_RDWR};
+    hid_t          fid     = H5I_INVALID_HID;
+    size_t         u;
+
+    for (u = 0; u < NELMTS(flags); u++) {
+        if (should_open) {
+            if ((fid = H5Fopen(filename, flags[u], fapl)) < 0)
+                TEST_ERROR;
+            if (H5Fclose(fid) < 0)
+                TEST_ERROR;
+        }
+        else {
+            H5E_BEGIN_TRY
+            {
+                fid = H5Fopen(filename, flags[u], fapl);
+            }
+            H5E_END_TRY
+            if (fid >= 0)
+                FAIL_PUTS_ERROR("    H5Fopen() should have failed");
+        }
+    }
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+
+    return FAIL;
+} /* end multi_ext_check_open() */
+
+/*-------------------------------------------------------------------------
+ * Function:    multi_ext_set_sblock_addr
+ *
+ * Purpose:     Helper for test_multi_super_ext(). Changes an address in a
+ *              version 3 superblock and updates the checksum.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+multi_ext_set_sblock_addr(const char *super_name, HDoff_t sblock_off, size_t field_off, haddr_t addr)
+{
+    int      fd = -1;
+    uint8_t  sblock[MULTI_EXT_SBLOCK_SIZE];
+    uint8_t *p;
+
+    if ((fd = HDopen(super_name, O_RDWR)) < 0)
+        TEST_ERROR;
+    if (HDlseek(fd, sblock_off, SEEK_SET) < 0)
+        TEST_ERROR;
+    if (HDread(fd, sblock, sizeof(sblock)) != (h5_posix_io_ret_t)sizeof(sblock))
+        TEST_ERROR;
+
+    /* Check that the superblock has the expected version and address size */
+    if (sblock[8] != HDF5_SUPERBLOCK_VERSION_3 || sblock[9] != 8)
+        TEST_ERROR;
+
+    p = sblock + field_off;
+    UINT64ENCODE(p, addr);
+    p = sblock + MULTI_EXT_SBLOCK_CSUM_OFF;
+    UINT32ENCODE(p, H5_checksum_metadata(sblock, MULTI_EXT_SBLOCK_CSUM_OFF, 0));
+
+    if (HDlseek(fd, sblock_off, SEEK_SET) < 0)
+        TEST_ERROR;
+    if (HDwrite(fd, sblock, sizeof(sblock)) != (h5_posix_io_ret_t)sizeof(sblock))
+        TEST_ERROR;
+    if (HDclose(fd) < 0) {
+        fd = -1;
+        TEST_ERROR;
+    }
+
+    return SUCCEED;
+
+error:
+    if (fd >= 0)
+        HDclose(fd);
+
+    return FAIL;
+} /* end multi_ext_set_sblock_addr() */
+
+/*-------------------------------------------------------------------------
+ * Function:    multi_ext_set_size
+ *
+ * Purpose:     Helper for test_multi_super_ext(). Changes the size of a
+ *              member file.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+multi_ext_set_size(const char *name, HDoff_t size)
+{
+    int fd = -1;
+
+    if ((fd = HDopen(name, O_RDWR)) < 0)
+        TEST_ERROR;
+    if (HDftruncate(fd, size) != 0)
+        TEST_ERROR;
+    if (HDclose(fd) < 0) {
+        fd = -1;
+        TEST_ERROR;
+    }
+
+    return SUCCEED;
+
+error:
+    if (fd >= 0)
+        HDclose(fd);
+
+    return FAIL;
+} /* end multi_ext_set_size() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_multi_super_ext
+ *
+ * Purpose:     Tests opening files with the MULTI driver when the address
+ *              ranges of the member files are small, don't match the ones
+ *              in the file, or when the file is damaged. The superblock
+ *              extension has to be read before the address ranges stored
+ *              in the file are known.
+ *
+ *              Valid files must open and the others must fail cleanly.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_multi_super_ext(void)
+{
+    hid_t     fapl       = H5I_INVALID_HID;
+    hid_t     wrong_fapl = H5I_INVALID_HID;
+    hid_t     fcpl       = H5I_INVALID_HID;
+    char      filename[1024];
+    char      super_name[1024 + 16];
+    char      ohdr_name[1024 + 16];
+    h5_stat_t sb;
+    size_t    u;
+    /* Bad superblock extension addresses: in the wrong member file, past the
+     * end of the right one, and close enough to the maximum to overflow
+     */
+    const haddr_t bad_ext_addrs[] = {2 * MULTI_EXT_REGION, MULTI_EXT_OHDR_ADDR + MULTI_EXT_REGION / 2,
+                                     HADDR_UNDEF - 100};
+
+    TESTING("MULTI file driver address checks when opening files");
+
+    /*
+     * Valid file with a small address range for object headers, made by
+     * putting the raw data right after it
+     */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION,
+                               MULTI_EXT_OHDR_ADDR + MULTI_EXT_SMALL_SIZE, MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    h5_fixname(FILENAME[16], fapl, filename, sizeof(filename));
+    snprintf(super_name, sizeof(super_name), "%s-s.h5", filename);
+    snprintf(ohdr_name, sizeof(ohdr_name), "%s-o.h5", filename);
+
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+
+    /* The file is only valid if the object headers fit in their range */
+    memset(&sb, 0, sizeof(sb));
+    if (HDstat(ohdr_name, &sb) < 0)
+        TEST_ERROR;
+    if (sb.st_size == 0 || sb.st_size >= MULTI_EXT_SMALL_SIZE)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    /* Extra space at the end of the member file doesn't matter, even if it
+     * goes past the end of the address range
+     */
+    if (multi_ext_set_size(ohdr_name, 4 * MULTI_EXT_SMALL_SIZE) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /* Valid file with object headers that exactly fill their address range */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, MULTI_EXT_OHDR_ADDR + (haddr_t)sb.st_size,
+                               MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /*
+     * Valid file with a user block. The object headers start one user block
+     * after the superblock, so the relative address of the extension is less
+     * than the absolute EOF stored in the superblock.
+     */
+    if ((fcpl = H5Pcreate(H5P_FILE_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_userblock(fcpl, MULTI_EXT_USERBLOCK) < 0)
+        TEST_ERROR;
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               2 * MULTI_EXT_USERBLOCK)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, fcpl, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    /* Stored EOF that is inside the user block */
+    if (multi_ext_create(filename, fcpl, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_set_sblock_addr(super_name, MULTI_EXT_USERBLOCK, MULTI_EXT_SBLOCK_EOF_OFF,
+                                  MULTI_EXT_USERBLOCK - 1) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fcpl) < 0)
+        TEST_ERROR;
+
+    /*
+     * Valid file where the superblock exactly fills its address range, so the
+     * extension is located exactly at the stored EOF
+     */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               MULTI_EXT_SBLOCK_SIZE)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /*
+     * File with large address ranges, opened with object headers in a range
+     * that is too low and then one that is too high
+     */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if ((wrong_fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_OHDR_ADDR, 2 * MULTI_EXT_REGION,
+                                     MULTI_EXT_REGION)) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, wrong_fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(wrong_fapl) < 0)
+        TEST_ERROR;
+    if ((wrong_fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                                     6 * MULTI_EXT_REGION)) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, wrong_fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(wrong_fapl) < 0)
+        TEST_ERROR;
+
+    /* Ranges in the fapl that are too small for the superblock and then for the
+     * superblock extension. The file must open, since both are still found at the
+     * right addresses, and the addresses stored in the file are then used instead
+     * of the ones in the fapl.
+     */
+    if ((wrong_fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_SBLOCK_SIZE - 8, 2 * MULTI_EXT_REGION,
+                                     MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, wrong_fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(wrong_fapl) < 0)
+        TEST_ERROR;
+
+    if ((wrong_fapl = multi_ext_fapl(H5F_LIBVER_LATEST, MULTI_EXT_REGION, MULTI_EXT_OHDR_ADDR + 64,
+                                     MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, wrong_fapl, true) < 0)
+        TEST_ERROR;
+    if (H5Pclose(wrong_fapl) < 0)
+        TEST_ERROR;
+
+    /* The file must still be good, since the next tests damage it on purpose */
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    /* Bad superblock extension addresses */
+    for (u = 0; u < NELMTS(bad_ext_addrs); u++) {
+        if (multi_ext_set_sblock_addr(super_name, 0, MULTI_EXT_SBLOCK_EXT_OFF, bad_ext_addrs[u]) < 0)
+            TEST_ERROR;
+        if (multi_ext_check_open(filename, fapl, false) < 0)
+            TEST_ERROR;
+    }
+
+    /* Stored EOF that is past the address range for the superblock. This isn't an
+     * error, since the member EOAs come from the driver info.
+     */
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_set_sblock_addr(super_name, 0, MULTI_EXT_SBLOCK_EOF_OFF, MULTI_EXT_REGION + 8) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    /* Empty and then missing object header file. The driver lets member files
+     * be missing when the file is opened read-only.
+     */
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_set_size(ohdr_name, 0) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, false) < 0)
+        TEST_ERROR;
+    if (HDremove(ohdr_name) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, false) < 0)
+        TEST_ERROR;
+
+    /* Empty object header file when there is a user block. The EOF of the member
+     * is less than the base address, so the relative EOF wraps.
+     */
+    if ((fcpl = H5Pcreate(H5P_FILE_CREATE)) < 0)
+        TEST_ERROR;
+    if (H5Pset_userblock(fcpl, MULTI_EXT_USERBLOCK) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, fcpl, fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+    if (multi_ext_set_size(ohdr_name, 0) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fcpl) < 0)
+        TEST_ERROR;
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    /*
+     * File with a version 0 superblock, opened with an address range that is
+     * too small for the superblock
+     */
+    if ((fapl = multi_ext_fapl(H5F_LIBVER_EARLIEST, MULTI_EXT_REGION, 2 * MULTI_EXT_REGION,
+                               MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_create(filename, H5P_DEFAULT, fapl) < 0)
+        TEST_ERROR;
+    if ((wrong_fapl = multi_ext_fapl(H5F_LIBVER_EARLIEST, 64, 2 * MULTI_EXT_REGION, MULTI_EXT_OHDR_ADDR)) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, wrong_fapl, false) < 0)
+        TEST_ERROR;
+    if (H5Pclose(wrong_fapl) < 0)
+        TEST_ERROR;
+    if (multi_ext_check_open(filename, fapl, true) < 0)
+        TEST_ERROR;
+
+    h5_delete_test_file(FILENAME[16], fapl);
+    if (H5Pclose(fapl) < 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(fcpl);
+        H5Pclose(wrong_fapl);
+        H5Pclose(fapl);
+    }
+    H5E_END_TRY
+
+    return FAIL;
+} /* end test_multi_super_ext() */
 
 /*-------------------------------------------------------------------------
  * Function:    test_log
@@ -5907,6 +6398,7 @@ main(void)
     nerrors += test_family_member_fapl() < 0 ? 1 : 0;
     nerrors += test_multi() < 0 ? 1 : 0;
     nerrors += test_multi_compat() < 0 ? 1 : 0;
+    nerrors += test_multi_super_ext() < 0 ? 1 : 0;
     nerrors += test_log() < 0 ? 1 : 0;
     nerrors += test_stdio() < 0 ? 1 : 0;
     nerrors += test_windows() < 0 ? 1 : 0;
