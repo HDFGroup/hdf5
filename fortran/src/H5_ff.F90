@@ -115,7 +115,7 @@ MODULE H5LIB
   !
   ! H5O flags declaration
   !
-  INTEGER, PARAMETER :: H5O_FLAGS_LEN = 33
+  INTEGER, PARAMETER :: H5O_FLAGS_LEN = 34
   INTEGER, DIMENSION(1:H5O_FLAGS_LEN) :: H5O_flags
   !
   ! H5P flags declaration
@@ -611,8 +611,9 @@ CONTAINS
     H5O_INFO_BASIC_F               = h5o_flags(29)
     H5O_INFO_TIME_F                = h5o_flags(30)
     H5O_INFO_NUM_ATTRS_F           = h5o_flags(31)
-    H5O_INFO_HDR_F                 = h5o_flags(32)
-    H5O_INFO_META_SIZE_F           = h5o_flags(33)
+    H5O_NATIVE_INFO_ALL_F          = h5o_flags(32)
+    H5O_INFO_HDR_F                 = h5o_flags(33)
+    H5O_INFO_META_SIZE_F           = h5o_flags(34)
     !
     ! H5P flags
     !
