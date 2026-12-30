@@ -102,7 +102,10 @@ public website.
         (e.g., `hdf5_plugins-2.3.1.tar.gz` for an HDF5 2.3.1 release)
     - Commit changes
 4. If the release branch was created from an existing tag (such as a patch release to a previous
-   major or minor release), clear `CHANGELOG.md` of any existing entries
+   major or minor release), clear `CHANGELOG.md` of any existing entries: delete the fragments under
+   `release_docs/changes` that were already released, and restore the placeholder line from `develop`
+   between the `towncrier release notes start` and `end` markers. Keep `release_docs/changes/README.md`
+   and the markers.
 5. Open a PR to the `hdf5_<version>` branch or commit the changes directly
 
 ### 4. Prepare HDF5 plugins release branch (Release Manager)
@@ -176,6 +179,12 @@ public website.
     - For each previously authored KNOWN ISSUE in the [CHANGELOG.md][u1], if the issue has been
       resolved or can no longer be confirmed, remove the issue from the [CHANGELOG.md][u1]
     - Document any new known issues at the top of the list
+    - The entries in the Breaking Changes, Deprecations, New Features & Improvements, Bug Fixes and
+      Support for new platforms sections are assembled by [towncrier](https://towncrier.readthedocs.io/)
+      from the fragments in [release_docs/changes][u12]. Correct an entry by editing its fragment, not
+      `CHANGELOG.md`. Review the entries in the `CHANGELOG.md` of the latest snapshot tarball, or locally
+      with `towncrier build --config release_docs/towncrier.toml --draft --version X.Y.Z`. The
+      Executive Summary, Platforms Tested and Known Problems sections are edited directly.
 9. Review and update, if needed, the [README][u2] and [LICENSE][u3] files.
 10. Review and update all INSTALL_* files in [docs][u4], if needed.
     - [INSTALL][u5] should be general info and not require extensive changes
@@ -187,6 +196,8 @@ public website.
     - "Release version tag" - `<version>` (e.g., `2.3.1`)
     - Check the box for "Deploy artifacts to Maven repository"
     - Defaults for the remaining inputs
+    - The workflow assembles `CHANGELOG.md` from the fragments and commits it to the release branch
+      before building the release tarballs
 2. Check the release workflow annotations for errors after it has finished
 
 ### 11. Test HDF5 draft release assets (Test Automation Team | Release Manager | Project Leads)
@@ -221,7 +232,14 @@ public website.
 4. Run the `daily-schedule.yml` workflow to update the online documentation
 5. Update the `release_docs/HISTORY-XXX.md` file in HDF5 develop with the contents of the
    release's [CHANGELOG.md][u1]
-6. Clear the HDF5 develop [CHANGELOG.md][u1] if needed
+6. Delete the released fragments from HDF5 develop through a pull request with the `skip-changelog`
+   label, so they are not listed again in the next release, and update the version number and
+   hand-written sections of the [CHANGELOG.md][u1] if needed. Fragments backported to the release
+   branch have the same names as in develop and are deleted too.
+    - `$ git fetch origin`
+    - `$ git checkout -b remove-X.Y.Z-fragments origin/develop`
+    - `$ git ls-tree -r --name-only origin/hdf5_X_Y_Z -- release_docs/changes | grep -v '/README.md$' | xargs -r git rm --ignore-unmatch`
+    - `$ git commit -m "Remove the changelog fragments released in X.Y.Z"`
 7. Publish any security advisories fixed
 8. Update the Linux packages in the [`isv:HDFGroup`](https://build.opensuse.org/project/show/isv:HDFGroup)
    project on the openSUSE Build Service.
@@ -254,3 +272,4 @@ public website.
 [u9]: https://github.com/HDFGroup/hdf5/blob/develop/src/H5public.h
 [u10]: https://support.hdfgroup.org/documentation/hdf5/latest/api-compat-macros.html
 [u11]: https://github.com/HDFGroup/hdf5/wiki/HDF5-Version-Numbers-and-Branch-Strategy
+[u12]: https://github.com/HDFGroup/hdf5/blob/develop/release_docs/changes/README.md

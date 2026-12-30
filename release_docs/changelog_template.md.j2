@@ -1,0 +1,15 @@
+{#- towncrier template for release_docs/CHANGELOG.md: type headings, then
+    component headings, then the fragments as written. Every type heading is
+    written even when it has no entries. See release_docs/towncrier.toml. -#}
+{% for type, definition in definitions.items() %}
+# {{ definition.name }}
+{% for section_name, categories in sections.items() if type in categories %}
+
+## {{ section_name }}
+{% for text, issues in categories[type].items() %}
+
+{{ text }}
+{% endfor %}
+{% endfor %}
+
+{% endfor %}
