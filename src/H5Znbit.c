@@ -51,6 +51,7 @@ static herr_t H5Z__set_parms_compound(const H5T_t *type, unsigned *cd_values_ind
                                       bool *need_not_compress);
 
 static void   H5Z__nbit_next_byte(size_t *j, size_t *buf_len);
+static herr_t H5Z__nbit_check_atomic(const parms_atomic *p);
 static herr_t H5Z__nbit_decompress_one_byte(unsigned char *data, size_t data_offset, unsigned k,
                                             unsigned begin_i, unsigned end_i, const unsigned char *buffer,
                                             size_t buffer_size, size_t *j, size_t *buf_len,
@@ -1055,6 +1056,47 @@ H5Z__nbit_next_byte(size_t *j, size_t *buf_len)
     *buf_len = 8 * sizeof(unsigned char);
 }
 
+/*-------------------------------------------------------------------------
+ * Function:    H5Z__nbit_check_atomic
+ *
+ * Purpose:     Validates the description of an atomic datatype taken from
+ *              the filter's parameters before it is used to decompress.
+ *              The parameters are stored in the file, so they can hold any
+ *              32-bit values.
+ *
+ *              The significant bits must lie within the datatype: the
+ *              offset is compared against the room left after the precision
+ *              rather than adding the two, since that sum can wrap and make
+ *              an offset near UINT_MAX look valid.  The byte indices derived
+ *              from a wrapped sum lie outside the element.
+ *
+ * Return:      Non-negative on success/Negative on failure
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5Z__nbit_check_atomic(const parms_atomic *p)
+{
+    herr_t ret_value = SUCCEED; /* Return value */
+
+    FUNC_ENTER_PACKAGE
+
+    assert(p);
+
+    /* The size is used as a divisor and its width in bits must fit in an unsigned */
+    if (p->size == 0 || p->size > UINT_MAX / 8)
+        HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype size");
+
+    if (p->precision == 0 || p->precision > p->size * 8 || p->offset > p->size * 8 - p->precision)
+        HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype precision/offset");
+
+    if (p->order != H5Z_NBIT_ORDER_LE && p->order != H5Z_NBIT_ORDER_BE)
+        HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype byte order");
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5Z__nbit_check_atomic() */
+
 static herr_t
 H5Z__nbit_decompress_one_byte(unsigned char *data, size_t data_offset, unsigned k, unsigned begin_i,
                               unsigned end_i, const unsigned char *buffer, size_t buffer_size, size_t *j,
@@ -1222,9 +1264,9 @@ H5Z__nbit_decompress_one_array(unsigned char *data, size_t data_offset, unsigned
             p.precision = parms[(*parms_index)++];
             p.offset    = parms[(*parms_index)++];
 
-            /* Check values of precision and offset */
-            if (p.precision > p.size * 8 || (p.precision + p.offset) > p.size * 8)
-                HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype precision/offset");
+            /* Check the datatype description before it drives the bit copy */
+            if (H5Z__nbit_check_atomic(&p) < 0)
+                HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid atomic datatype parameters");
 
             n = total_size / p.size;
             for (i = 0; i < n; i++)
@@ -1335,9 +1377,9 @@ H5Z__nbit_decompress_one_compound(unsigned char *data, size_t data_offset, unsig
                 p.precision = parms[(*parms_index)++];
                 p.offset    = parms[(*parms_index)++];
 
-                /* Check values of precision and offset */
-                if (p.precision > p.size * 8 || (p.precision + p.offset) > p.size * 8)
-                    HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype precision/offset");
+                /* Check the datatype description before it drives the bit copy */
+                if (H5Z__nbit_check_atomic(&p) < 0)
+                    HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid atomic datatype parameters");
 
                 if (H5Z__nbit_decompress_one_atomic(data, data_offset + member_offset, buffer, buffer_size, j,
                                                     buf_len, &p) < 0)
@@ -1411,9 +1453,9 @@ H5Z__nbit_decompress(unsigned char *data, unsigned d_nelmts, unsigned char *buff
             p.precision = parms[6];
             p.offset    = parms[7];
 
-            /* Check values of precision and offset */
-            if (p.precision > p.size * 8 || (p.precision + p.offset) > p.size * 8)
-                HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid datatype precision/offset");
+            /* Check the datatype description before it drives the bit copy */
+            if (H5Z__nbit_check_atomic(&p) < 0)
+                HGOTO_ERROR(H5E_PLINE, H5E_BADTYPE, FAIL, "invalid atomic datatype parameters");
 
             for (i = 0; i < d_nelmts; i++)
                 if (H5Z__nbit_decompress_one_atomic(data, i * (size_t)p.size, buffer, buffer_size, &j,
