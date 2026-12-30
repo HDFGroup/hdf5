@@ -542,6 +542,27 @@ verify_filters(hid_t pid, hid_t tid, int nfilters, filter_info_t *filter)
         if (filtn != filter[i].filtn)
             return 0;
 
+        /* the filter chose the client data values, so compare the string instead */
+        if (filter[i].params_str) {
+            size_t params_len = 0;
+            char  *params;
+            bool   same;
+
+            if (H5Pget_filter_params_by_idx(pid, (unsigned)i, NULL, 0, &params_len) < 0)
+                return -1;
+            if (NULL == (params = (char *)malloc(params_len + 1)))
+                return -1;
+            if (H5Pget_filter_params_by_idx(pid, (unsigned)i, params, params_len + 1, &params_len) < 0) {
+                free(params);
+                return -1;
+            }
+            same = strcmp(params, filter[i].params_str) == 0;
+            free(params);
+            if (!same)
+                return 0;
+            continue;
+        }
+
         /* compare client data values. some filters do return local values */
         switch (filtn) {
             case H5Z_FILTER_NONE:

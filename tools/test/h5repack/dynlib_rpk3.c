@@ -12,11 +12,12 @@
 /*
  * Purpose:    Tests h5repack's "-f UD=<id>,<flags>,<key>=<value>,..." string-based
  *             filter configuration form.  This is an H5Z_class4_t plugin
- *             whose set_config parses "mode=rate,rate=<N>" into cd_values, and
+ *             whose set_config parses mode="rate",rate=<N> into cd_values, and
  *             whose get_config reconstructs the same string for h5dump -p's
  *             PARAMS_STRING output.
  */
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -25,8 +26,8 @@
 #define H5Z_FILTER_DYNLIB3 261
 
 static size_t H5Z_filter_dynlib3(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                                 const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled,
-                                 size_t ndims, size_t nbytes, size_t *buf_size, void **buf);
+                                 const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims,
+                                 const hsize_t *scaled, size_t nbytes, size_t *buf_size, void **buf);
 static herr_t H5Z_dynlib3_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelmts,
                                      unsigned cd_values[], size_t cd_values_size);
 static herr_t H5Z_dynlib3_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], char *buf,
@@ -61,9 +62,10 @@ H5PLget_plugin_info(void)
 /*-------------------------------------------------------------------------
  * Function:    H5Z_dynlib3_set_config
  *
- * Purpose:     Parses "mode=rate,rate=<float>" into a single cd_value that
- *              encodes the rate to one decimal place (rate=3.5 -> 35), so
- *              that H5Z_dynlib3_get_config() can reconstruct it exactly.
+ * Purpose:     Stores the "rate" of mode="rate",rate=<float> in two
+ *              cd_values, the low and then the high 32 bits of the double.
+ *              No precision is lost, and the split does not depend on the
+ *              byte order of the machine.
  *
  * Return:      Success:    0
  *              Failure:    -1
@@ -73,23 +75,26 @@ static herr_t
 H5Z_dynlib3_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_nelmts, unsigned cd_values[],
                        size_t cd_values_size)
 {
-    double rate = 0.0;
+    double   rate = 0.0;
+    uint64_t bits;
 
     (void)flags;
 
-    *cd_nelmts = 1;
+    *cd_nelmts = 2;
 
     /* Size-query pass: report how many cd_values slots are needed. */
     if (cd_values == NULL)
         return 0;
 
-    if (cd_values_size < 1)
+    if (cd_values_size < 2)
         return -1;
 
     if (H5Zconfig_get_double(config, "rate", &rate) <= 0)
         return -1;
 
-    cd_values[0] = (unsigned)(rate * 10.0 + 0.5);
+    memcpy(&bits, &rate, sizeof(bits));
+    cd_values[0] = (unsigned)(bits & 0xffffffffU);
+    cd_values[1] = (unsigned)(bits >> 32);
 
     return 0;
 } /* end H5Z_dynlib3_set_config() */
@@ -97,7 +102,8 @@ H5Z_dynlib3_set_config(const H5Z_config_t *config, unsigned *flags, size_t *cd_n
 /*-------------------------------------------------------------------------
  * Function:    H5Z_dynlib3_get_config
  *
- * Purpose:     Reconstructs "mode=rate,rate=<float>" from cd_values[0].
+ * Purpose:     Rebuilds mode="rate",rate=<float> from the two cd_values.
+ *              17 significant digits are enough to read back the same double.
  *
  * Return:      Success:    0
  *              Failure:    -1
@@ -107,21 +113,29 @@ static herr_t
 H5Z_dynlib3_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_values[], char *buf,
                        size_t *buf_size)
 {
-    char   tmp[64];
-    int    rv;
-    size_t n;
+    double   rate;
+    uint64_t bits;
+    char     tmp[64];
+    int      len;
 
     (void)flags;
 
-    rv = snprintf(tmp, sizeof(tmp), "mode=rate,rate=%.1f", (cd_nelmts >= 1) ? (cd_values[0] / 10.0) : 0.0);
-    if (rv < 0 || (size_t)rv >= sizeof(tmp))
+    if (cd_nelmts != 2)
         return -1;
-    n = (size_t)rv;
 
-    if (buf_size)
-        *buf_size = n;
-    if (buf)
-        memcpy(buf, tmp, n);
+    bits = ((uint64_t)cd_values[1] << 32) | cd_values[0];
+    memcpy(&rate, &bits, sizeof(rate));
+
+    if ((len = snprintf(tmp, sizeof(tmp), "mode=\"rate\",rate=%.16e", rate)) < 0 ||
+        (size_t)len >= sizeof(tmp))
+        return -1;
+
+    if (buf) {
+        if (*buf_size <= (size_t)len)
+            return -1;
+        memcpy(buf, tmp, (size_t)len + 1);
+    }
+    *buf_size = (size_t)len;
 
     return 0;
 } /* end H5Z_dynlib3_get_config() */
@@ -137,7 +151,7 @@ H5Z_dynlib3_get_config(unsigned flags, size_t cd_nelmts, const unsigned cd_value
  */
 static size_t
 H5Z_filter_dynlib3(unsigned int flags, size_t cd_nelmts, const unsigned int *cd_values,
-                   const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+                   const H5Z_filter_ctx_t *ctx, hid_t dxpl_id, size_t ndims, const hsize_t *scaled,
                    size_t nbytes, size_t *buf_size, void **buf)
 {
     (void)flags;
