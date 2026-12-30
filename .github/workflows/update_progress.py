@@ -45,6 +45,10 @@ class ProjectSchemaError(Exception):
     pass
 
 
+class NoPrioritizedItems(Exception):
+    pass
+
+
 def parse_milestone(title):
     m = MILESTONE_RE.match(title or "")
     return tuple(int(x) for x in m.groups()) if m else None
@@ -168,10 +172,12 @@ def priority_badge(label, count, scheduled=True):
     return badge(label, f"{done}/{total} ({done * 100 // total}%)", progress_color(done, total))
 
 
-def build_badges(repo_name, latest, targets, counts):
+def build_badges(repo_name, latest, targets, counts, keep_published=False):
     """
     Map gist filename to badge JSON. targets is None if milestones could not
-    be read; counts lacks a slot whose items could not be counted.
+    be read; counts lacks a slot whose items could not be counted. Such a slot
+    gets error badges, or with keep_published no files, which leaves the
+    badges already in the gist unchanged.
     """
     files = {}
     if latest is None:
@@ -184,6 +190,8 @@ def build_badges(repo_name, latest, targets, counts):
         files[f"release-{slot}-version-{repo_name}.json"] = version_badge(slot, targets)
         scheduled = targets is None or targets[slot] is not None
         slot_counts = counts.get(slot)
+        if keep_published and scheduled and slot_counts is None:
+            continue
         for key, label, _ in PRIORITIES:
             count = slot_counts[key] if slot_counts else None
             files[f"release-{slot}-{key}-{repo_name}.json"] = priority_badge(label, count, scheduled)
@@ -290,6 +298,8 @@ def fetch_project_items(token, owner, number):
     missing = [f for f in (FIELD_PRIORITY, FIELD_STATUS) if f not in names]
     if missing:
         raise ProjectSchemaError(f"project has no field named {', '.join(missing)}")
+    if not any(item["priority"] for item in items):
+        raise NoPrioritizedItems(f"none of the {len(items)} readable project items has a {FIELD_PRIORITY}")
     return items
 
 
@@ -327,6 +337,7 @@ def main(argv):
     project_number = int(os.getenv("GITHUB_PROJECT_NUMBER", "39"))
     overrides = {s: os.getenv(f"RELEASE_MILESTONE_{s.upper()}") for s in SLOTS}
     failed = False
+    keep_published = False
 
     latest, targets, counts = None, None, {}
     try:
@@ -344,12 +355,16 @@ def main(argv):
             for slot in SLOTS:
                 if targets[slot]:
                     counts[slot] = tally(items, targets[slot]["milestone"])
+        except NoPrioritizedItems as e:
+            print(f"::error::Keeping the published priority badges: {e}", file=sys.stderr)
+            keep_published = True
+            failed = True
         except (urllib.error.URLError, ValueError, RuntimeError, ProjectSchemaError) as e:
             print(f"::error::Could not count project items: {e}", file=sys.stderr)
             counts = {}
             failed = True
 
-    files = build_badges(repo_name, latest, targets, counts)
+    files = build_badges(repo_name, latest, targets, counts, keep_published)
     write_summary(latest, targets, counts)
 
     if dry_run:

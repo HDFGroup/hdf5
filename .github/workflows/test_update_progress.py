@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
 """Offline tests for update_progress.py and release_milestones.py. Run: python3 -m unittest test_update_progress"""
 
+import contextlib
+import io
+import json
+import os
 import unittest
+from unittest import mock
 
 import release_milestones as rm
 import update_progress as up
@@ -150,6 +155,50 @@ class Badges(unittest.TestCase):
         self.assertEqual(files["release-major-version-hdf5.json"]["message"], "error")
         self.assertEqual(files["release-major-high-hdf5.json"]["message"], "error")
         self.assertEqual(files["release-latest-hdf5.json"]["message"], "N/A")
+
+
+class EmptyProject(unittest.TestCase):
+    """A project query that succeeds but returns no prioritized items."""
+
+    def run_main(self, nodes):
+        patched = {}
+
+        def fake_request(token, method, url, body=None):
+            if "/releases" in url:
+                return [rel("2.3.0")]
+            if "/milestones" in url:
+                return [ms("HDF5 2.3.1", "2027-01-08")]
+            if url.endswith("/graphql"):
+                return {"data": {"organization": {"projectV2": {
+                    "fields": {"nodes": [{"name": "Status"}, {"name": "Priority"}]},
+                    "items": {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": nodes},
+                }}}}
+            self.assertEqual(method, "PATCH")
+            patched.update({k: json.loads(v["content"]) for k, v in body["files"].items()})
+            return {}
+
+        env = {"GIST_ID": "x", "GITHUB_REPOSITORY": "HDFGroup/hdf5"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(up, "request", fake_request), \
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return up.main([]), patched
+
+    def test_keeps_published_priority_badges_and_fails(self):
+        item = {"fieldValues": {"nodes": []}, "content": {"milestone": {"title": "HDF5 2.3.1"}}}
+        for nodes in ([], [{"fieldValues": {"nodes": []}, "content": None}], [item]):
+            with self.subTest(nodes=nodes):
+                status, files = self.run_main(nodes)
+                self.assertEqual(status, 1)
+                self.assertNotIn("release-patch-high-hdf5.json", files)
+                self.assertEqual(files["release-patch-version-hdf5.json"]["message"], "due 2027-01-08")
+                self.assertEqual(files["release-minor-high-hdf5.json"]["message"], "n/a")
+
+    def test_prioritized_item_elsewhere_still_publishes_none(self):
+        item = {"fieldValues": {"nodes": [
+            {"__typename": "ProjectV2ItemIssueFieldValue", "field": {"name": "Priority"},
+             "issueFieldValue": {"value": "P1 - High"}}]}, "content": {"milestone": None}}
+        status, files = self.run_main([item])
+        self.assertEqual(status, 0)
+        self.assertEqual(files["release-patch-high-hdf5.json"]["message"], "none")
 
 
 class MissingMilestones(unittest.TestCase):
