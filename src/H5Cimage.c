@@ -1493,7 +1493,7 @@ H5C__decode_cache_image_entry(const H5F_t *f, const H5C_t *cache_ptr, H5_bcursor
     if (fd_parent_count > 0) {
         int i; /* Local index variable */
 
-        if (NULL == (fd_parent_addrs = (haddr_t *)H5MM_malloc((size_t)(fd_parent_count)*H5F_SIZEOF_ADDR(f))))
+        if (NULL == (fd_parent_addrs = (haddr_t *)H5MM_malloc((size_t)(fd_parent_count) * sizeof(haddr_t))))
             HGOTO_ERROR(H5E_CACHE, H5E_CANTALLOC, FAIL,
                         "memory allocation failed for fd parent addrs buffer");
 
@@ -2716,9 +2716,9 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
     bool               is_dirty     = false;
     haddr_t            eoa;
     bool               is_fd_parent = false;
+    bool               is_fd_child  = false;
 #ifndef NDEBUG /* only used in assertions */
-    bool in_lru      = false;
-    bool is_fd_child = false;
+    bool in_lru = false;
 #endif
     uint16_t           tmp_u16;
     uint8_t            byte;
@@ -2758,11 +2758,11 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
         is_dirty = true;
     if (flags & H5C__MDCI_ENTRY_IS_FD_PARENT_FLAG)
         is_fd_parent = true;
+    if (flags & H5C__MDCI_ENTRY_IS_FD_CHILD_FLAG)
+        is_fd_child = true;
 #ifndef NDEBUG /* only used in assertions */
     if (flags & H5C__MDCI_ENTRY_IN_LRU_FLAG)
         in_lru = true;
-    if (flags & H5C__MDCI_ENTRY_IS_FD_CHILD_FLAG)
-        is_fd_child = true;
 #endif
 
     /* Force dirty entries to clean if the file read only -- must do
@@ -2815,8 +2815,10 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
     if (H5_bcursor_decode_u16(byte_cursor, &tmp_u16) < 0)
         HGOTO_ERROR(H5E_CACHE, H5E_OVERFLOW, NULL, "ran off end of buffer while decoding");
     pf_entry_ptr->fd_parent_count = tmp_u16;
-    assert((is_fd_child && pf_entry_ptr->fd_parent_count > 0) ||
-           (!is_fd_child && pf_entry_ptr->fd_parent_count == 0));
+    if (is_fd_child && pf_entry_ptr->fd_parent_count == 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "child entry has no parents");
+    else if (!is_fd_child && pf_entry_ptr->fd_parent_count != 0)
+        HGOTO_ERROR(H5E_CACHE, H5E_BADVALUE, NULL, "non-child entry has parents");
 
     /* Decode index in LRU */
     if (H5_bcursor_decode_i32(byte_cursor, &pf_entry_ptr->lru_rank) < 0)
@@ -2855,8 +2857,11 @@ H5C__reconstruct_cache_entry(const H5F_t *f, H5C_t *cache_ptr, H5_bcursor_t *byt
     if (pf_entry_ptr->fd_parent_count > 0) {
         unsigned u; /* Local index variable */
 
-        if (NULL == (pf_entry_ptr->fd_parent_addrs = (haddr_t *)H5MM_malloc(
-                         (size_t)(pf_entry_ptr->fd_parent_count) * H5F_SIZEOF_ADDR(f))))
+        /* The addresses are stored as haddr_t in memory, whatever size
+         * they have in the file.
+         */
+        if (NULL == (pf_entry_ptr->fd_parent_addrs =
+                         (haddr_t *)H5MM_malloc((size_t)(pf_entry_ptr->fd_parent_count) * sizeof(haddr_t))))
             HGOTO_ERROR(H5E_CACHE, H5E_CANTALLOC, NULL,
                         "memory allocation failed for fd parent addrs buffer");
 
