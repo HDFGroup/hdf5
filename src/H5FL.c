@@ -741,6 +741,10 @@ H5FL_blk_malloc(H5FL_blk_head_t *head, size_t size)
     assert(head);
     assert(size);
 
+    /* A block is allocated with a header before it, check that the size of both doesn't overflow */
+    if (size > SIZE_MAX - sizeof(H5FL_blk_list_t))
+        HGOTO_ERROR(H5E_RESOURCE, H5E_BADVALUE, NULL, "size of block is too large");
+
     /* Make certain the list is initialized first */
     if (!head->init)
         if (H5FL__blk_init(head) < 0)
