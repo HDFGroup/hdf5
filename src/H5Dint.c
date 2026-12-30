@@ -84,7 +84,7 @@ static herr_t H5D__build_file_prefix(const H5D_t *dset, H5F_prefix_open_t prefix
 static herr_t H5D__open_oid(H5D_t *dataset, hid_t dapl_id);
 static herr_t H5D__init_storage(H5D_t *dset, bool full_overwrite, hsize_t old_dim[]);
 static herr_t H5D__append_flush_setup(H5D_t *dset, hid_t dapl_id);
-static herr_t H5D__close_cb(void *dset_vol_obj, void **request);
+static herr_t H5D__close_cb(void *dset_vol_obj, void **request, bool *released);
 static herr_t H5D__use_minimized_dset_headers(H5F_t *file, bool *minimize);
 static herr_t H5D__prepare_minimized_oh(H5F_t *file, H5D_t *dset, H5O_loc_t *oloc);
 static size_t H5D__calculate_minimum_header_size(H5F_t *file, H5D_t *dset, H5O_t *ohdr);
@@ -332,7 +332,7 @@ H5D_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5D__close_cb(void *dset_vol_obj, void **request)
+H5D__close_cb(void *dset_vol_obj, void **request, bool H5_ATTR_UNUSED *released)
 {
     H5VL_object_t *dset_vol_obj_p = (H5VL_object_t *)dset_vol_obj;
     herr_t         ret_value      = SUCCEED; /* Return value */

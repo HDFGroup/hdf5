@@ -97,7 +97,7 @@ static void             *H5VL__wrap_obj(void *obj, H5I_type_t obj_type);
 static H5VL_connector_t *H5VL__conn_create(H5VL_class_t *cls);
 static herr_t            H5VL__conn_find(H5PL_vol_key_t *key, H5VL_connector_t **connector);
 static herr_t            H5VL__conn_free(H5VL_connector_t *connector);
-static herr_t            H5VL__conn_free_id(void *connector, void H5_ATTR_UNUSED **request);
+static herr_t            H5VL__conn_free_id(void *connector, void H5_ATTR_UNUSED **request, bool *released);
 static void             *H5VL__object(hid_t id, H5I_type_t obj_type);
 static herr_t            H5VL__free_vol_wrapper(H5VL_wrap_ctx_t *vol_wrap_ctx);
 
@@ -1122,7 +1122,7 @@ done:
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5VL__conn_free_id(void *connector, void H5_ATTR_UNUSED **request)
+H5VL__conn_free_id(void *connector, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5VL_connector_t *connector_p = (H5VL_connector_t *)connector;
     herr_t            ret_value   = SUCCEED; /* Return value */

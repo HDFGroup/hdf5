@@ -52,7 +52,7 @@
 /********************/
 /* Local Prototypes */
 /********************/
-static herr_t H5FD__free_cls(void *cls, void **request);
+static herr_t H5FD__free_cls(void *cls, void **request, bool *released);
 
 /*********************/
 /* Package Variables */
@@ -282,7 +282,7 @@ H5FD_term_package(void)
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5FD__free_cls(void *cls, void H5_ATTR_UNUSED **request)
+H5FD__free_cls(void *cls, void H5_ATTR_UNUSED **request, bool H5_ATTR_UNUSED *released)
 {
     H5FD_class_t *cls_p     = (H5FD_class_t *)cls;
     herr_t        ret_value = SUCCEED;
