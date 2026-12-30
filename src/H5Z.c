@@ -84,7 +84,7 @@ static herr_t              H5Z__register_plugin(const void *cls);
 static void                H5Z__entry_release(H5Z_entry_t *entry);
 static herr_t              H5Z__insert_entry(const H5Z_entry_t *entry);
 static size_t H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info_t *filter,
-                               hid_t dxpl_id, const hsize_t *scaled, size_t ndims, size_t nbytes,
+                               hid_t dxpl_id, size_t ndims, const hsize_t *scaled, size_t nbytes,
                                size_t *buf_size, void **buf);
 static int    H5Z__find_idx(H5Z_filter_t id);
 static int    H5Z__find_idx_load(const H5Z_filter_info_t *filter, bool required);
@@ -107,6 +107,10 @@ H5Z__init_package(void)
     herr_t ret_value = SUCCEED; /* Return value */
 
     FUNC_ENTER_PACKAGE
+
+    /* Filter parameter string parser */
+    if (H5Z__config_init() < 0)
+        HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to initialize filter parameter parser");
 
     /* Internal filters */
     if (H5Z__shuffle_register() < 0)
@@ -295,8 +299,9 @@ H5Zregister(const void *cls)
     if (cls == NULL)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid filter class");
 
-    /* An H5Z_class4_t cannot be upgraded from or to an older class: its
-     * filter callback has a different signature */
+    /* A class4 filter is registered as is, not translated to H5Z_class3_t as
+     * the older classes are below: its filter callback has a different
+     * signature.  H5Z_entry_t, the table's own type, holds either kind. */
     if (((const H5Z_class3_t *)cls)->version == H5Z_CLASS_T_VERS_4) {
         const H5Z_class4_t *cls4 = (const H5Z_class4_t *)cls;
 
@@ -608,13 +613,13 @@ H5Z_register4(const H5Z_class4_t *cls)
         size_t i;
 
         for (i = 0; i < H5Z_table_used_g; i++) {
-            if (H5Z_table_g[i].base.version != H5Z_CLASS_T_VERS_4)
+            if (H5Z_table_g[i].base.version < H5Z_CLASS_T_VERS_4)
                 continue;
             if (H5Z_table_g[i].base.id == cls->id)
                 continue;
             if (H5Z_table_g[i].base.name && strcmp(H5Z_table_g[i].base.name, cls->name) == 0)
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                            "canonical filter name '%s' is already registered to filter id %d", cls->name,
+                            "filter name '%s' is already registered to filter id %d", cls->name,
                             (int)H5Z_table_g[i].base.id);
         }
     }
@@ -1843,7 +1848,7 @@ H5Zctx_get_config(const H5Z_filter_ctx_t *ctx)
  */
 static size_t
 H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info_t *filter, hid_t dxpl_id,
-                 const hsize_t *scaled, size_t ndims, size_t nbytes, size_t *buf_size, void **buf)
+                 size_t ndims, const hsize_t *scaled, size_t nbytes, size_t *buf_size, void **buf)
 {
     size_t ret_value = 0;
 
@@ -1856,8 +1861,8 @@ H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info
 
         /* No configuration string reaches the filter yet */
         ctx.config = NULL;
-        ret_value  = (entry->filter2)(flags, filter->cd_nelmts, filter->cd_values, &ctx, dxpl_id, scaled,
-                                     ndims, nbytes, buf_size, buf);
+        ret_value  = (entry->filter2)(flags, filter->cd_nelmts, filter->cd_values, &ctx, dxpl_id, ndims,
+                                     scaled, nbytes, buf_size, buf);
     }
     else
         ret_value = (entry->base.filter)(flags, filter->cd_nelmts, filter->cd_values, nbytes, buf_size, buf);
@@ -1889,7 +1894,7 @@ H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info
  *-------------------------------------------------------------------------
  */
 herr_t
-H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, const hsize_t *scaled, size_t ndims,
+H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, size_t ndims, const hsize_t *scaled,
              unsigned *filter_mask /*in,out*/, H5Z_EDC_t edc_read, H5Z_cb_t cb_struct,
              size_t *nbytes /*in,out*/, size_t *buf_size /*in,out*/, void **buf /*in,out*/)
 {
@@ -1965,14 +1970,14 @@ H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, const hsiz
             {
                 /* Don't prepare for a user callback if this is an internal filter */
                 if (fclass->base.id < H5Z_FILTER_RESERVED)
-                    new_nbytes = H5Z__call_filter(fclass, tmp_flags, &pline->filter[idx], dxpl_id, scaled,
-                                                  ndims, *nbytes, buf_size, buf);
+                    new_nbytes = H5Z__call_filter(fclass, tmp_flags, &pline->filter[idx], dxpl_id, ndims,
+                                                  scaled, *nbytes, buf_size, buf);
                 else {
                     /* Prepare & restore library for user callback */
                     H5_BEFORE_USER_CB(FAIL)
                         {
                             new_nbytes = H5Z__call_filter(fclass, tmp_flags, &pline->filter[idx], dxpl_id,
-                                                          scaled, ndims, *nbytes, buf_size, buf);
+                                                          ndims, scaled, *nbytes, buf_size, buf);
                         }
                     H5_AFTER_USER_CB(FAIL)
                 }
@@ -2096,14 +2101,14 @@ H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, const hsiz
                 /* Don't prepare for a user callback if this is an internal filter */
                 if (fclass->base.id < H5Z_FILTER_RESERVED)
                     new_nbytes = H5Z__call_filter(fclass, flags | (pline->filter[idx].flags),
-                                                  &pline->filter[idx], dxpl_id, scaled, ndims, *nbytes,
+                                                  &pline->filter[idx], dxpl_id, ndims, scaled, *nbytes,
                                                   buf_size, buf);
                 else {
                     /* Prepare & restore library for user callback */
                     H5_BEFORE_USER_CB(FAIL)
                         {
                             new_nbytes = H5Z__call_filter(fclass, flags | (pline->filter[idx].flags),
-                                                          &pline->filter[idx], dxpl_id, scaled, ndims,
+                                                          &pline->filter[idx], dxpl_id, ndims, scaled,
                                                           *nbytes, buf_size, buf);
                         }
                     H5_AFTER_USER_CB(FAIL)
