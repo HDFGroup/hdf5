@@ -43,6 +43,9 @@
 /* Largest magnitude (2^53) up to which every integer is exact in a double */
 #define H5Z__DBL_EXACT_INT_MAX (INT64_C(1) << 53)
 
+/* Buffer size for user text in an error message; longer text is cut */
+#define H5Z__MSG_SIZE 128
+
 /******************/
 /* Local Typedefs */
 /******************/
@@ -183,6 +186,48 @@ done:
 } /* end H5Z_canonicalize_params() */
 
 /*
+ * Copy STR to BUF for use in an error message and return BUF.  A quoted TOML
+ * key can contain any character, so control characters (ASCII, and U+0080 to
+ * U+009F) are written as \xNN to keep them from reaching the terminal or log
+ * that shows the message.  Text that does not fit is cut and ends in "...".
+ */
+static const char *
+H5Z__printable(const char *str, char *buf, size_t buf_size)
+{
+    const unsigned char *k = (const unsigned char *)str;
+    size_t               n = 0;
+
+    assert(buf_size > sizeof("\\xNN\\xNN..."));
+
+    while (*k) {
+        /* The UTF-8 form of U+0080 to U+009F is 0xC2 and one more byte */
+        size_t nesc = (*k < 0x20 || *k == 0x7f) ? 1 : (*k == 0xc2 && k[1] >= 0x80 && k[1] <= 0x9f) ? 2 : 0;
+        size_t need = nesc ? 4 * nesc : 1;
+
+        if (n + need + sizeof("...") > buf_size) {
+            /* Do not leave part of a UTF-8 character before the "..." */
+            if ((*k & 0xc0) == 0x80) {
+                while (n > 0 && ((unsigned char)buf[n - 1] & 0xc0) == 0x80)
+                    n--;
+                if (n > 0)
+                    n--;
+            }
+            H5MM_memcpy(buf + n, "...", 3);
+            n += 3;
+            break;
+        }
+        if (nesc)
+            for (; nesc > 0; nesc--, k++, n += 4)
+                snprintf(buf + n, 5, "\\x%02x", (unsigned)*k);
+        else
+            buf[n++] = (char)*k++;
+    }
+    buf[n] = '\0';
+
+    return buf;
+}
+
+/*
  * Check a parsed value and count its leaf parameters into *NLEAVES.
  *
  * H5Zconfig_*() lookups split the key on '.' and compare NUL-terminated
@@ -208,14 +253,17 @@ H5Z__check_datum(toml_datum_t d, size_t *nleaves)
         for (i = 0; i < d.u.tab.size; i++) {
             const char *k    = d.u.tab.key[i];
             size_t      klen = (size_t)d.u.tab.len[i];
+            char        msg[H5Z__MSG_SIZE];
 
             if (klen == 0)
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key is empty");
             if (memchr(k, '\0', klen) || memchr(k, '.', klen))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
-                            "filter parameter key '%s' contains '.' or NUL; use a nested table instead", k);
+                            "filter parameter key '%s' contains '.' or NUL; use a nested table instead",
+                            H5Z__printable(k, msg, sizeof(msg)));
             if (H5Z__check_datum(d.u.tab.value[i], nleaves) < 0)
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid value for filter parameter '%s'", k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "invalid value for filter parameter '%s'",
+                            H5Z__printable(k, msg, sizeof(msg)));
         }
     }
     else {
@@ -312,9 +360,10 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
 {
     const char *begin;
     const char *end;
-    char       *wrapped   = NULL;
-    size_t      nleaves   = 0;
-    bool        have_tr   = false;
+    char       *wrapped = NULL;
+    size_t      nleaves = 0;
+    bool        have_tr = false;
+    char        msg[sizeof(tr_out->errmsg)];
     herr_t      ret_value = SUCCEED;
 
     FUNC_ENTER_PACKAGE
@@ -340,7 +389,7 @@ H5Z__toml_parse_params(const char *params, toml_result_t *tr_out, toml_datum_t *
     if (!tr_out->ok)
         HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL,
                     "TOML parse error in filter parameter string (string values must be quoted): %s",
-                    tr_out->errmsg);
+                    H5Z__printable(tr_out->errmsg, msg, sizeof(msg)));
 
     /* A '}' in the body followed by another "key = {" parses, but adds a
      * second top-level key */
@@ -382,17 +431,19 @@ H5Z__validate_table_keys(toml_datum_t tab, const char *prefix, const char *const
         const char  *k = tab.u.tab.key[i];
         toml_datum_t v = tab.u.tab.value[i];
         char         full[H5Z_CONFIG_MAX_KEY_PATH + 1];
+        char         msg[H5Z__MSG_SIZE];
         size_t       ki;
         bool         found = false;
 
         if (prefix) {
             if (snprintf(full, sizeof(full), "%s.%s", prefix, k) >= (int)sizeof(full))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key path too long: %s.%s", prefix,
-                            k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key path too long: %s",
+                            H5Z__printable(full, msg, sizeof(msg)));
         }
         else {
             if (snprintf(full, sizeof(full), "%s", k) >= (int)sizeof(full))
-                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key too long: %s", k);
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "filter parameter key too long: %s",
+                            H5Z__printable(full, msg, sizeof(msg)));
         }
 
         if (v.type == TOML_TABLE && v.u.tab.size > 0) {
@@ -409,7 +460,7 @@ H5Z__validate_table_keys(toml_datum_t tab, const char *prefix, const char *const
         }
         if (!found)
             HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unknown parameter key '%s' in filter configuration",
-                        full);
+                        H5Z__printable(full, msg, sizeof(msg)));
     }
 
 done:

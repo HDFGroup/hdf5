@@ -1139,6 +1139,114 @@ error:
     return -1;
 }
 
+/* What walk_messages() looks for in the error stack */
+typedef struct {
+    const char *want;    /* Text some message must contain */
+    bool        found;   /* WANT was seen */
+    bool        control; /* Some message contains a control character */
+} walk_messages_t;
+
+static herr_t
+walk_messages(unsigned H5_ATTR_UNUSED n, const H5E_error2_t *err, void *_udata)
+{
+    walk_messages_t *udata = (walk_messages_t *)_udata;
+    const char      *p;
+
+    if (strstr(err->desc, udata->want))
+        udata->found = true;
+    for (p = err->desc; *p; p++)
+        if ((unsigned char)*p < 0x20 || *p == 0x7f ||
+            ((unsigned char)*p == 0xc2 && (unsigned char)p[1] < 0xa0))
+            udata->control = true;
+    return 0;
+}
+
+/* Return true if parsing PARAMS, or validating it against the key "level",
+ * fails with WANT in a message and no control characters in any message */
+static bool
+fails_with_message(const char *params, const char *want)
+{
+    const char *const known[] = {"level", NULL};
+    walk_messages_t   udata   = {want, false, false};
+    H5Z_config_t     *cfg;
+    herr_t            status = FAIL;
+
+    H5E_BEGIN_TRY
+    {
+        if (NULL != (cfg = H5Zconfig_parse(params)))
+            status = H5Zconfig_validate_keys(cfg, known);
+    }
+    H5E_END_TRY
+    if (status >= 0 || H5Ewalk2(H5E_DEFAULT, H5E_WALK_UPWARD, walk_messages, &udata) < 0)
+        udata.found = false;
+    if (cfg)
+        H5Zconfig_close(cfg);
+
+    return udata.found && !udata.control;
+}
+
+/* Text from the parameter string is made printable in error messages */
+static int
+test_config_error_messages(void)
+{
+    char   str[1024];
+    char   want[256];
+    size_t i;
+
+    TESTING("H5Zconfig error messages: control characters are escaped");
+    if (!fails_with_message("\"a\\u001b[31mb\" = 1", "'a\\x1b[31mb'"))
+        TEST_ERROR;
+    if (!fails_with_message("\"a\\n\\u007f\" = 1", "'a\\x0a\\x7f'"))
+        TEST_ERROR;
+    if (!fails_with_message("\"a\\u009bb\" = 1", "'a\\xc2\\x9bb'"))
+        TEST_ERROR;
+    /* A bad key and the table that contains it */
+    if (!fails_with_message("\"t\\u001b\" = {\"a.\\u001b\" = 1}", "'a.\\x1b'") ||
+        !fails_with_message("\"t\\u001b\" = {\"a.\\u001b\" = 1}", "'t\\x1b'"))
+        TEST_ERROR;
+    /* An error from the TOML parser */
+    if (!fails_with_message("\"a\\u001b\" = 1, \"a\\u001b\" = 2", "TOML parse error"))
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig error messages: other text is unchanged");
+    if (!fails_with_message("lvl = 1", "'lvl'") || !fails_with_message("t = {lvl = 1}", "'t.lvl'"))
+        TEST_ERROR;
+    /* U+00E9, and U+00A0, the first character after the control characters */
+    if (!fails_with_message("\"\xc3\xa9\" = 1", "'\xc3\xa9'") ||
+        !fails_with_message("\"\xc2\xa0\" = 1", "'\xc2\xa0'"))
+        TEST_ERROR;
+    PASSED();
+
+    TESTING("H5Zconfig error messages: a long key is cut");
+    /* 124 bytes fit before the "..." */
+    memset(str, 'k', 200);
+    strcpy(str + 200, " = 1");
+    memset(want, 'k', 124);
+    strcpy(want + 124, "...'");
+    if (!fails_with_message(str, want))
+        TEST_ERROR;
+    /* The cut does not split a two-byte character: 'k' and 61 of them fit */
+    str[0]  = '"';
+    str[1]  = 'k';
+    want[0] = '\'';
+    want[1] = 'k';
+    for (i = 0; i < 80; i++)
+        memcpy(str + 2 + 2 * i, "\xc3\xa9", 2);
+    strcpy(str + 162, "\" = 1");
+    for (i = 0; i < 61; i++)
+        memcpy(want + 2 + 2 * i, "\xc3\xa9", 2);
+    strcpy(want + 124, "...'");
+    if (!fails_with_message(str, want))
+        TEST_ERROR;
+    PASSED();
+
+    return 0;
+
+error:
+    return -1;
+}
+
 /* Floats parse with '.' under a comma-decimal locale, and the caller's locale
  * is left as it was.  Set HDF5_REQUIRE_LOCALE_TEST to fail rather than skip
  * when no comma-decimal locale is installed. */
@@ -1212,6 +1320,7 @@ main(void)
     nerrors += test_config_ownership() < 0 ? 1 : 0;
     nerrors += test_canonicalize_params() < 0 ? 1 : 0;
     nerrors += test_config_get_str_sizes() < 0 ? 1 : 0;
+    nerrors += test_config_error_messages() < 0 ? 1 : 0;
     nerrors += test_config_locale() < 0 ? 1 : 0;
 
     if (nerrors)
