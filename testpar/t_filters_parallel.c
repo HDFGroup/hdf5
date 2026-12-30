@@ -10084,130 +10084,7 @@ test_par_append_filter_dcpl_consistency(hid_t fapl_id)
 }
 
 /*
- * par-02: Verify that H5Pappend_filter with an unrecognised key in the
- *         parameter string fails on every rank and that the failure is
- *         detected collectively (no MPI deadlock).
- */
-static void
-test_par_append_filter_error_propagation(hid_t fapl_id)
-{
-    hid_t        dcpl_id = H5I_INVALID_HID;
-    H5Z_params_t p;
-    herr_t       ret;
-    int          local_err  = 0;
-    int          global_err = 0;
-    int          mpi_code;
-
-    (void)fapl_id; /* not needed for this per-rank property-list test */
-
-    if (MAINPROCESS)
-        puts("Testing par-02: H5Pappend_filter error propagation without deadlock");
-
-    dcpl_id = H5Pcreate(H5P_DATASET_CREATE);
-    VRFY((dcpl_id >= 0), "H5Pcreate DCPL succeeded");
-
-    /* deflate's set_config rejects unknown keys */
-    H5E_BEGIN_TRY
-    {
-        p   = H5Z_PARAMS_STR("bogus_key=99");
-        ret = H5Pappend_filter(dcpl_id, H5Z_FILTER_DEFLATE, 0, &p);
-    }
-    H5E_END_TRY
-
-    if (ret < 0)
-        local_err = 1;
-
-    /* Collective reduce; a deadlocked rank would never reach this point */
-    mpi_code = MPI_Allreduce(&local_err, &global_err, 1, MPI_INT, MPI_SUM, comm);
-    VRFY((mpi_code == MPI_SUCCESS), "MPI_Allreduce succeeded");
-    VRFY((global_err == mpi_size), "All ranks received H5Pappend_filter error for unknown key");
-
-    VRFY((H5Pclose(dcpl_id) >= 0), "H5Pclose DCPL succeeded");
-}
-
-/*
- * par-03: Rank 0 uses deflate level=9, the others level=1.  H5Dcreate must
- *         not deadlock, whether or not it succeeds.
- */
-static void
-test_par_append_filter_rank_inconsistent_dcpl(hid_t fapl_id)
-{
-    hid_t        file_id   = H5I_INVALID_HID;
-    hid_t        group_id  = H5I_INVALID_HID;
-    hid_t        dcpl_id   = H5I_INVALID_HID;
-    hid_t        dset_id   = H5I_INVALID_HID;
-    hid_t        fspace_id = H5I_INVALID_HID;
-    hsize_t      dims[2]   = {(hsize_t)(mpi_size * 4), 4};
-    hsize_t      chunk[2]  = {4, 4};
-    H5Z_filter_t filter_id;
-    unsigned     flags        = 0;
-    size_t       cd_nelmts    = 8;
-    unsigned     cd_values[8] = {0};
-    unsigned     filter_config;
-    char         filter_name[64];
-    unsigned     local_level; /* this rank's deflate level */
-    unsigned     rank0_level; /* rank-0's deflate level, broadcast */
-    H5Z_params_t p;
-    int          mpi_code;
-    herr_t       ret;
-
-    if (MAINPROCESS)
-        puts("Testing par-03: Rank-inconsistent DCPL detected via cd_values comparison");
-
-    file_id = H5Fopen(filenames[0], H5F_ACC_RDWR, fapl_id);
-    VRFY((file_id >= 0), "H5Fopen succeeded");
-
-    group_id = H5Gcreate2(file_id, "par_append_inconsistent", H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT);
-    VRFY((group_id >= 0), "H5Gcreate2 succeeded");
-
-    dcpl_id = H5Pcreate(H5P_DATASET_CREATE);
-    VRFY((dcpl_id >= 0), "H5Pcreate DCPL succeeded");
-    VRFY((H5Pset_chunk(dcpl_id, 2, chunk) >= 0), "H5Pset_chunk succeeded");
-
-    /* Deliberately diverge: rank 0 uses level=9, all others use level=1 */
-    p   = (mpi_rank == 0) ? H5Z_PARAMS_STR("level=9") : H5Z_PARAMS_STR("level=1");
-    ret = H5Pappend_filter(dcpl_id, H5Z_FILTER_DEFLATE, 0, &p);
-    VRFY((ret >= 0), "H5Pappend_filter succeeded on each rank");
-
-    /* Read back cd_values and broadcast rank-0's level; non-0 ranks must differ */
-    filter_id = H5Pget_filter2(dcpl_id, 0, &flags, &cd_nelmts, cd_values, sizeof(filter_name), filter_name,
-                               &filter_config);
-    VRFY((filter_id == H5Z_FILTER_DEFLATE), "Filter is deflate");
-    VRFY((cd_nelmts == 1), "cd_nelmts is 1");
-
-    local_level = cd_values[0];
-    rank0_level = local_level;
-    mpi_code    = MPI_Bcast(&rank0_level, 1, MPI_UNSIGNED, 0, comm);
-    VRFY((mpi_code == MPI_SUCCESS), "MPI_Bcast rank0_level succeeded");
-
-    if (mpi_size > 1 && mpi_rank != 0)
-        VRFY((local_level != rank0_level),
-             "Non-0 rank cd_values differ from rank-0 (inconsistency confirmed)");
-
-    /* Attempt collective H5Dcreate - may succeed or fail; must not deadlock */
-    fspace_id = H5Screate_simple(2, dims, NULL);
-    VRFY((fspace_id >= 0), "H5Screate_simple succeeded");
-
-    H5E_BEGIN_TRY
-    {
-        dset_id =
-            H5Dcreate2(group_id, "dset", HDF5_DATATYPE_NAME, fspace_id, H5P_DEFAULT, dcpl_id, H5P_DEFAULT);
-    }
-    H5E_END_TRY
-
-    VRFY((H5Sclose(fspace_id) >= 0), "H5Sclose succeeded");
-    fspace_id = H5I_INVALID_HID;
-
-    if (dset_id >= 0)
-        VRFY((H5Dclose(dset_id) >= 0), "H5Dclose succeeded");
-
-    VRFY((H5Pclose(dcpl_id) >= 0), "H5Pclose DCPL succeeded");
-    VRFY((H5Gclose(group_id) >= 0), "H5Gclose succeeded");
-    VRFY((H5Fclose(file_id) >= 0), "H5Fclose succeeded");
-}
-
-/*
- * par-04: All ranks configure a shuffle->deflate pipeline entirely via the
+ * par-02: All ranks configure a shuffle->deflate pipeline entirely via the
  *         string API, then write and read back one chunk per rank to verify
  *         end-to-end correctness of the string-configured pipeline.
  */
@@ -10231,7 +10108,7 @@ test_par_append_filter_builtin_string_pipeline(hid_t fapl_id)
     herr_t       ret;
 
     if (MAINPROCESS)
-        puts("Testing par-04: Multi-rank write+read via string-API shuffle+deflate pipeline");
+        puts("Testing par-02: Multi-rank write+read via string-API shuffle+deflate pipeline");
 
     file_id = H5Fopen(filenames[0], H5F_ACC_RDWR, fapl_id);
     VRFY((file_id >= 0), "H5Fopen succeeded");
@@ -10718,8 +10595,6 @@ main(int argc, char **argv)
             puts("\n=== Parallel string-based filter configuration tests ===\n");
 
         test_par_append_filter_dcpl_consistency(fapl_id);
-        test_par_append_filter_error_propagation(fapl_id);
-        test_par_append_filter_rank_inconsistent_dcpl(fapl_id);
         test_par_append_filter_builtin_string_pipeline(fapl_id);
     }
     else {

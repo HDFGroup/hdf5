@@ -75,11 +75,11 @@
  *
  * The extended form begins with H5O_CRT_PIPELINE_ENC_EXT_MARKER (a zero
  * byte, which the base form can never start with) followed by a version
- * byte, then the base form with a has_config byte and a has_long_name byte
- * after each filter's cd_values.  Each nonzero byte is followed by the
- * string's length (variable-size encoded) and its bytes without a NUL
- * terminator.  has_long_name is set for a name that does not fit in the
- * H5Z_COMMON_NAME_LEN-byte name slot, which then holds only its first bytes.
+ * byte, then the base form with two changes for each filter: a name is
+ * encoded whole, instead of in a H5Z_COMMON_NAME_LEN-byte slot, and a
+ * has_config byte, followed by the configuration string if it is nonzero,
+ * comes after the cd_values.  Both strings are encoded as a length
+ * (variable-size encoded) and that many bytes, without a NUL terminator.
  * Decoders that know only the base form reject it as an unsupported
  * sizeof(unsigned) rather than misreading it. */
 #define H5O_CRT_PIPELINE_ENC_EXT_MARKER  0
@@ -1336,9 +1336,20 @@ H5P__ocrt_pipeline_enc(const void *value, void **_pp, size_t *size)
                 *(*pp)++ = (uint8_t) true;
 
                 /* encode filter name */
-                H5MM_memcpy(*pp, (uint8_t *)(pline->filter[u].name), H5Z_COMMON_NAME_LEN);
-                *pp += H5Z_COMMON_NAME_LEN;
-            } /* end if */
+                if (ext) {
+                    enc_value = (uint64_t)strlen(pline->filter[u].name);
+                    enc_size  = H5VM_limit_enc_size(enc_value);
+                    assert(enc_size < 256);
+                    *(*pp)++ = (uint8_t)enc_size;
+                    UINT64ENCODE_VAR(*pp, enc_value, enc_size);
+                    H5MM_memcpy(*pp, pline->filter[u].name, (size_t)enc_value);
+                    *pp += enc_value;
+                } /* end if */
+                else {
+                    H5MM_memcpy(*pp, (uint8_t *)(pline->filter[u].name), H5Z_COMMON_NAME_LEN);
+                    *pp += H5Z_COMMON_NAME_LEN;
+                } /* end else */
+            }     /* end if */
             else
                 /* encode false indicating that it does not exist */
                 *(*pp)++ = (uint8_t) false;
@@ -1370,20 +1381,6 @@ H5P__ocrt_pipeline_enc(const void *value, void **_pp, size_t *size)
                 } /* end if */
                 else
                     *(*pp)++ = (uint8_t) false;
-
-                /* encode the full name, if it does not fit in the name slot */
-                if (NULL != pline->filter[u].name &&
-                    (enc_value = (uint64_t)strlen(pline->filter[u].name)) >= H5Z_COMMON_NAME_LEN) {
-                    *(*pp)++ = (uint8_t) true;
-                    enc_size = H5VM_limit_enc_size(enc_value);
-                    assert(enc_size < 256);
-                    *(*pp)++ = (uint8_t)enc_size;
-                    UINT64ENCODE_VAR(*pp, enc_value, enc_size);
-                    H5MM_memcpy(*pp, pline->filter[u].name, (size_t)enc_value);
-                    *pp += enc_value;
-                } /* end if */
-                else
-                    *(*pp)++ = (uint8_t) false;
             } /* end if */
         }     /* end for */
     }         /* end if */
@@ -1395,22 +1392,23 @@ H5P__ocrt_pipeline_enc(const void *value, void **_pp, size_t *size)
     *size += (1 + H5VM_limit_enc_size((uint64_t)pline->nused));
     for (u = 0; u < pline->nused; u++) {
         *size += (sizeof(int32_t) + sizeof(unsigned) + 1);
-        if (NULL != pline->filter[u].name)
-            *size += H5Z_COMMON_NAME_LEN;
+        if (NULL != pline->filter[u].name) {
+            if (ext) {
+                uint64_t name_len = (uint64_t)strlen(pline->filter[u].name);
+
+                *size += (1 + H5VM_limit_enc_size(name_len) + (size_t)name_len);
+            } /* end if */
+            else
+                *size += H5Z_COMMON_NAME_LEN;
+        } /* end if */
         *size += (1 + H5VM_limit_enc_size((uint64_t)pline->filter[u].cd_nelmts));
         *size += pline->filter[u].cd_nelmts * sizeof(unsigned);
         if (ext) {
-            *size += 2;
+            *size += 1;
             if (NULL != pline->filter[u].config) {
                 uint64_t config_len = (uint64_t)strlen(pline->filter[u].config);
 
                 *size += (1 + H5VM_limit_enc_size(config_len) + (size_t)config_len);
-            } /* end if */
-            if (NULL != pline->filter[u].name) {
-                uint64_t name_len = (uint64_t)strlen(pline->filter[u].name);
-
-                if (name_len >= H5Z_COMMON_NAME_LEN)
-                    *size += (1 + H5VM_limit_enc_size(name_len) + (size_t)name_len);
             } /* end if */
         }     /* end if */
     }         /* end for */
@@ -1489,10 +1487,25 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
         /* decode filter flags */
         H5_DECODE_UNSIGNED(*pp, filter.flags);
 
-        /* decode the filter name, if one is encoded.  A name that does not
-         * fit in the slot has no terminator there. */
+        /* decode the filter name, if one is encoded */
         has_name = *(*pp)++;
-        if (has_name) {
+        if (has_name && ext) {
+            enc_size = *(*pp)++;
+            assert(enc_size < 256);
+            UINT64DECODE_VAR(*pp, enc_value, enc_size);
+
+            /* The pipeline message stores name lengths in 16 bits */
+            if (enc_value >= UINT16_MAX)
+                HGOTO_ERROR(H5E_PLIST, H5E_BADVALUE, FAIL, "filter name exceeds maximum length");
+            if (memchr(*pp, '\0', (size_t)enc_value))
+                HGOTO_ERROR(H5E_PLIST, H5E_BADVALUE, FAIL, "filter name contains a null byte");
+
+            name     = (const char *)*pp;
+            name_len = (size_t)enc_value;
+            *pp += enc_value;
+        }
+        else if (has_name) {
+            /* A name that does not fit in the slot has no terminator there */
             if (memchr(*pp, '\0', H5Z_COMMON_NAME_LEN)) {
                 name     = (const char *)*pp;
                 name_len = strlen(name);
@@ -1533,23 +1546,6 @@ H5P__ocrt_pipeline_dec(const void **_pp, void *_value)
                     HGOTO_ERROR(H5E_PLIST, H5E_CANTALLOC, FAIL, "memory allocation failed for config string");
                 H5MM_memcpy(config, *pp, (size_t)enc_value);
                 config[enc_value] = '\0';
-                *pp += enc_value;
-            } /* end if */
-
-            /* decode the full name, if it does not fit in the name slot */
-            if (*(*pp)++) {
-                enc_size = *(*pp)++;
-                assert(enc_size < 256);
-                UINT64DECODE_VAR(*pp, enc_value, enc_size);
-
-                /* The pipeline message stores name lengths in 16 bits */
-                if (enc_value >= UINT16_MAX)
-                    HGOTO_ERROR(H5E_PLIST, H5E_BADVALUE, FAIL, "filter name exceeds maximum length");
-                if (memchr(*pp, '\0', (size_t)enc_value))
-                    HGOTO_ERROR(H5E_PLIST, H5E_BADVALUE, FAIL, "filter name contains a null byte");
-
-                name     = (const char *)*pp;
-                name_len = (size_t)enc_value;
                 *pp += enc_value;
             } /* end if */
         }     /* end if */
@@ -1975,15 +1971,22 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
         }
     }
     else if (params->type == H5Z_PARAMS_STRING) {
-        /* An empty string still goes to set_config (as NULL), so a filter
-         * with required parameters can reject it here */
+        /* A blank string still goes to set_config, as a config with no keys,
+         * so a filter with required parameters can reject it here */
         const char *param_str    = params->u.str;
-        bool        empty_input  = (!param_str || *param_str == '\0');
+        bool        empty_input  = true;
         size_t      cd_nelmts2   = 0;
         size_t      alloc_nelmts = 0;
 
-        if (!empty_input && strlen(param_str) > H5Z_CONFIG_STRING_MAX)
-            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "params string exceeds H5Z_CONFIG_STRING_MAX");
+        /* The canonical string is what gets stored, and tells whether there are
+         * any parameters: it is empty for a blank string, such as "{}" */
+        if (param_str) {
+            if (strlen(param_str) > H5Z_CONFIG_STRING_MAX)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "params string exceeds H5Z_CONFIG_STRING_MAX");
+            if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't canonicalize filter parameter string");
+            empty_input = (*canon_config == '\0');
+        }
 
         /* Loads the plugin if needed */
         {
@@ -2013,8 +2016,6 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
              * set_config: check the syntax, store the string, no cd_values */
             if (NULL == (cfg = H5Z_config_parse(param_str)))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
-            if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
-                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't canonicalize filter parameter string");
             retain_config = canon_config;
             cd_nelmts     = 0;
             cd_values     = NULL;
@@ -2023,12 +2024,8 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
 
         /* The canonical string is stored so it can be read back without
          * the plugin */
-        if (!empty_input) {
-            if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
-                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't canonicalize filter parameter string");
-
+        if (!empty_input)
             retain_config = canon_config;
-        }
 
         if (NULL == (cfg = H5Z_config_parse(empty_input ? "" : param_str)))
             HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
@@ -2074,7 +2071,7 @@ H5Pappend_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int flags, const 
         }
     }
     else {
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unrecognised H5Z_params_t type field");
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unrecognized H5Z_params_t type field");
     }
 
 append_to_pipeline:
@@ -2211,12 +2208,19 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
     }
     else if (params->type == H5Z_PARAMS_STRING) {
         const char *param_str    = params->u.str;
-        bool        empty_input  = (!param_str || *param_str == '\0');
+        bool        empty_input  = true;
         size_t      cd_nelmts2   = 0;
         size_t      alloc_nelmts = 0;
 
-        if (!empty_input && strlen(param_str) > H5Z_CONFIG_STRING_MAX)
-            HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "params string exceeds H5Z_CONFIG_STRING_MAX");
+        /* The canonical string is what gets stored, and tells whether there are
+         * any parameters: it is empty for a blank string, such as "{}" */
+        if (param_str) {
+            if (strlen(param_str) > H5Z_CONFIG_STRING_MAX)
+                HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "params string exceeds H5Z_CONFIG_STRING_MAX");
+            if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't canonicalize filter parameter string");
+            empty_input = (*canon_config == '\0');
+        }
 
         /* Loads the plugin if needed */
         {
@@ -2242,22 +2246,14 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
                  * syntax and store the string */
                 if (NULL == (cfg = H5Z_config_parse(param_str)))
                     HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
-                if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
-                    HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL,
-                                "can't canonicalize filter parameter string");
                 retain_config = canon_config;
             }
             cd_nelmts = 0;
             cd_values = NULL;
         }
         else {
-            if (!empty_input) {
-                if (NULL == (canon_config = H5Z_canonicalize_params(param_str)))
-                    HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL,
-                                "can't canonicalize filter parameter string");
-
+            if (!empty_input)
                 retain_config = canon_config;
-            }
 
             if (NULL == (cfg = H5Z_config_parse(empty_input ? "" : param_str)))
                 HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "can't parse filter parameter string");
@@ -2302,7 +2298,7 @@ H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsigned flags, con
         }
     }
     else {
-        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unrecognised H5Z_params_t type field");
+        HGOTO_ERROR(H5E_ARGS, H5E_BADVALUE, FAIL, "unrecognized H5Z_params_t type field");
     }
 
     /* Allocate everything before modifying the entry */
