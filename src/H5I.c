@@ -640,6 +640,8 @@ H5I__search_cb(void *obj, hid_t id, void *_udata)
     }
     else if (cb_ret_val < 0)
         ret_value = H5_ITER_ERROR; /* indicate failure (which terminates iteration) */
+    else
+        ret_value = H5_ITER_CONT; /* continue iteration */
 
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5I__search_cb() */
