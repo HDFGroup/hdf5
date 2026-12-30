@@ -752,8 +752,9 @@ h5init_flags_c(int_f *h5d_flags, size_t_f *h5d_size_flags, int_f *h5e_flags, hid
      * These flags determine which fields will be filled in in the H5O_native_info_t
      * struct.
      */
-    h5o_flags[31] = (int_f)H5O_NATIVE_INFO_HDR;       /* Fill in the hdr field */
-    h5o_flags[32] = (int_f)H5O_NATIVE_INFO_META_SIZE; /* Fill in the meta_size field */
+    h5o_flags[31] = (int_f)H5O_NATIVE_INFO_ALL;       /* (H5O_NATIVE_INFO_HDR|H5O_NATIVE_INFO_META_SIZE) */
+    h5o_flags[32] = (int_f)H5O_NATIVE_INFO_HDR;       /* Fill in the hdr field */
+    h5o_flags[33] = (int_f)H5O_NATIVE_INFO_META_SIZE; /* Fill in the meta_size field */
                                                       /*
                                                        *  H5P flags
                                                        */

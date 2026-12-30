@@ -270,7 +270,8 @@ Fixes GitHub issue #6757.
    `h5open_f` stored one more object flag than the Fortran library has room for, which wrote 4 bytes
    past the end of an array. The extra value also shifted the last two flags: `H5O_INFO_HDR_F` had the
    value of `H5O_NATIVE_INFO_ALL`, and `H5O_INFO_META_SIZE_F` had the value of `H5O_NATIVE_INFO_HDR`.
-   Both constants now match `H5O_NATIVE_INFO_HDR` and `H5O_NATIVE_INFO_META_SIZE` in the C library.
+   Both constants now match `H5O_NATIVE_INFO_HDR` and `H5O_NATIVE_INFO_META_SIZE` in the C library,
+   and the new constant `H5O_NATIVE_INFO_ALL_F` has the value which had no Fortran constant.
    The problem was introduced in HDF5 1.12.0.
 
 ## High-Level Library

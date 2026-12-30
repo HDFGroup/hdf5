@@ -590,8 +590,9 @@ SUBROUTINE test_obj_info(total_error)
   CHARACTER(LEN=5) :: DSETNAME    =    "/dset"
   CHARACTER(LEN=5) :: DSETNAME2   =    "dset2"
 
-  ! Check the native object info flags against the values of H5O_NATIVE_INFO_HDR and
-  ! H5O_NATIVE_INFO_META_SIZE in H5Opublic.h
+  ! Check the native object info flags against the values of H5O_NATIVE_INFO_ALL,
+  ! H5O_NATIVE_INFO_HDR and H5O_NATIVE_INFO_META_SIZE in H5Opublic.h
+  CALL VERIFY("H5O_NATIVE_INFO_ALL_F", H5O_NATIVE_INFO_ALL_F, 24, total_error)
   CALL VERIFY("H5O_INFO_HDR_F", H5O_INFO_HDR_F, 8, total_error)
   CALL VERIFY("H5O_INFO_META_SIZE_F", H5O_INFO_META_SIZE_F, 16, total_error)
 
