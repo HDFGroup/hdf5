@@ -1112,6 +1112,81 @@ done:
 } /* end H5Z_filter_avail() */
 
 /*-------------------------------------------------------------------------
+ * Function: H5Z__user_set_local
+ *
+ * Purpose:  Calls the set_local callback of a filter that is not part of the
+ *           library.  Such a callback can only update its cd_values with
+ *           H5Pmodify_filter(), which drops the entry's configuration
+ *           string, or fails if the filter requires one.  Here the new
+ *           cd_values are derived from the string, so lift the requirement
+ *           during the callback and keep the string.
+ *
+ * Return:   Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5Z__user_set_local(const H5Z_entry_t *fentry, hid_t dcpl_id, hid_t type_id, hid_t space_id)
+{
+    H5P_genplist_t *plist = NULL;
+    H5O_pline_t     pline;
+    size_t          idx             = 0;
+    char           *config          = NULL;
+    bool            config_required = false;
+    herr_t          status          = FAIL;
+    herr_t          ret_value       = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    /* There is no property list when the pipeline is a group's */
+    if (dcpl_id != H5I_INVALID_HID) {
+        if (NULL == (plist = (H5P_genplist_t *)H5I_object(dcpl_id)))
+            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "can't get dataset creation property list");
+        if (H5P_peek(plist, H5O_CRT_PIPELINE_NAME, &pline) < 0)
+            HGOTO_ERROR(H5E_PLIST, H5E_CANTGET, FAIL, "can't get pipeline");
+
+        /* H5Pmodify_filter() changes the first entry with a matching ID */
+        for (idx = 0; idx < pline.nused; idx++)
+            if (pline.filter[idx].id == fentry->base.id)
+                break;
+        if (idx < pline.nused && pline.filter[idx].config) {
+            if (NULL == (config = H5MM_strdup(pline.filter[idx].config)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't copy filter configuration string");
+            config_required                   = pline.filter[idx].config_required;
+            pline.filter[idx].config_required = false;
+        }
+    }
+
+    /* Prepare & restore library for user callback */
+    H5_BEFORE_USER_CB(FAIL)
+        {
+            status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
+        }
+    H5_AFTER_USER_CB(FAIL)
+
+    if (config) {
+        /* The callback may have replaced the pipeline */
+        if (H5P_peek(plist, H5O_CRT_PIPELINE_NAME, &pline) < 0)
+            HGOTO_ERROR(H5E_PLIST, H5E_CANTGET, FAIL, "can't get pipeline");
+        if (idx < pline.nused && pline.filter[idx].id == fentry->base.id) {
+            if (NULL == pline.filter[idx].config) {
+                pline.filter[idx].config = config;
+                config                   = NULL;
+            }
+            if (config_required)
+                pline.filter[idx].config_required = true;
+        }
+    }
+
+    if (status < 0)
+        HGOTO_ERROR(H5E_PLINE, H5E_SETLOCAL, FAIL, "error during user callback");
+
+done:
+    H5MM_xfree(config);
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5Z__user_set_local() */
+
+/*-------------------------------------------------------------------------
  * Function: H5Z__prelude_callback
  *
  * Purpose:  Makes a dataset creation "prelude" callback for the "can_apply"
@@ -1197,15 +1272,8 @@ H5Z__prelude_callback(const H5O_pline_t *pline, hid_t dcpl_id, hid_t type_id, hi
                         if (fentry->base.id < H5Z_FILTER_RESERVED)
                             /* Make callback to filter's "set local" function */
                             status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
-                        else {
-                            /* Prepare & restore library for user callback */
-                            H5_BEFORE_USER_CB(FAIL)
-                                {
-                                    /* Make callback to filter's "set local" function */
-                                    status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
-                                }
-                            H5_AFTER_USER_CB(FAIL)
-                        }
+                        else
+                            status = H5Z__user_set_local(fentry, dcpl_id, type_id, space_id);
 
                         /* Indicate error during filter callback */
                         if (status < 0)
