@@ -80,7 +80,7 @@ static const bool DUMP_DEBUG_STATS_g = false;
 /* Local functions */
 static herr_t              H5Z__validate_class4_name(const char *name);
 static const H5Z_class3_t *H5Z__upgrade_class_vers(const void *cls, H5Z_class3_t *cls3_buf);
-static herr_t              H5Z__register_plugin(const void *cls);
+static herr_t              H5Z__register_plugin(const void *cls, H5Z_filter_t id);
 static void                H5Z__entry_release(H5Z_entry_t *entry);
 static herr_t              H5Z__insert_entry(const H5Z_entry_t *entry);
 static size_t H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info_t *filter,
@@ -460,6 +460,9 @@ H5Z__upgrade_class_vers(const void *_cls, H5Z_class3_t *cls3_buf)
     /* An H5Z_class4_t cannot be converted; callers register it directly */
     assert(cls->version != H5Z_CLASS_T_VERS_4);
 
+    /* A library that doesn't know class4 takes its version for a filter ID */
+    HDcompile_assert(H5Z_CLASS_T_VERS_4 > H5Z_FILTER_SCALEOFFSET && H5Z_CLASS_T_VERS_4 < H5Z_FILTER_RESERVED);
+
     HDcompile_assert(offsetof(H5Z_class2_t, version) == offsetof(H5Z_class3_t, version));
 #ifndef H5_NO_DEPRECATED_SYMBOLS
     HDcompile_assert(offsetof(H5Z_class1_t, id) == offsetof(H5Z_class3_t, version));
@@ -650,14 +653,15 @@ done:
  * Function:    H5Z__register_plugin
  *
  * Purpose:     Register a filter class struct of any version loaded from a
- *              plugin.  An H5Z_class4_t is registered as is; older versions
- *              are upgraded to H5Z_class3_t first.
+ *              plugin that was found by filter ID.  An H5Z_class4_t is
+ *              registered as is; older versions are upgraded to H5Z_class3_t
+ *              first.
  *
  * Return:      Non-negative on success / Negative on failure
  *-------------------------------------------------------------------------
  */
 static herr_t
-H5Z__register_plugin(const void *cls)
+H5Z__register_plugin(const void *cls, H5Z_filter_t id)
 {
     herr_t ret_value = SUCCEED;
 
@@ -678,6 +682,13 @@ H5Z__register_plugin(const void *cls)
 
         if (NULL == (cls_real = H5Z__upgrade_class_vers(cls, &cls_new)))
             HGOTO_ERROR(H5E_PLINE, H5E_CANTUPDATE, FAIL, "can't upgrade filter class version");
+
+        /* An unknown version is taken for the ID of an H5Z_class1_t.  Don't
+         * let it replace the filter that has that ID. */
+        if (cls_real->id != id)
+            HGOTO_ERROR(H5E_PLINE, H5E_VERSION, FAIL,
+                        "plugin for filter %d has an unsupported filter class version (%d)", (int)id,
+                        (int)cls_real->id);
         if (H5Z_register(cls_real) < 0)
             HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to register filter");
     }
@@ -1091,7 +1102,7 @@ H5Z_filter_avail(H5Z_filter_t id)
 
     /* If filter plugin was found, register it */
     if (filter_info) {
-        if (H5Z__register_plugin(filter_info) < 0)
+        if (H5Z__register_plugin(filter_info, id) < 0)
             HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to register loaded filter");
         HGOTO_DONE(true);
     } /* end if */
@@ -1791,7 +1802,7 @@ H5Z__find_idx_load(const H5Z_filter_info_t *filter, bool required)
         /* If we found the filter plugin, register it and get its index */
         if (filter_info) {
             /* Register the filter we loaded */
-            if (H5Z__register_plugin(filter_info) < 0)
+            if (H5Z__register_plugin(filter_info, filter->id) < 0)
                 HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "unable to register filter");
 
             /* Search in the table of registered filters again to find the dynamic filter just loaded

@@ -1737,8 +1737,22 @@ H5P__ocrt_pipeline_cmp(const void *_pline1, const void *_pline2, size_t H5_ATTR_
                         HGOTO_DONE(1);
                 } /* end for */
             }     /* end if */
-        }         /* end for */
-    }             /* end if */
+
+            /* Check the configuration string, if the filter reads it at
+             * execution time.  Otherwise cd_values hold the whole
+             * configuration, and strings that differ only in spelling would
+             * make equal pipelines compare as different. */
+            if (!pline1->filter[u].config_required && pline2->filter[u].config_required)
+                HGOTO_DONE(-1);
+            if (pline1->filter[u].config_required && !pline2->filter[u].config_required)
+                HGOTO_DONE(1);
+            if (pline1->filter[u].config_required) {
+                assert(pline1->filter[u].config && pline2->filter[u].config);
+                if ((cmp_value = strcmp(pline1->filter[u].config, pline2->filter[u].config)) != 0)
+                    HGOTO_DONE(cmp_value);
+            }
+        } /* end for */
+    }     /* end if */
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
