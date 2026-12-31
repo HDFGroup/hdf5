@@ -31,6 +31,75 @@
     } while (0)
 
 /*-------------------------------------------------------------------------
+ * Function: parse_ud_string_form
+ *
+ * Purpose: Parse the string form of a user-defined filter,
+ *          <filter_number>,<filter_flag>,<key>=<value>[,<key>=<value>,...].
+ *          An '=' after the second comma tells it from the cd_values form,
+ *          which has only digits there.
+ *
+ *          SPEC is the text after "UD=" and STR the whole option, for error
+ *          messages.  On success the caller owns filt->params_str.
+ *
+ * Return: 1, parsed, 0, not the string form, -1, fail
+ *-------------------------------------------------------------------------
+ */
+static int
+parse_ud_string_form(const char *spec, filter_info_t *filt, const char *str)
+{
+    const char   *flag_str;
+    const char   *params;
+    char         *end;
+    unsigned long val;
+
+    if (NULL == (flag_str = strchr(spec, ',')))
+        return 0;
+    flag_str++;
+    if (NULL == (params = strchr(flag_str, ',')))
+        return 0;
+    params++;
+    if (NULL == strchr(params, '='))
+        return 0;
+
+    /* strtoul() accepts a sign and leading spaces, so check for a digit first */
+    errno = 0;
+    val   = strtoul(spec, &end, 10);
+    if (!isdigit((unsigned char)*spec) || end != flag_str - 1) {
+        error_msg("filter number parameter is not a digit in <%s>\n", str);
+        return -1;
+    }
+    if (errno != 0 || val > H5Z_FILTER_MAX) {
+        error_msg("filter number is larger than %d in <%s>\n", H5Z_FILTER_MAX, str);
+        return -1;
+    }
+    filt->filtn = (H5Z_filter_t)val;
+
+    errno = 0;
+    val   = strtoul(flag_str, &end, 10);
+    if (!isdigit((unsigned char)*flag_str) || end != params - 1) {
+        error_msg("filter flag parameter is not a digit in <%s>\n", str);
+        return -1;
+    }
+    if (errno != 0 || val > UINT_MAX) {
+        error_msg("filter flag is too large in <%s>\n", str);
+        return -1;
+    }
+    filt->filt_flag = (unsigned)val;
+
+    if (strlen(params) > H5Z_CONFIG_STRING_MAX) {
+        error_msg("filter parameter string is longer than %d bytes in <%s>\n", H5Z_CONFIG_STRING_MAX, str);
+        return -1;
+    }
+    if (NULL == (filt->params_str = strdup(params))) {
+        error_msg("could not allocate filter parameter string\n");
+        return -1;
+    }
+    filt->cd_nelmts = 0;
+
+    return 1;
+}
+
+/*-------------------------------------------------------------------------
  * Function: parse_filter
  *
  * Purpose: read filter information
@@ -44,7 +113,8 @@
  *  FLET, to apply the HDF5 checksum filter
  *  NBIT, to apply the HDF5 NBIT filter (NBIT compression)
  *  SOFF, to apply the HDF5 scale+offset filter (compression)
- *  UD, to apply a User Defined filter k,m,n1[,…,nm]
+ *  UD, to apply a User Defined filter: id,flags,n1[,...,nm] (raw cd_values)
+ *      or id,flags,key=value[,...] (string form, via set_config)
  *  NONE, to remove the filter
  *
  * Examples:
@@ -230,9 +300,20 @@ parse_filter(const char *str, unsigned *n_objs, filter_info_t *filt, pack_opt_t 
                  *   has the format
                  *UD=<filter_number,filter_flag,cd_value_count,value_1[,value_2,...,value_N]> BZIP2 example
                  *  UD=307,0,1,9
+                 *   or, with the parameters as a string,
+                 *  UD=<filter_number,filter_flag,key=value[,key=value,...]>
                  *-------------------------------------------------------------------------
                  */
                 else if (strcmp(scomp, "UD") == 0) {
+                    int str_form = parse_ud_string_form(&str[i + 1], filt, str);
+
+                    if (str_form < 0) {
+                        free(obj_list);
+                        exit(EXIT_FAILURE);
+                    }
+                    if (str_form > 0)
+                        return obj_list;
+
                     l = -1; /* filter number index check */
                     f = -1; /* filter flag index check */
                     p = -1; /* CD_VAL count check */

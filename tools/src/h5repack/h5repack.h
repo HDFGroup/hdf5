@@ -302,6 +302,7 @@ typedef struct {
     unsigned     filt_flag;                   /* filter definition flag */
     unsigned     cd_values[DEFAULT_CDELEMTS]; /* filter client data values */
     size_t       cd_nelmts;                   /* filter client number of values */
+    char        *params_str;                  /* parameter string, or NULL to use cd_values */
 } filter_info_t;
 
 /* chunk lengths along each dimension and rank */
