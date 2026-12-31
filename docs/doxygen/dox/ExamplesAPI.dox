@@ -745,7 +745,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_blosc.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_blosc.h5">h5ex_d_blosc.h5</a></td>
+<td>h5ex_d_blosc.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_blosc.tst">h5ex_d_blosc.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_blosc.ddl">h5ex_d_blosc.ddl</a></td>
 </tr>
@@ -755,7 +755,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_bshuf.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bshuf.h5">h5ex_d_bshuf.h5</a></td>
+<td>h5ex_d_bshuf.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bshuf.tst">h5ex_d_bshuf.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bshuf.ddl">h5ex_d_bshuf.ddl</a></td>
 </tr>
@@ -765,7 +765,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_bzip2.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bzip2.h5">h5ex_d_bzip2.h5</a></td>
+<td>h5ex_d_bzip2.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bzip2.tst">h5ex_d_bzip2.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_bzip2.ddl">h5ex_d_bzip2.ddl</a></td>
 </tr>
@@ -775,7 +775,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_jpeg.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_jpeg.h5">h5ex_d_jpeg.h5</a></td>
+<td>h5ex_d_jpeg.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_jpeg.tst">h5ex_d_jpeg.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_jpeg.ddl">h5ex_d_jpeg.ddl</a></td>
 </tr>
@@ -785,7 +785,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_lz4.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lz4.h5">h5ex_d_lz4.h5</a></td>
+<td>h5ex_d_lz4.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lz4.tst">h5ex_d_lz4.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lz4.ddl">h5ex_d_lz4.ddl</a></td>
 </tr>
@@ -795,7 +795,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_lzf.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lzf.h5">h5ex_d_lzf.h5</a></td>
+<td>h5ex_d_lzf.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lzf.tst">h5ex_d_lzf.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_lzf.ddl">h5ex_d_lzf.ddl</a></td>
 </tr>
@@ -805,7 +805,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_zfp.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zfp.h5">h5ex_d_zfp.h5</a></td>
+<td>h5ex_d_zfp.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zfp.tst">h5ex_d_zfp.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zfp.ddl">h5ex_d_zfp.ddl</a></td>
 </tr>
@@ -815,7 +815,7 @@ FORTRAN
 <a href="https://\SRCURL/HDF5Examples/C/H5FLT/h5ex_d_zstd.c">C</a>
   FORTRAN  Java  JavaObj  MATLAB  PyHigh  PyLow
 </td>
-<td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zstd.h5">h5ex_d_zstd.h5</a></td>
+<td>h5ex_d_zstd.h5</td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zstd.tst">h5ex_d_zstd.tst</a></td>
 <td><a href="https://\SRCURL/HDF5Examples/C/H5FLT/tfiles/h5ex_d_zstd.ddl">h5ex_d_zstd.ddl</a></td>
 </tr>
