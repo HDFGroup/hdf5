@@ -2831,6 +2831,9 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  *
  *          H5Pappend_filter() also records the filter's name, which
  *          H5Pset_filter() does not, so H5Pequal() treats the two as different.
+ *          H5Pequal() compares parameter strings only for filters that set
+ *          #H5Z_FEAT_FILTER_CONFIG.  For other filters \c cd_values hold the
+ *          whole configuration.
  *
  * \anchor subsec_filter_param_string
  * <b>Parameter string syntax (#H5Z_PARAMS_STRING)</b>
