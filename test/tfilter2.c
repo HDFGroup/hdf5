@@ -6100,6 +6100,176 @@ done:
     return retval;
 }
 
+/* -----------------------------------------------------------------------
+ * The set_local callback of a filter outside the library, which updates its
+ * cd_values with H5Pmodify_filter(), must not discard the stored string.
+ * Tested with and without H5Z_FEAT_FILTER_CONFIG.
+ * ---------------------------------------------------------------------- */
+#define USERLOCAL_FILTER_ID    544
+#define USERLOCALCFG_FILTER_ID 545
+#define USERLOCAL_FILE         "tfilter2_userlocal.h5"
+
+static herr_t
+userlocal_set_local(hid_t dcpl_id, hid_t type_id, H5Z_filter_t id)
+{
+    unsigned flags     = 0;
+    size_t   cd_nelmts = 0;
+    unsigned cd_value  = (unsigned)H5Tget_size(type_id);
+    char     pbuf[64];
+    size_t   plen = 0;
+
+    /* The string can be read from the callback */
+    if (H5Pget_filter_params_by_idx(dcpl_id, 0, pbuf, sizeof(pbuf), &plen) < 0 ||
+        strcmp(pbuf, CTXCFG_STR) != 0)
+        return -1;
+    if (H5Pget_filter_by_id2(dcpl_id, id, &flags, &cd_nelmts, NULL, 0, NULL, NULL) < 0)
+        return -1;
+    return H5Pmodify_filter(dcpl_id, id, flags, 1, &cd_value);
+}
+
+static herr_t
+userlocal_plain_cb(hid_t dcpl_id, hid_t type_id, hid_t H5_ATTR_UNUSED space_id)
+{
+    return userlocal_set_local(dcpl_id, type_id, USERLOCAL_FILTER_ID);
+}
+
+static herr_t
+userlocal_cfg_cb(hid_t dcpl_id, hid_t type_id, hid_t H5_ATTR_UNUSED space_id)
+{
+    return userlocal_set_local(dcpl_id, type_id, USERLOCALCFG_FILTER_ID);
+}
+
+/* Check the string and cd_values of DSET_NAME's filter */
+static int
+userlocal_check(hid_t file, const char *dset_name, H5Z_filter_t id)
+{
+    hid_t    dset = H5I_INVALID_HID, dcpl = H5I_INVALID_HID;
+    unsigned flags     = 0;
+    size_t   cd_nelmts = 1;
+    unsigned cd_value  = 0;
+    char     pbuf[64];
+    size_t   plen = 0;
+    herr_t   ret;
+
+    if ((dset = H5Dopen2(file, dset_name, H5P_DEFAULT)) < 0 || (dcpl = H5Dget_create_plist(dset)) < 0)
+        goto error;
+    if (H5Pget_filter_params_by_idx(dcpl, 0, pbuf, sizeof(pbuf), &plen) < 0 || strcmp(pbuf, CTXCFG_STR) != 0)
+        goto error;
+    if (H5Pget_filter_by_id2(dcpl, id, &flags, &cd_nelmts, &cd_value, 0, NULL, NULL) < 0)
+        goto error;
+    if (cd_nelmts != 1 || cd_value != sizeof(int))
+        goto error;
+
+    /* Outside set_local, a raw edit still fails if the string is required */
+    H5E_BEGIN_TRY
+    {
+        ret = H5Pmodify_filter(dcpl, id, flags, 1, &cd_value);
+    }
+    H5E_END_TRY
+    if ((id == USERLOCALCFG_FILTER_ID) != (ret < 0))
+        goto error;
+
+    H5Pclose(dcpl);
+    H5Dclose(dset);
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dcpl);
+        H5Dclose(dset);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
+static int
+test_user_set_local_keeps_config(void)
+{
+    static const H5Z_class4_t plain_cls = {H5Z_CLASS_T_VERS_4,
+                                           USERLOCAL_FILTER_ID,
+                                           1,
+                                           1,
+                                           "user_set_local_filter",
+                                           NULL,
+                                           userlocal_plain_cb,
+                                           ctxnocfg_filter_cb,
+                                           0,
+                                           ctxnocfg_set_config,
+                                           NULL,
+                                           NULL};
+    static const H5Z_class4_t cfg_cls   = {H5Z_CLASS_T_VERS_4,
+                                           USERLOCALCFG_FILTER_ID,
+                                           1,
+                                           1,
+                                           "user_set_local_config_filter",
+                                           NULL,
+                                           userlocal_cfg_cb,
+                                           ctxcfg_filter_cb,
+                                           H5Z_FEAT_FILTER_CONFIG,
+                                           NULL,
+                                           NULL,
+                                           NULL};
+    static const H5Z_filter_t ids[2]    = {USERLOCAL_FILTER_ID, USERLOCALCFG_FILTER_ID};
+    static const char        *names[2]  = {"plain", "cfg"};
+    hid_t                     file = H5I_INVALID_HID, dcpl = H5I_INVALID_HID;
+    hsize_t                   chunk[1] = {16};
+
+    TESTING("H5Pmodify_filter in a user filter's set_local preserves the stored string");
+
+    if (H5Zregister(&plain_cls) < 0 || H5Zregister(&cfg_cls) < 0)
+        TEST_ERROR;
+    if ((file = H5Fcreate(USERLOCAL_FILE, H5F_ACC_TRUNC, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    for (int i = 0; i < 2; i++) {
+        H5Z_params_t p = H5Z_PARAMS_STR(CTXCFG_STR);
+
+        if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0 || H5Pset_chunk(dcpl, 1, chunk) < 0)
+            TEST_ERROR;
+        if (H5Pappend_filter(dcpl, ids[i], H5Z_FLAG_MANDATORY, &p) < 0)
+            TEST_ERROR;
+        if (ctxcfg_write_read(file, names[i], dcpl) < 0)
+            TEST_ERROR;
+        if (userlocal_check(file, names[i], ids[i]) < 0)
+            TEST_ERROR;
+        if (H5Pclose(dcpl) < 0)
+            TEST_ERROR;
+        dcpl = H5I_INVALID_HID;
+    }
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+
+    /* The string was written to the file */
+    if ((file = H5Fopen(USERLOCAL_FILE, H5F_ACC_RDONLY, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    for (int i = 0; i < 2; i++)
+        if (userlocal_check(file, names[i], ids[i]) < 0)
+            TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    file = H5I_INVALID_HID;
+    if (ctxcfg_reread(USERLOCAL_FILE, "cfg", true, 7, 2.5) < 0)
+        TEST_ERROR;
+
+    if (H5Zunregister(USERLOCAL_FILTER_ID) < 0 || H5Zunregister(USERLOCALCFG_FILTER_ID) < 0)
+        TEST_ERROR;
+    HDremove(USERLOCAL_FILE);
+
+    PASSED();
+    return 0;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dcpl);
+        H5Fclose(file);
+        H5Zunregister(USERLOCAL_FILTER_ID);
+        H5Zunregister(USERLOCALCFG_FILTER_ID);
+    }
+    H5E_END_TRY
+    return -1;
+}
+
 static int
 test_filter_ctx(void)
 {
@@ -6665,6 +6835,7 @@ main(void)
 
     /* Filter context and H5Z_FEAT_FILTER_CONFIG */
     nerrors += test_filter_ctx() < 0 ? 1 : 0;
+    nerrors += test_user_set_local_keeps_config() < 0 ? 1 : 0;
 
     if (H5Fclose(file) < 0)
         goto error;
