@@ -3799,12 +3799,11 @@ h5tools_dump_dcpl(FILE *stream, const h5tool_format_t *info, h5tools_context_t *
 
         if (nfilters) {
             for (i = 0; i < nfilters; i++) {
-                const size_t params_buf_size = H5Z_CONFIG_STRING_MAX + 1;
-                char        *params_str_buf  = NULL;
-                char        *params_annot    = NULL;
-                char        *params_str      = NULL;
-                const char  *filter_descr    = NULL;
-                bool         have_extra;
+                char       *params_str_buf = NULL;
+                char       *params_annot   = NULL;
+                char       *params_str     = NULL;
+                const char *filter_descr   = NULL;
+                bool        have_extra;
 
                 cd_nelmts = NELMTS(cd_values);
                 filtn     = H5Pget_filter2(dcpl_id, (unsigned)i, &filt_flags, &cd_nelmts, cd_values,
@@ -3814,24 +3813,32 @@ h5tools_dump_dcpl(FILE *stream, const h5tool_format_t *info, h5tools_context_t *
                     continue; /* nothing to print for invalid filter */
 
                 if (ctx->show_filter_params) {
-                    size_t plen = 0;
+                    size_t plen       = 0;
+                    size_t annot_size = H5Z_CONFIG_STRING_MAX + 1;
 
-                    /* Too large for the stack.  If they can't be allocated,
-                     * the filter is still printed, without its string. */
-                    params_str_buf = (char *)malloc(params_buf_size);
-                    params_annot   = (char *)malloc(params_buf_size);
-                    if (params_str_buf == NULL || params_annot == NULL) {
+                    /* On any failure below, the filter is still printed, without
+                     * its string.  Get the length first: a string made from
+                     * cd_values can be longer than H5Z_CONFIG_STRING_MAX. */
+                    if (H5Pget_filter_params_by_idx(dcpl_id, (unsigned)i, NULL, 0, &plen) < 0) {
+                        error_msg("unable to get the parameter string of filter %d\n", (int)filtn);
+                        h5tools_setstatus(EXIT_FAILURE);
+                    }
+                    else if (plen > 0 &&
+                             (NULL == (params_str_buf = (char *)malloc(plen + 1)) ||
+                              NULL == (params_annot = (char *)malloc(MAX(annot_size, plen + 1))))) {
                         error_msg("unable to allocate buffers for a filter parameter string\n");
                         h5tools_setstatus(EXIT_FAILURE);
                     }
-                    else if (H5Pget_filter_params_by_idx(dcpl_id, (unsigned)i, params_str_buf,
-                                                         params_buf_size, &plen) >= 0 &&
-                             plen > 0) {
-                        /* plen is the full length, which may exceed what was copied */
-                        size_t copied          = (plen < params_buf_size) ? plen : params_buf_size - 1;
-                        params_str_buf[copied] = '\0';
+                    else if (plen > 0 && H5Pget_filter_params_by_idx(dcpl_id, (unsigned)i, params_str_buf,
+                                                                     plen + 1, NULL) < 0) {
+                        error_msg("unable to get the parameter string of filter %d\n", (int)filtn);
+                        h5tools_setstatus(EXIT_FAILURE);
+                    }
+                    else if (plen > 0) {
+                        size_t copied = strlen(params_str_buf);
 
-                        h5tools_params_hex_annotation(params_str_buf, params_annot, params_buf_size);
+                        h5tools_params_hex_annotation(params_str_buf, params_annot,
+                                                      MAX(annot_size, plen + 1));
 
                         /* Escape single quotes, and control characters since the
                          * string comes from the file.  Each byte expands to at
