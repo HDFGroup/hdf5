@@ -58,6 +58,9 @@ H5_DLL H5T_conv_float_specval_t H5T__conv_float_find_special(const uint8_t      
 H5_DLL herr_t H5T__conv_f_f(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
                             const H5T_conv_ctx_t *conv_ctx, size_t nelmts, size_t buf_stride,
                             size_t bkg_stride, void *_buf, void *bkg);
+H5_DLL herr_t H5T__conv_f_f_shift(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,
+                                  const H5T_conv_ctx_t *conv_ctx, size_t nelmts, size_t buf_stride,
+                                  size_t bkg_stride, void *_buf, void *bkg);
 
 /* Conversion functions from float datatype to another datatype class */
 H5_DLL herr_t H5T__conv_f_i(const H5T_t *src, const H5T_t *dst, H5T_cdata_t *cdata,

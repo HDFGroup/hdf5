@@ -53,6 +53,12 @@ We would like to thank the many HDF5 community members who contributed to this r
 
 ## Library
 
+### Faster conversion of floating-point types with a shortened mantissa
+
+   Floating-point types that differ from the destination type only by having
+   fewer mantissa bits, as stored by some applications with the N-bit filter,
+   are now converted with a single shift per value. Results are unchanged.
+
 ## Parallel Library
 
 ## Fortran Library
