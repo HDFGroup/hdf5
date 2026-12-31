@@ -209,6 +209,7 @@ if (BUILD_SHARED_LIBS)
   set (FILTER_PLUGINS_FOR_DIR2
       filter_plugin2_dsets
       filter_plugin4_groups
+      filter_plugin5_newer
   )
 
   foreach (plugin_name ${FILTER_PLUGINS_FOR_DIR1})
