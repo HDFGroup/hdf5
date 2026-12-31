@@ -29,6 +29,7 @@
 #define FILTER2_ID 258
 #define FILTER3_ID 259
 #define FILTER4_ID 260
+#define FILTER5_ID 261
 
 static const char *FILENAME[] = {"filter_plugin", NULL};
 #define FILENAME_BUF_SIZE 1024
@@ -1387,6 +1388,49 @@ error:
 } /* end test_filter_numbers() */
 
 /*-------------------------------------------------------------------------
+ * Function:    test_unknown_class_version
+ *
+ * Purpose:     Tests that a plugin whose filter class version is newer than
+ *              any this library knows is rejected.  The version must not be
+ *              taken for the filter ID of an H5Z_class1_t.
+ *
+ * Return:      SUCCEED/FAIL
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_unknown_class_version(void)
+{
+    htri_t avail;
+
+    TESTING("    Plugin with an unknown filter class version");
+
+    H5E_BEGIN_TRY
+    {
+        avail = H5Zfilter_avail(FILTER5_ID);
+    }
+    H5E_END_TRY
+    if (avail >= 0)
+        TEST_ERROR;
+
+    /* Nothing may have been registered under the version number */
+    H5E_BEGIN_TRY
+    {
+        avail = H5Zfilter_avail(H5Z_CLASS_T_VERS_4 + 1);
+    }
+    H5E_END_TRY
+    if (avail > 0)
+        TEST_ERROR;
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    return FAIL;
+} /* end test_unknown_class_version() */
+
+/*-------------------------------------------------------------------------
  * Function:  disable_chunk_cache
  *
  * Purpose:   Turns the chunk cache off
@@ -1607,6 +1651,9 @@ main(void)
     /************************************/
     /* TEST THE FILTER PLUGIN API CALLS */
     /************************************/
+
+    /* Test a plugin with an unknown class version, before the paths change */
+    nerrors += (test_unknown_class_version() < 0 ? 1 : 0);
 
     /* Test the APIs for access to the filter plugin path table */
     nerrors += (test_path_api_calls() < 0 ? 1 : 0);

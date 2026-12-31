@@ -6186,6 +6186,57 @@ test_filter_ctx(void)
         TEST_ERROR;
     PASSED();
 
+    /* The string is the configuration, so H5Pequal() compares it */
+    TESTING("filter context: H5Pequal() compares a required configuration");
+    {
+        H5Z_params_t same  = H5Z_PARAMS_STR("{ " CTXCFG_STR " }");
+        H5Z_params_t other = H5Z_PARAMS_STR("level = 8, rate = 2.5");
+        H5Z_params_t blank = H5Z_PARAMS_STR("");
+
+        if ((dcpl2 = H5Pcopy(dcpl)) < 0 || H5Pequal(dcpl, dcpl2) <= 0)
+            TEST_ERROR;
+        if (H5Pmodify_filter_by_idx(dcpl2, 0, H5Z_FLAG_MANDATORY, &other) < 0)
+            TEST_ERROR;
+        if (H5Pequal(dcpl, dcpl2) != 0 || H5Pequal(dcpl2, dcpl) != 0)
+            TEST_ERROR;
+        if (H5Pmodify_filter_by_idx(dcpl2, 0, H5Z_FLAG_MANDATORY, &same) < 0)
+            TEST_ERROR;
+        if (H5Pequal(dcpl, dcpl2) <= 0)
+            TEST_ERROR;
+        if (H5Pmodify_filter_by_idx(dcpl2, 0, H5Z_FLAG_MANDATORY, &blank) < 0)
+            TEST_ERROR;
+        if (H5Pequal(dcpl, dcpl2) != 0 || H5Pequal(dcpl2, dcpl) != 0)
+            TEST_ERROR;
+        if (H5Pclose(dcpl2) < 0)
+            TEST_ERROR;
+        dcpl2 = H5I_INVALID_HID;
+    }
+    PASSED();
+
+    /* cd_values hold the configuration of other filters */
+    TESTING("filter context: H5Pequal() ignores the string of other filters");
+    {
+        H5Z_params_t p1 = H5Z_PARAMS_STR("level=6");
+        H5Z_params_t p2 = H5Z_PARAMS_STR("level = 6");
+        hid_t        dcpl3;
+        htri_t       equal;
+
+        if ((dcpl2 = H5Pcreate(H5P_DATASET_CREATE)) < 0 || (dcpl3 = H5Pcopy(dcpl2)) < 0)
+            TEST_ERROR;
+        if (H5Pappend_filter(dcpl2, CTXNOCFG_FILTER_ID, H5Z_FLAG_MANDATORY, &p1) < 0 ||
+            H5Pappend_filter(dcpl3, CTXNOCFG_FILTER_ID, H5Z_FLAG_MANDATORY, &p2) < 0) {
+            H5Pclose(dcpl3);
+            TEST_ERROR;
+        }
+        equal = H5Pequal(dcpl2, dcpl3);
+        if (H5Pclose(dcpl3) < 0 || equal <= 0)
+            TEST_ERROR;
+        if (H5Pclose(dcpl2) < 0)
+            TEST_ERROR;
+        dcpl2 = H5I_INVALID_HID;
+    }
+    PASSED();
+
     /* (e) the string is stored in a critical required-config block */
     TESTING("filter context: string stored in critical block type 0x0003");
     if (ctxcfg_block_header(CTXCFG_FILE, CTXCFG_STR, hdr) < 0)
