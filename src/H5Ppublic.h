@@ -2274,6 +2274,12 @@ H5_DLL herr_t H5Pget_obj_track_times(hid_t plist_id, bool *track_times);
  *          parameters are used in the same manner and accept the same
  *          values as described in the discussion of H5Pset_filter().
  *
+ *          A parameter string stored by H5Pappend_filter() is cleared, since
+ *          it no longer describes \p cd_values.  If the filter requires the
+ *          string (#H5Z_FEAT_FILTER_CONFIG), the call fails instead.  Neither
+ *          applies to a call from the filter's own \c set_local callback,
+ *          which only adapts \p cd_values to a dataset: the string is kept.
+ *
  * \version 1.8.5 Function extended to work with group creation property
  *                lists.
  * \since 1.6.0
@@ -2823,10 +2829,17 @@ H5_DLL herr_t H5Pset_filter(hid_t plist_id, H5Z_filter_t filter, unsigned int fl
  *          A string that is not blank is also stored on the pipeline entry,
  *          without its outer braces and surrounding whitespace, and returned
  *          by H5Pget_filter_params_by_idx().  It
- *          is kept in memory only and not written to the file.
+ *          is written to the file in a version 3 filter pipeline message, so
+ *          a dataset whose pipeline carries one can only be created in a file
+ *          whose high library version bound is at least #H5F_LIBVER_V300;
+ *          otherwise H5Dcreate(), H5Dcreate_anon() and H5Ocopy() fail with
+ *          \c H5E_BADRANGE.  Use #H5Z_PARAMS_CDVALUES for older files.
  *
  *          H5Pappend_filter() also records the filter's name, which
  *          H5Pset_filter() does not, so H5Pequal() treats the two as different.
+ *          H5Pequal() compares parameter strings only for filters that set
+ *          #H5Z_FEAT_FILTER_CONFIG.  For other filters \c cd_values hold the
+ *          whole configuration.
  *
  * \anchor subsec_filter_param_string
  * <b>Parameter string syntax (#H5Z_PARAMS_STRING)</b>
@@ -2910,7 +2923,8 @@ H5_DLL herr_t H5Pmodify_filter_by_idx(hid_t plist_id, unsigned filter_idx, unsig
  *          the filter at \p idx, from the first of these that applies:
  *
  *          -# The string stored by H5Pappend_filter() or
- *             H5Pmodify_filter_by_idx(), returned as is.
+ *             H5Pmodify_filter_by_idx(), or read from the file, returned as
+ *             is.
  *          -# The filter's \c get_config callback, which reconstructs a
  *             string from \c cd_values.  This may differ from the string
  *             originally set.

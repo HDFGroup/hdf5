@@ -88,6 +88,7 @@ static size_t H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H
                                size_t *buf_size, void **buf);
 static int    H5Z__find_idx(H5Z_filter_t id);
 static int    H5Z__find_idx_load(const H5Z_filter_info_t *filter, bool required);
+static herr_t H5Z__prepare_config(const H5Z_entry_t *entry, const H5Z_filter_info_t *filter);
 static int    H5Z__check_unregister_dset_cb(void *obj_ptr, hid_t obj_id, void *key);
 static int    H5Z__check_unregister_group_cb(void *obj_ptr, hid_t obj_id, void *key);
 static int    H5Z__flush_file_cb(void *obj_ptr, hid_t obj_id, void *key);
@@ -1111,6 +1112,81 @@ done:
 } /* end H5Z_filter_avail() */
 
 /*-------------------------------------------------------------------------
+ * Function: H5Z__user_set_local
+ *
+ * Purpose:  Calls the set_local callback of a filter that is not part of the
+ *           library.  Such a callback can only update its cd_values with
+ *           H5Pmodify_filter(), which drops the entry's configuration
+ *           string, or fails if the filter requires one.  Here the new
+ *           cd_values are derived from the string, so lift the requirement
+ *           during the callback and keep the string.
+ *
+ * Return:   Non-negative on success/Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5Z__user_set_local(const H5Z_entry_t *fentry, hid_t dcpl_id, hid_t type_id, hid_t space_id)
+{
+    H5P_genplist_t *plist = NULL;
+    H5O_pline_t     pline;
+    size_t          idx             = 0;
+    char           *config          = NULL;
+    bool            config_required = false;
+    herr_t          status          = FAIL;
+    herr_t          ret_value       = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    /* There is no property list when the pipeline is a group's */
+    if (dcpl_id != H5I_INVALID_HID) {
+        if (NULL == (plist = (H5P_genplist_t *)H5I_object(dcpl_id)))
+            HGOTO_ERROR(H5E_ARGS, H5E_BADTYPE, FAIL, "can't get dataset creation property list");
+        if (H5P_peek(plist, H5O_CRT_PIPELINE_NAME, &pline) < 0)
+            HGOTO_ERROR(H5E_PLIST, H5E_CANTGET, FAIL, "can't get pipeline");
+
+        /* H5Pmodify_filter() changes the first entry with a matching ID */
+        for (idx = 0; idx < pline.nused; idx++)
+            if (pline.filter[idx].id == fentry->base.id)
+                break;
+        if (idx < pline.nused && pline.filter[idx].config) {
+            if (NULL == (config = H5MM_strdup(pline.filter[idx].config)))
+                HGOTO_ERROR(H5E_RESOURCE, H5E_NOSPACE, FAIL, "can't copy filter configuration string");
+            config_required                   = pline.filter[idx].config_required;
+            pline.filter[idx].config_required = false;
+        }
+    }
+
+    /* Prepare & restore library for user callback */
+    H5_BEFORE_USER_CB(FAIL)
+        {
+            status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
+        }
+    H5_AFTER_USER_CB(FAIL)
+
+    if (config) {
+        /* The callback may have replaced the pipeline */
+        if (H5P_peek(plist, H5O_CRT_PIPELINE_NAME, &pline) < 0)
+            HGOTO_ERROR(H5E_PLIST, H5E_CANTGET, FAIL, "can't get pipeline");
+        if (idx < pline.nused && pline.filter[idx].id == fentry->base.id) {
+            if (NULL == pline.filter[idx].config) {
+                pline.filter[idx].config = config;
+                config                   = NULL;
+            }
+            if (config_required)
+                pline.filter[idx].config_required = true;
+        }
+    }
+
+    if (status < 0)
+        HGOTO_ERROR(H5E_PLINE, H5E_SETLOCAL, FAIL, "error during user callback");
+
+done:
+    H5MM_xfree(config);
+
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5Z__user_set_local() */
+
+/*-------------------------------------------------------------------------
  * Function: H5Z__prelude_callback
  *
  * Purpose:  Makes a dataset creation "prelude" callback for the "can_apply"
@@ -1196,15 +1272,8 @@ H5Z__prelude_callback(const H5O_pline_t *pline, hid_t dcpl_id, hid_t type_id, hi
                         if (fentry->base.id < H5Z_FILTER_RESERVED)
                             /* Make callback to filter's "set local" function */
                             status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
-                        else {
-                            /* Prepare & restore library for user callback */
-                            H5_BEFORE_USER_CB(FAIL)
-                                {
-                                    /* Make callback to filter's "set local" function */
-                                    status = (fentry->base.set_local)(dcpl_id, type_id, space_id);
-                                }
-                            H5_AFTER_USER_CB(FAIL)
-                        }
+                        else
+                            status = H5Z__user_set_local(fentry, dcpl_id, type_id, space_id);
 
                         /* Indicate error during filter callback */
                         if (status < 0)
@@ -1537,12 +1606,23 @@ H5Z_modify(const H5O_pline_t *pline, H5Z_filter_t filter, unsigned flags, size_t
     if (idx >= pline->nused)
         HGOTO_ERROR(H5E_PLINE, H5E_NOTFOUND, FAIL, "filter not in pipeline");
 
+    /* The filter reads its configuration string at execution time, so a raw
+     * cd_values edit cannot replace or clear it */
+    if (!keep_config && pline->filter[idx].config_required)
+        HGOTO_ERROR(H5E_PLINE, H5E_UNSUPPORTED, FAIL,
+                    "configuration is required by the filter; modify it with a configuration string");
+
     /* Change parameters for filter */
     pline->filter[idx].flags     = flags;
     pline->filter[idx].cd_nelmts = cd_nelmts;
 
-    if (!keep_config)
+    if (!keep_config) {
         pline->filter[idx].config = (char *)H5MM_xfree(pline->filter[idx].config);
+        if (pline->filter[idx].config_parsed) {
+            H5Z_config_close(pline->filter[idx].config_parsed);
+            pline->filter[idx].config_parsed = NULL;
+        }
+    }
 
     /* Free any existing parameters */
     if (pline->filter[idx].cd_values != NULL && pline->filter[idx].cd_values != pline->filter[idx]._cd_values)
@@ -1651,12 +1731,14 @@ H5Z_append(H5O_pline_t *pline, H5Z_filter_t filter, unsigned flags, size_t cd_ne
     /* Add the new filter to the pipeline.  A NULL name is resolved from the
      * registered filter class when the pipeline is encoded or queried
      * (H5O__pline_encode, H5P__get_filter). */
-    idx                          = pline->nused;
-    pline->filter[idx].id        = filter;
-    pline->filter[idx].flags     = flags;
-    pline->filter[idx].name      = NULL;
-    pline->filter[idx].cd_nelmts = cd_nelmts;
-    pline->filter[idx].config    = NULL;
+    idx                                = pline->nused;
+    pline->filter[idx].id              = filter;
+    pline->filter[idx].flags           = flags;
+    pline->filter[idx].name            = NULL;
+    pline->filter[idx].cd_nelmts       = cd_nelmts;
+    pline->filter[idx].config          = NULL;
+    pline->filter[idx].config_required = false;
+    pline->filter[idx].config_parsed   = NULL;
     if (cd_nelmts > 0) {
         size_t i; /* Local index variable */
 
@@ -1826,6 +1908,44 @@ done:
 } /* end H5Z__find_idx_load() */
 
 /*-------------------------------------------------------------------------
+ * Function: H5Z__prepare_config
+ *
+ * Purpose:  For a filter class that sets H5Z_FEAT_FILTER_CONFIG, parse the
+ *           entry's configuration string, if it has one and it has not been
+ *           parsed yet, and cache the result on the entry for
+ *           H5Z__call_filter().  Such filters are never run concurrently
+ *           (they cannot also set H5Z_FEAT_FILTER_NO_H5_CALLS), so filling
+ *           the cache here needs no lock.
+ *
+ * Return:   Non-negative on success / Negative on failure
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+H5Z__prepare_config(const H5Z_entry_t *entry, const H5Z_filter_info_t *filter)
+{
+    herr_t ret_value = SUCCEED;
+
+    FUNC_ENTER_PACKAGE
+
+    /* The flag is defined only for class4 filters (those with filter2) */
+    if (entry->filter2 && (entry->base.feature_flags & H5Z_FEAT_FILTER_CONFIG) && filter->config &&
+        !filter->config_parsed) {
+        H5Z_filter_info_t *mutable_filter;
+
+        /* The parsed string is a cache derived from the const entry */
+        H5_WARN_CAST_AWAY_CONST_OFF
+        mutable_filter = (H5Z_filter_info_t *)filter;
+        H5_WARN_CAST_AWAY_CONST_ON
+
+        if (NULL == (mutable_filter->config_parsed = H5Z_config_parse(filter->config)))
+            HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "can't parse filter configuration string");
+    }
+
+done:
+    FUNC_LEAVE_NOAPI(ret_value)
+} /* end H5Z__prepare_config() */
+
+/*-------------------------------------------------------------------------
  * Function: H5Zctx_get_config
  *
  * Purpose:  Return the parsed configuration of the pipeline entry a filter
@@ -1870,8 +1990,8 @@ H5Z__call_filter(const H5Z_entry_t *entry, unsigned flags, const H5Z_filter_info
     if (entry->filter2) {
         H5Z_filter_ctx_t ctx;
 
-        /* No configuration string reaches the filter yet */
-        ctx.config = NULL;
+        /* H5Z__prepare_config() parsed the string before the call */
+        ctx.config = (entry->base.feature_flags & H5Z_FEAT_FILTER_CONFIG) ? filter->config_parsed : NULL;
         ret_value  = (entry->filter2)(flags, filter->cd_nelmts, filter->cd_values, &ctx, dxpl_id, ndims,
                                      scaled, nbytes, buf_size, buf);
     }
@@ -1953,6 +2073,10 @@ H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, size_t ndi
                 HGOTO_ERROR(H5E_PLINE, H5E_CANTLOAD, FAIL, "can't load filter");
 
             fclass = &H5Z_table_g[fclass_idx];
+
+            /* Parse the configuration of a filter that reads it at execution time */
+            if (H5Z__prepare_config(fclass, &pline->filter[idx]) < 0)
+                HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "can't parse filter configuration string");
 
 #ifdef H5Z_DEBUG
             fstats = &H5Z_stat_table_g[fclass_idx];
@@ -2086,6 +2210,10 @@ H5Z_pipeline(const H5O_pline_t *pline, unsigned flags, hid_t dxpl_id, size_t ndi
             }             /* end if */
 
             fclass = &H5Z_table_g[fclass_idx];
+
+            /* Parse the configuration of a filter that reads it at execution time */
+            if (H5Z__prepare_config(fclass, &pline->filter[idx]) < 0)
+                HGOTO_ERROR(H5E_PLINE, H5E_CANTINIT, FAIL, "can't parse filter configuration string");
 
 #ifdef H5Z_DEBUG
             fstats = &H5Z_stat_table_g[fclass_idx];
@@ -2387,6 +2515,10 @@ H5Z_delete(H5O_pline_t *pline, H5Z_filter_t filter)
         if (pline->filter[idx].cd_values != pline->filter[idx]._cd_values)
             pline->filter[idx].cd_values = (unsigned *)H5MM_xfree(pline->filter[idx].cd_values);
         pline->filter[idx].config = (char *)H5MM_xfree(pline->filter[idx].config);
+        if (pline->filter[idx].config_parsed) {
+            H5Z_config_close(pline->filter[idx].config_parsed);
+            pline->filter[idx].config_parsed = NULL;
+        }
 
         /* Remove filter from pipeline array */
         if ((idx + 1) < pline->nused) {
