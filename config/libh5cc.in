@@ -209,6 +209,7 @@ for arg in $@ ; do
       # h5cc-specific options come before these arguments. If this proves
       # to be insufficient, arguments should be stored somewhere and
       # shifted off the command-line.
+      break
       ;;
   esac
 done
