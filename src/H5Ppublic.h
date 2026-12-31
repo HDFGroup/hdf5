@@ -2274,6 +2274,12 @@ H5_DLL herr_t H5Pget_obj_track_times(hid_t plist_id, bool *track_times);
  *          parameters are used in the same manner and accept the same
  *          values as described in the discussion of H5Pset_filter().
  *
+ *          A parameter string stored by H5Pappend_filter() is cleared, since
+ *          it no longer describes \p cd_values.  If the filter requires the
+ *          string (#H5Z_FEAT_FILTER_CONFIG), the call fails instead.  Neither
+ *          applies to a call from the filter's own \c set_local callback,
+ *          which only adapts \p cd_values to a dataset: the string is kept.
+ *
  * \version 1.8.5 Function extended to work with group creation property
  *                lists.
  * \since 1.6.0
