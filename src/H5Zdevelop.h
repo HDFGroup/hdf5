@@ -26,10 +26,16 @@
 /*****************/
 
 /**
- * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t
+ * Version of the H5Z_class_t struct used in conjunction with H5Z_class4_t.
+ *
+ * The value is not 4.  A library that does not know a version number takes it
+ * for the filter ID of an H5Z_class1_t, whose first member is the ID.  With
+ * the value 4, HDF5 2.3 would replace its szip filter with the plugin.  The
+ * value must be below #H5Z_FILTER_RESERVED and must never be used as a filter
+ * ID.
  * \since 3.0.0
  */
-#define H5Z_CLASS_T_VERS_4 (4)
+#define H5Z_CLASS_T_VERS_4 (104)
 /**
  * Version of the H5Z_class_t struct used in conjunction with H5Z_class3_t,
  * introduced in 2.3.0.
