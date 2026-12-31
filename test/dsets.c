@@ -89,6 +89,7 @@ static const char *FILENAME[] = {"dataset",              /* 0 */
                                  "scaleoffset_fullprec", /* 37 */
                                  "scaleoffset_fp_flt",   /* 38 */
                                  "cannot_apply",         /* 39 */
+                                 "sieve_error",          /* 40 */
                                  NULL};
 
 #define OHMIN_FILENAME_A "ohdr_min_a"
@@ -22555,6 +22556,205 @@ error:
     return FAIL;
 } /* end test_cannot_apply() */
 
+/* The file driver callbacks of test_sieve_error(): the file's own driver, but it
+ * can't read or write raw data. It can fail after a part of the data.
+ */
+static const H5FD_class_t *sieve_err_cls = NULL; /* The file's own driver */
+
+static herr_t
+sieve_err_read(H5FD_t *file, H5FD_mem_t type, hid_t dxpl_id, haddr_t addr, size_t size, void *buf)
+{
+    if (type != H5FD_MEM_DRAW)
+        return sieve_err_cls->read(file, type, dxpl_id, addr, size, buf);
+
+    memset(buf, 0xff, size / 2);
+    return FAIL;
+}
+
+static herr_t
+sieve_err_write(H5FD_t *file, H5FD_mem_t type, hid_t dxpl_id, haddr_t addr, size_t size, const void *buf)
+{
+    if (type != H5FD_MEM_DRAW)
+        return sieve_err_cls->write(file, type, dxpl_id, addr, size, buf);
+
+    return FAIL;
+}
+
+#define SIEVE_ERR_NELMTS (64 * KB)              /* More than two sieve buffers */
+#define SIEVE_ERR_START  (SIEVE_ERR_NELMTS / 2) /* Behind the first sieve buffer */
+#define SIEVE_ERR_COUNT  16
+
+/* Read or write SIEVE_ERR_COUNT elements, for test_sieve_error() */
+static herr_t
+sieve_err_access(hid_t dset, hid_t mspace, hid_t space, bool do_write, hsize_t start, int *buf)
+{
+    hsize_t count = SIEVE_ERR_COUNT;
+
+    if (H5Sselect_hyperslab(space, H5S_SELECT_SET, &start, NULL, &count, NULL) < 0)
+        return FAIL;
+    if (do_write)
+        return H5Dwrite(dset, H5T_NATIVE_INT, mspace, space, H5P_DEFAULT, buf);
+    return H5Dread(dset, H5T_NATIVE_INT, mspace, space, H5P_DEFAULT, buf);
+}
+
+/*-------------------------------------------------------------------------
+ * Function:    test_sieve_error
+ *
+ * Purpose:     Tests that a contiguous dataset can be used normally after
+ *              the file driver failed to read or write the data sieve
+ *              buffer: a read or a write that is repeated after the error
+ *              must give the right values, in memory and in the file.
+ *
+ * Return:      Success: 0
+ *              Failure: -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_sieve_error(hid_t fapl)
+{
+    enum { NOTHING, OTHER, UNWRITTEN, NBUFFERS }; /* What is in the sieve buffer before the error */
+    char         filename[FILENAME_BUF_SIZE];
+    hid_t        file   = H5I_INVALID_HID;
+    hid_t        space  = H5I_INVALID_HID;
+    hid_t        mspace = H5I_INVALID_HID;
+    hid_t        dset   = H5I_INVALID_HID;
+    H5F_t       *f      = NULL; /* Pointer to the file */
+    H5FD_class_t fail_cls;      /* The file's driver, but it fails */
+    hsize_t      dims[1]  = {SIEVE_ERR_NELMTS};
+    hsize_t      count[1] = {SIEVE_ERR_COUNT};
+    int         *data     = NULL; /* The values that must be in the file */
+    int          buf[SIEVE_ERR_COUNT];
+    herr_t       ret;
+    int          buffer, do_write, fail_write, i;
+
+    TESTING("dataset access after an error with the sieve buffer");
+
+    if (NULL == (data = (int *)malloc(SIEVE_ERR_NELMTS * sizeof(int))))
+        TEST_ERROR;
+    for (i = 0; i < SIEVE_ERR_NELMTS; i++)
+        data[i] = i;
+
+    /* Create a file with a contiguous dataset, and open it again */
+    h5_fixname(FILENAME[40], fapl, filename, sizeof filename);
+    if ((file = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+        TEST_ERROR;
+    if ((space = H5Screate_simple(1, dims, NULL)) < 0)
+        TEST_ERROR;
+    if ((mspace = H5Screate_simple(1, count, NULL)) < 0)
+        TEST_ERROR;
+    if ((dset = H5Dcreate2(file, "contig", H5T_NATIVE_INT, space, H5P_DEFAULT, H5P_DEFAULT, H5P_DEFAULT)) < 0)
+        TEST_ERROR;
+    if (H5Dwrite(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, data) < 0)
+        TEST_ERROR;
+    if (H5Dclose(dset) < 0)
+        TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    if ((file = H5Fopen(filename, H5F_ACC_RDWR, fapl)) < 0)
+        TEST_ERROR;
+    if (NULL == (f = (H5F_t *)H5VL_object(file)))
+        TEST_ERROR;
+    sieve_err_cls = f->shared->lf->cls;
+
+    for (buffer = NOTHING; buffer < NBUFFERS; buffer++)
+        for (do_write = 0; do_write < 2; do_write++)
+            for (fail_write = 0; fail_write < 2; fail_write++) {
+                /* The sieve buffer is only written when it holds new values */
+                if (fail_write && buffer != UNWRITTEN)
+                    continue;
+
+                /* Open the dataset, and put other values into its sieve buffer */
+                if ((dset = H5Dopen2(file, "contig", H5P_DEFAULT)) < 0)
+                    TEST_ERROR;
+                if (buffer == UNWRITTEN)
+                    for (i = 0; i < SIEVE_ERR_COUNT; i++)
+                        buf[i] = data[i] = -data[i] - 1;
+                if (buffer != NOTHING &&
+                    sieve_err_access(dset, mspace, space, buffer == UNWRITTEN, 0, buf) < 0)
+                    TEST_ERROR;
+
+                /* Read or write elsewhere while the driver can't read or can't write */
+                fail_cls = *sieve_err_cls;
+                if (fail_write) {
+                    fail_cls.write           = sieve_err_write;
+                    fail_cls.write_vector    = NULL;
+                    fail_cls.write_selection = NULL;
+                }
+                else {
+                    fail_cls.read           = sieve_err_read;
+                    fail_cls.read_vector    = NULL;
+                    fail_cls.read_selection = NULL;
+                }
+                if (do_write)
+                    for (i = 0; i < SIEVE_ERR_COUNT; i++)
+                        buf[i] = data[SIEVE_ERR_START + i] = -data[SIEVE_ERR_START + i] - 1;
+                f->shared->lf->cls = &fail_cls;
+                H5E_BEGIN_TRY
+                {
+                    ret = sieve_err_access(dset, mspace, space, do_write, SIEVE_ERR_START, buf);
+                }
+                H5E_END_TRY
+                f->shared->lf->cls = sieve_err_cls;
+                if (ret >= 0 && (f->shared->lf->feature_flags & H5FD_FEAT_DATA_SIEVE))
+                    FAIL_PUTS_ERROR("no error from a driver that can't read or write");
+
+                /* The driver works again: repeat it */
+                if (sieve_err_access(dset, mspace, space, do_write, SIEVE_ERR_START, buf) < 0)
+                    TEST_ERROR;
+                if (memcmp(buf, data + SIEVE_ERR_START, sizeof(buf)) != 0) {
+                    H5_FAILED();
+                    AT();
+                    printf("wrong values from a repeated read (%d, %d)\n", buffer, fail_write);
+                    goto error;
+                }
+                if (H5Dclose(dset) < 0)
+                    TEST_ERROR;
+
+                /* Check all values in the file */
+                if ((dset = H5Dopen2(file, "contig", H5P_DEFAULT)) < 0)
+                    TEST_ERROR;
+                for (i = 0; i < SIEVE_ERR_NELMTS; i += SIEVE_ERR_COUNT) {
+                    if (sieve_err_access(dset, mspace, space, false, (hsize_t)i, buf) < 0)
+                        TEST_ERROR;
+                    if (memcmp(buf, data + i, sizeof(buf)) != 0) {
+                        H5_FAILED();
+                        AT();
+                        printf("wrong values in the file, at %d (%d, %d, %d)\n", i, buffer, do_write,
+                               fail_write);
+                        goto error;
+                    }
+                }
+                if (H5Dclose(dset) < 0)
+                    TEST_ERROR;
+            }
+
+    if (H5Sclose(mspace) < 0)
+        TEST_ERROR;
+    if (H5Sclose(space) < 0)
+        TEST_ERROR;
+    if (H5Fclose(file) < 0)
+        TEST_ERROR;
+    free(data);
+
+    PASSED();
+
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Dclose(dset);
+        H5Sclose(mspace);
+        H5Sclose(space);
+        H5Fclose(file);
+    }
+    H5E_END_TRY
+    free(data);
+
+    return FAIL;
+} /* end test_sieve_error() */
+
 /*-------------------------------------------------------------------------
  * Function:    main
  *
@@ -22890,6 +23090,7 @@ main(void)
     /* Run misc tests */
     nerrors += (dls_01_main() < 0 ? 1 : 0);
     nerrors += (test_0sized_dset_metadata_alloc(fapl) < 0 ? 1 : 0);
+    nerrors += (test_sieve_error(fapl) < 0 ? 1 : 0);
     nerrors += (test_scaleoffset_bounds(fapl) < 0 ? 1 : 0);
 
     /* Verify symbol table messages are cached */

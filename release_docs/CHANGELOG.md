@@ -196,6 +196,16 @@ Fixes GitHub issue #6757.
 
    The dataset creation property list decoder read the number of chunk dimensions from an encoded property list as a single byte and only rejected a count of zero, then wrote that many dimensions into a fixed-size array holding `H5S_MAX_RANK + 1` entries. A crafted buffer passed to `H5Pdecode()` with a larger count overran that array and read past the end of the input buffer. `H5P__dcrt_layout_dec()` now rejects a count greater than `H5O_LAYOUT_NDIMS`, the bound the object header layout message decoder already enforces.
 
+### Fixed wrong data after a failed read of a contiguous dataset
+
+   When the data sieve buffer of a contiguous dataset could not be read, it kept the location of the
+   new data although the new data was not in it. An application that repeated the call after the error
+   could get wrong values without an error, and a repeated write could also overwrite other elements in
+   the file, up to the size of the sieve buffer (64 KiB by default). The sieve buffer is now read again
+   after such an error.
+
+   Fixes GitHub issue #7090
+
 ## Java Library
 
 ### Fixed crashes in binary output from `H5export_dataset()` and `H5export_attribute()`

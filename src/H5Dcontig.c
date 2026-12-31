@@ -1182,6 +1182,15 @@ H5D__contig_readvv_sieve_cb(hsize_t dst_off, hsize_t src_off, size_t len, void *
     }         /* end else */
 
 done:
+    /* After an error the sieve buffer may not hold what its location and size say.
+     * Force it to be re-read the next time, unless it holds data that still has to
+     * be written.
+     */
+    if (ret_value < 0 && !sieve_info->sieve_dirty) {
+        sieve_info->sieve_loc  = HADDR_UNDEF;
+        sieve_info->sieve_size = 0;
+    } /* end if */
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5D__contig_readvv_sieve_cb() */
 
@@ -1490,6 +1499,15 @@ H5D__contig_writevv_sieve_cb(hsize_t dst_off, hsize_t src_off, size_t len, void 
     }             /* end else */
 
 done:
+    /* After an error the sieve buffer may not hold what its location and size say.
+     * Force it to be re-read the next time, unless it holds data that still has to
+     * be written.
+     */
+    if (ret_value < 0 && !sieve_info->sieve_dirty) {
+        sieve_info->sieve_loc  = HADDR_UNDEF;
+        sieve_info->sieve_size = 0;
+    } /* end if */
+
     FUNC_LEAVE_NOAPI(ret_value)
 } /* end H5D__contig_writevv_sieve_cb() */
 
