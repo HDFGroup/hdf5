@@ -286,10 +286,9 @@ H5D__single_idx_insert(const H5D_chk_idx_info_t *idx_info, H5D_chunk_ud_t *udata
     } /* end if */
 
     if (dset)
-        if (dset->shared->dcpl_cache.fill.alloc_time != H5D_ALLOC_TIME_EARLY || idx_info->pline->nused > 0)
-            /* Mark the layout dirty so that the address of the single chunk will be flushed later */
-            if (H5D__mark(dset, H5D_MARK_LAYOUT) < 0)
-                HGOTO_ERROR(H5E_DATASET, H5E_CANTSET, FAIL, "unable to mark layout as dirty");
+        /* Mark the layout dirty so that the address of the single chunk will be flushed later */
+        if (H5D__mark(dset, H5D_MARK_LAYOUT) < 0)
+            HGOTO_ERROR(H5E_DATASET, H5E_CANTSET, FAIL, "unable to mark layout as dirty");
 
 done:
     FUNC_LEAVE_NOAPI(ret_value)
@@ -315,7 +314,7 @@ H5D__single_idx_get_addr(const H5D_chk_idx_info_t *idx_info, H5D_chunk_ud_t *uda
     assert(idx_info->f);
     assert(idx_info->pline);
     assert(idx_info->layout);
-    assert(idx_info->layout->u.chunk.nchunks == 1);
+    assert(idx_info->layout->u.chunk.nchunks <= 1); /* 0 when the chunk is about to be removed */
     assert(idx_info->layout->u.chunk.max_nchunks == 1);
     assert(udata);
 
