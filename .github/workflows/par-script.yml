@@ -47,7 +47,7 @@ jobs:
         run: choco install ninja
 
       - name: Install CMake
-        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
@@ -57,7 +57,7 @@ jobs:
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
+        uses: mpi4py/setup-mpi@14e030bea3a4c0cce75efaf5777d465dcd4b8810 # v1.4.6
         with:
           mpi: ${{ matrix.mpi }}
 
@@ -178,14 +178,14 @@ jobs:
           sudo apt install libaec0 libaec-dev
 
       - name: Install CMake
-        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
+        uses: mpi4py/setup-mpi@14e030bea3a4c0cce75efaf5777d465dcd4b8810 # v1.4.6
         with:
           mpi: ${{ matrix.mpi }}
 
@@ -288,7 +288,7 @@ jobs:
 
       - name: Setup MPI (${{ matrix.mpi }})
         id: setup-mpi
-        uses: mpi4py/setup-mpi@231cbb22b6143150c89040e33af4e08f12ee5481 # v1.4.5
+        uses: mpi4py/setup-mpi@14e030bea3a4c0cce75efaf5777d465dcd4b8810 # v1.4.6
         with:
           mpi: ${{ matrix.mpi }}
 

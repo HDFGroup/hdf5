@@ -46,7 +46,7 @@ jobs:
         if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       - name: Install CMake
-        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
         with:
           cmakeVersion: ${{ inputs.cmake_version }}
           ninjaVersion: latest
@@ -289,7 +289,7 @@ jobs:
         if: ${{ inputs.thread_safety != 'TS' && inputs.concurrent != 'CC' }}
 
       - name: Install CMake
-        uses: lukka/get-cmake@a1a8216777d3cbbf5602c73b9ddd3e98257ecdc4 # v4.5.1
+        uses: lukka/get-cmake@bfa51c43844b33e09e8759b33b95d6b66f879944 # v4.5.2
         with:
             cmakeVersion: ${{ inputs.cmake_version }}
             ninjaVersion: latest
