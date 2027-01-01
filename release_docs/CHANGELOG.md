@@ -105,6 +105,14 @@ and virtual view (H5Pset_virtual_view()) settings.
 
 Fixes GitHub issues #6993 and #6994
 
+### Fixed the loss of a dataset that is a single large chunk
+
+   With the file format of HDF5 1.10 or later, the address of the chunk of a fixed-size dataset with only one chunk is stored in the dataset's object header. It wasn't saved there when the chunk was written without the chunk cache, which is done for a chunk larger than the cache if the dataset has no filters and its fill time is `H5D_FILL_TIME_NEVER` or its fill value is undefined. All data of the dataset was lost when it was closed, without an error. `h5repack` could lose data in the same way, for example with `-L -f NONE`.
+
+   The change wasn't saved either when `H5Dset_extent()` removed the chunk because a dimension was set to 0. A dataset that was opened and extended again later used the old address, where the data of another dataset could be by then.
+
+   Fixes GitHub issue #7092
+
 ### Fixed validation and bounds-checking issues in v2 B-trees
 
    Opening malformed files crashed due to issues such as divide-by-zero, out-of-bounds

@@ -4107,8 +4107,8 @@ H5D__chunk_write(H5D_io_info_t *io_info, H5D_dset_io_info_t *dset_info)
 
                     /* Insert chunk into index */
                     if (need_insert && dset_info->dset->shared->layout.storage.u.chunk.ops->insert)
-                        if ((dset_info->dset->shared->layout.storage.u.chunk.ops->insert)(&idx_info, &udata,
-                                                                                          NULL) < 0)
+                        if ((dset_info->dset->shared->layout.storage.u.chunk.ops->insert)(
+                                &idx_info, &udata, dset_info->dset) < 0)
                             HGOTO_ERROR(H5E_DATASET, H5E_CANTINSERT, FAIL,
                                         "unable to insert chunk addr into index");
                 } /* end if */
@@ -4285,7 +4285,7 @@ H5D__chunk_write(H5D_io_info_t *io_info, H5D_dset_io_info_t *dset_info)
             else {
                 if (need_insert && dset_info->dset->shared->layout.storage.u.chunk.ops->insert)
                     if ((dset_info->dset->shared->layout.storage.u.chunk.ops->insert)(&idx_info, &udata,
-                                                                                      NULL) < 0)
+                                                                                      dset_info->dset) < 0)
                         HGOTO_ERROR(H5E_DATASET, H5E_CANTINSERT, FAIL,
                                     "unable to insert chunk addr into index");
             } /* end else */
@@ -7264,6 +7264,11 @@ H5D__chunk_prune_by_extent(H5D_t *dset, const hsize_t *old_dim)
                     if ((sc->ops->remove)(&idx_info, &idx_udata) < 0)
                         HGOTO_ERROR(H5E_DATASET, H5E_CANTDELETE, FAIL,
                                     "unable to remove chunk entry from index");
+
+                    /* The address of a single chunk is stored in the layout message */
+                    if (H5D_CHUNK_IDX_SINGLE == sc->idx_type)
+                        if (H5D__mark(dset, H5D_MARK_LAYOUT) < 0)
+                            HGOTO_ERROR(H5E_DATASET, H5E_CANTSET, FAIL, "unable to mark layout as dirty");
                 } /* end if */
             }     /* end else */
 

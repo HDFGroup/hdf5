@@ -3539,6 +3539,14 @@ H5D__mark(const H5D_t *dataset, unsigned flags)
 
         /* Update the layout on disk, if it's been changed */
         if (flags & H5D_MARK_LAYOUT) {
+            const H5O_layout_t *layout = &(dataset->shared->layout); /* Dataset's layout */
+
+            /* The layout message of a dataset with early allocation is constant, but the address of
+             * a single chunk changes when the chunk is removed and allocated again
+             */
+            if (H5D_CHUNKED == layout->type && H5D_CHUNK_IDX_SINGLE == layout->storage.u.chunk.idx_type)
+                update_flags |= H5O_UPDATE_FORCE;
+
             if (H5D__layout_oh_write(dataset, oh, update_flags) < 0)
                 HGOTO_ERROR(H5E_DATASET, H5E_WRITEERROR, FAIL, "unable to update layout info");
 

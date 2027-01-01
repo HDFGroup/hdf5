@@ -13864,6 +13864,343 @@ error:
 } /* end test_single_chunk() */
 
 /*-------------------------------------------------------------------------
+ * Function:    test_single_chunk_uncached
+ *
+ * Purpose:     Tests a dataset that is a single chunk, when the chunk is
+ *              written directly to the file instead of going through the
+ *              chunk cache: it's larger than the cache, has no filter and
+ *              no fill value has to be written first.  The address of the
+ *              chunk must be saved in the dataset's object header.
+ *
+ *              Repeat the test for all storage allocation times, without
+ *              and with selection I/O, for fill values that are never
+ *              written and for an undefined fill value.
+ *
+ * Return:      Success: 0
+ *              Failure: -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_single_chunk_uncached(hid_t fapl)
+{
+    char             filename[FILENAME_BUF_SIZE];              /* File name */
+    hid_t            fid     = H5I_INVALID_HID;                /* File ID */
+    hid_t            sid     = H5I_INVALID_HID;                /* Dataspace ID */
+    hid_t            dcpl    = H5I_INVALID_HID;                /* Dataset creation property list ID */
+    hid_t            dapl    = H5I_INVALID_HID;                /* Dataset access property list ID */
+    hid_t            dxpl    = H5I_INVALID_HID;                /* Dataset transfer property list ID */
+    hid_t            did     = H5I_INVALID_HID;                /* Dataset ID */
+    hsize_t          dims[2] = {DSET_TMP_DIM1, DSET_TMP_DIM2}; /* Dimensions of the dataset and its chunk */
+    const size_t     nelmts  = DSET_TMP_DIM1 * DSET_TMP_DIM2;  /* Number of elements in the dataset */
+    int             *wbuf    = NULL;                           /* Write buffer */
+    int             *rbuf    = NULL;                           /* Read buffer */
+    H5D_alloc_time_t alloc_time;                               /* Storage allocation time */
+    unsigned         select_io;                                /* Whether to use selection I/O */
+    unsigned         undef_fill;                               /* Whether the fill value is undefined */
+    size_t           i;                                        /* Local index variable */
+
+    TESTING("datasets w/Single Chunk indexing and a chunk that isn't cached");
+
+    h5_fixname(FILENAME[17], fapl, filename, sizeof filename);
+
+    /* Allocate the buffers */
+    if (NULL == (wbuf = (int *)malloc(nelmts * sizeof(int))))
+        TEST_ERROR;
+    if (NULL == (rbuf = (int *)malloc(nelmts * sizeof(int))))
+        TEST_ERROR;
+    for (i = 0; i < nelmts; i++)
+        wbuf[i] = (int)i;
+
+    if ((sid = H5Screate_simple(2, dims, NULL)) < 0)
+        FAIL_STACK_ERROR;
+
+    /* Turn off the chunk cache, so that the chunk is larger than it */
+    if ((dapl = H5Pcreate(H5P_DATASET_ACCESS)) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pset_chunk_cache(dapl, H5D_CHUNK_CACHE_NSLOTS_DEFAULT, 0, H5D_CHUNK_CACHE_W0_DEFAULT) < 0)
+        FAIL_STACK_ERROR;
+    if ((dxpl = H5Pcreate(H5P_DATASET_XFER)) < 0)
+        FAIL_STACK_ERROR;
+
+    for (select_io = 0; select_io <= 1; select_io++) {
+        if (H5Pset_selection_io(dxpl, select_io ? H5D_SELECTION_IO_MODE_ON : H5D_SELECTION_IO_MODE_OFF) < 0)
+            FAIL_STACK_ERROR;
+
+        for (alloc_time = H5D_ALLOC_TIME_EARLY; alloc_time <= H5D_ALLOC_TIME_INCR; alloc_time++)
+            for (undef_fill = 0; undef_fill <= 1; undef_fill++) {
+                if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+                    FAIL_STACK_ERROR;
+
+                /* Create the dataset and write it */
+                if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Pset_chunk(dcpl, 2, dims) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Pset_alloc_time(dcpl, alloc_time) < 0)
+                    FAIL_STACK_ERROR;
+                if (undef_fill) {
+                    if (H5Pset_fill_value(dcpl, H5T_NATIVE_INT, NULL) < 0)
+                        FAIL_STACK_ERROR;
+                }
+                else if (H5Pset_fill_time(dcpl, H5D_FILL_TIME_NEVER) < 0)
+                    FAIL_STACK_ERROR;
+                if ((did = H5Dcreate2(fid, DSET_SINGLE_NOMAX, H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl, dapl)) <
+                    0)
+                    FAIL_STACK_ERROR;
+                if (H5Dwrite(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, dxpl, wbuf) < 0)
+                    FAIL_STACK_ERROR;
+
+                if (H5Dclose(did) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Pclose(dcpl) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Fclose(fid) < 0)
+                    FAIL_STACK_ERROR;
+
+                /* Open the file again and check the data */
+                if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+                    FAIL_STACK_ERROR;
+                if ((did = H5Dopen2(fid, DSET_SINGLE_NOMAX, H5P_DEFAULT)) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Dget_storage_size(did) != nelmts * sizeof(int))
+                    FAIL_PUTS_ERROR("    The chunk isn't part of the dataset.");
+
+                for (i = 0; i < nelmts; i++)
+                    rbuf[i] = -1;
+                if (H5Dread(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+                    FAIL_STACK_ERROR;
+                for (i = 0; i < nelmts; i++)
+                    if (rbuf[i] != wbuf[i]) {
+                        printf("    Line %d: Incorrect value, wbuf[%u]=%d, rbuf[%u]=%d\n", __LINE__,
+                               (unsigned)i, wbuf[i], (unsigned)i, rbuf[i]);
+                        TEST_ERROR;
+                    } /* end if */
+
+                if (H5Dclose(did) < 0)
+                    FAIL_STACK_ERROR;
+                if (H5Fclose(fid) < 0)
+                    FAIL_STACK_ERROR;
+            } /* end for */
+    }         /* end for */
+
+    if (H5Pclose(dxpl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Pclose(dapl) < 0)
+        FAIL_STACK_ERROR;
+    if (H5Sclose(sid) < 0)
+        FAIL_STACK_ERROR;
+    free(wbuf);
+    free(rbuf);
+
+    PASSED();
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dcpl);
+        H5Pclose(dapl);
+        H5Pclose(dxpl);
+        H5Dclose(did);
+        H5Sclose(sid);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+    free(wbuf);
+    free(rbuf);
+    return FAIL;
+} /* end test_single_chunk_uncached() */
+
+/*-------------------------------------------------------------------------
+ * Function:    test_single_chunk_removed
+ *
+ * Purpose:     Tests a dataset that is a single chunk, when its extent is
+ *              set to zero, which removes the chunk, and later back to the
+ *              full size.  The removed chunk must not come back with the
+ *              data of another dataset that uses its space in the file.
+ *
+ *              Repeat the test for all storage allocation times, without
+ *              and with a compression filter, with the chunk in the chunk
+ *              cache and only in the file when it is removed.
+ *
+ * Return:      Success: 0
+ *              Failure: -1
+ *
+ *-------------------------------------------------------------------------
+ */
+static herr_t
+test_single_chunk_removed(hid_t fapl)
+{
+    char             filename[FILENAME_BUF_SIZE];              /* File name */
+    hid_t            fid     = H5I_INVALID_HID;                /* File ID */
+    hid_t            sid     = H5I_INVALID_HID;                /* Dataspace ID */
+    hid_t            dcpl    = H5I_INVALID_HID;                /* Dataset creation property list ID */
+    hid_t            did     = H5I_INVALID_HID;                /* ID of the dataset with a single chunk */
+    hid_t            did2    = H5I_INVALID_HID;                /* ID of the other dataset */
+    hsize_t          dims[2] = {DSET_TMP_DIM1, DSET_TMP_DIM2}; /* Dimensions of the datasets and the chunk */
+    hsize_t          none[2] = {0, DSET_TMP_DIM2};             /* Dimensions of the empty dataset */
+    const size_t     nelmts  = DSET_TMP_DIM1 * DSET_TMP_DIM2;  /* Number of elements in a dataset */
+    int             *wbuf    = NULL;                           /* Write buffer */
+    int             *rbuf    = NULL;                           /* Read buffer */
+    H5D_alloc_time_t alloc_time;                               /* Storage allocation time */
+    unsigned         compress;                                 /* Whether the chunk should be compressed */
+    unsigned         uncached; /* Whether the chunk isn't in the chunk cache when it's removed */
+    unsigned         config;   /* Combination of compression and caching */
+    size_t           i;        /* Local index variable */
+
+    TESTING("datasets w/Single Chunk indexing and a chunk that is removed");
+
+    h5_fixname(FILENAME[17], fapl, filename, sizeof filename);
+
+    /* Allocate the buffers */
+    if (NULL == (wbuf = (int *)malloc(nelmts * sizeof(int))))
+        TEST_ERROR;
+    if (NULL == (rbuf = (int *)malloc(nelmts * sizeof(int))))
+        TEST_ERROR;
+    for (i = 0; i < nelmts; i++)
+        wbuf[i] = (int)i + 1;
+
+    if ((sid = H5Screate_simple(2, dims, NULL)) < 0)
+        FAIL_STACK_ERROR;
+
+    for (config = 0; config < 4; config++) {
+        compress = config & 1;
+        uncached = config & 2;
+#ifndef H5_HAVE_FILTER_DEFLATE
+        if (compress)
+            continue;
+#endif /* H5_HAVE_FILTER_DEFLATE */
+
+        for (alloc_time = H5D_ALLOC_TIME_EARLY; alloc_time <= H5D_ALLOC_TIME_INCR; alloc_time++) {
+            /* Create a dataset with a single chunk and write it */
+            if ((fid = H5Fcreate(filename, H5F_ACC_TRUNC, H5P_DEFAULT, fapl)) < 0)
+                FAIL_STACK_ERROR;
+            if ((dcpl = H5Pcreate(H5P_DATASET_CREATE)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Pset_chunk(dcpl, 2, dims) < 0)
+                FAIL_STACK_ERROR;
+            if (compress && H5Pset_deflate(dcpl, 6) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Pset_alloc_time(dcpl, alloc_time) < 0)
+                FAIL_STACK_ERROR;
+            if ((did = H5Dcreate2(fid, DSET_SINGLE_NOMAX, H5T_NATIVE_INT, sid, H5P_DEFAULT, dcpl,
+                                  H5P_DEFAULT)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dwrite(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
+                FAIL_STACK_ERROR;
+
+            /* Put the chunk into the file, it stays in the chunk cache unless the dataset is closed */
+            if (H5Dflush(did) < 0)
+                FAIL_STACK_ERROR;
+            if (uncached) {
+                if (H5Dclose(did) < 0)
+                    FAIL_STACK_ERROR;
+                if ((did = H5Dopen2(fid, DSET_SINGLE_NOMAX, H5P_DEFAULT)) < 0)
+                    FAIL_STACK_ERROR;
+            } /* end if */
+
+            /* Remove the chunk */
+            if (H5Dset_extent(did, none) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dclose(did) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Pclose(dcpl) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Fclose(fid) < 0)
+                FAIL_STACK_ERROR;
+
+            /* Open the file again and write another dataset into the free space */
+            if ((fid = H5Fopen(filename, H5F_ACC_RDWR, fapl)) < 0)
+                FAIL_STACK_ERROR;
+            if ((did2 = H5Dcreate2(fid, "other", H5T_NATIVE_INT, sid, H5P_DEFAULT, H5P_DEFAULT,
+                                   H5P_DEFAULT)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dwrite(did2, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, wbuf) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dclose(did2) < 0)
+                FAIL_STACK_ERROR;
+
+            /* Extend the first dataset, it must have the fill value everywhere */
+            if ((did = H5Dopen2(fid, DSET_SINGLE_NOMAX, H5P_DEFAULT)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dset_extent(did, dims) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dread(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+                FAIL_STACK_ERROR;
+            for (i = 0; i < nelmts; i++)
+                if (rbuf[i] != 0) {
+                    printf("    Line %d: Incorrect value, rbuf[%u]=%d instead of the fill value\n", __LINE__,
+                           (unsigned)i, rbuf[i]);
+                    TEST_ERROR;
+                } /* end if */
+
+            /* Write other values to it */
+            for (i = 0; i < nelmts; i++)
+                rbuf[i] = -wbuf[i];
+            if (H5Dwrite(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dclose(did) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Fclose(fid) < 0)
+                FAIL_STACK_ERROR;
+
+            /* Open the file again and check both datasets */
+            if ((fid = H5Fopen(filename, H5F_ACC_RDONLY, fapl)) < 0)
+                FAIL_STACK_ERROR;
+            if ((did = H5Dopen2(fid, DSET_SINGLE_NOMAX, H5P_DEFAULT)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dread(did, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+                FAIL_STACK_ERROR;
+            for (i = 0; i < nelmts; i++)
+                if (rbuf[i] != -wbuf[i]) {
+                    printf("    Line %d: Incorrect value, rbuf[%u]=%d instead of %d\n", __LINE__, (unsigned)i,
+                           rbuf[i], -wbuf[i]);
+                    TEST_ERROR;
+                } /* end if */
+            if (H5Dclose(did) < 0)
+                FAIL_STACK_ERROR;
+            if ((did2 = H5Dopen2(fid, "other", H5P_DEFAULT)) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Dread(did2, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, rbuf) < 0)
+                FAIL_STACK_ERROR;
+            for (i = 0; i < nelmts; i++)
+                if (rbuf[i] != wbuf[i]) {
+                    printf("    Line %d: Incorrect value in the other dataset, rbuf[%u]=%d instead of %d\n",
+                           __LINE__, (unsigned)i, rbuf[i], wbuf[i]);
+                    TEST_ERROR;
+                } /* end if */
+            if (H5Dclose(did2) < 0)
+                FAIL_STACK_ERROR;
+            if (H5Fclose(fid) < 0)
+                FAIL_STACK_ERROR;
+        } /* end for */
+    }     /* end for */
+
+    if (H5Sclose(sid) < 0)
+        FAIL_STACK_ERROR;
+    free(wbuf);
+    free(rbuf);
+
+    PASSED();
+    return SUCCEED;
+
+error:
+    H5E_BEGIN_TRY
+    {
+        H5Pclose(dcpl);
+        H5Dclose(did);
+        H5Dclose(did2);
+        H5Sclose(sid);
+        H5Fclose(fid);
+    }
+    H5E_END_TRY
+    free(wbuf);
+    free(rbuf);
+    return FAIL;
+} /* end test_single_chunk_removed() */
+
+/*-------------------------------------------------------------------------
  *
  *  test_idx_compatible():
  *    Verify that the library can read datasets created with
@@ -22829,6 +23166,8 @@ main(void)
 
                     nerrors += (test_unfiltered_edge_chunks(fapl) < 0 ? 1 : 0);
                     nerrors += (test_single_chunk(fapl) < 0 ? 1 : 0);
+                    nerrors += (test_single_chunk_uncached(fapl) < 0 ? 1 : 0);
+                    nerrors += (test_single_chunk_removed(fapl) < 0 ? 1 : 0);
                     nerrors += (test_large_chunk_shrink(fapl) < 0 ? 1 : 0);
                     nerrors += (test_zero_dim_dset(fapl) < 0 ? 1 : 0);
                     nerrors += (test_storage_size(fapl) < 0 ? 1 : 0);
