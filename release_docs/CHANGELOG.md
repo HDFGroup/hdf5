@@ -89,6 +89,10 @@ We would like to thank the many HDF5 community members who contributed to this r
    full-range check now computes the span in the unsigned type, as
    intended.
 
+   Releases 2.3.0 and 2.3.1 are affected. The lost values cannot be
+   recovered from a file written by an affected library, so that data has
+   to be written again from its source.
+
 
 ## Library
 
