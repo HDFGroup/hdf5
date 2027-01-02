@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="516" viewBox="0 0 960 516" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">A starting point for choosing the layout of a cloud optimized HDF5 file</title>
+<desc id="desc">A decision path with two questions. First: does the file fit in its readers' memory? If yes, leave the layout as it is. If no, the second question: do all readers use HDF5 2.2.0 or later? If yes, use a consolidated metadata block. If no, or if it is not known, use paged aggregation with pages of 8 MiB. In every case use the newer chunk indexes, fixed-length datatypes, and chunks of 1 to 4 MiB.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="516" fill="#FFFFFF"/>
+<rect x="30" y="40" width="400" height="68" fill="#FFFFFF" stroke="#1F3A63" stroke-width="2" rx="10"/>
+<text x="230" y="69" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Does the file fit in its readers' memory?</text>
+<text x="230" y="91" font-size="14" fill="#52606D" text-anchor="middle">Files of up to a few hundred MiB usually do</text>
+<rect x="30" y="162" width="400" height="68" fill="#FFFFFF" stroke="#1F3A63" stroke-width="2" rx="10"/>
+<text x="230" y="191" font-size="16" fill="#1F2933" text-anchor="middle" font-weight="600">Do all readers use HDF5 2.2.0 or later?</text>
+<text x="230" y="213" font-size="14" fill="#52606D" text-anchor="middle">The version that introduced the ROS3 block cache</text>
+<line x1="434" y1="74" x2="525" y2="74" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="480" y="66" font-size="15" fill="#52606D" text-anchor="middle">yes</text>
+<line x1="434" y1="196" x2="525" y2="196" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="480" y="188" font-size="15" fill="#52606D" text-anchor="middle">yes</text>
+<line x1="230" y1="111" x2="230" y2="157" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="242" y="140" font-size="15" fill="#52606D">no</text>
+<path d="M230,233 V318 H525" fill="none" stroke="#52606D" stroke-width="1.6" marker-end="url(#arrow)"/>
+<text x="246" y="309" font-size="15" fill="#52606D">no, or not known</text>
+<rect x="530" y="28" width="400" height="92" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.8" rx="6"/>
+<text x="548" y="56" font-size="16" fill="#1F2933" font-weight="600">Leave the layout as it is</text>
+<text x="548" y="80" font-size="14" fill="#52606D">Read it through a large block cache, or fetch</text>
+<text x="548" y="102" font-size="14" fill="#52606D">the whole file and open it from memory</text>
+<rect x="530" y="150" width="400" height="92" fill="#EAF5E4" stroke="#3F8F1F" stroke-width="1.8" rx="6"/>
+<text x="548" y="178" font-size="16" fill="#2F6B17" font-weight="600">Consolidated metadata block</text>
+<text x="548" y="202" font-size="14" fill="#1F2933" font-family="Menlo, Consolas, monospace">h5repack -M &lt;size&gt; in.h5 out.h5</text>
+<text x="548" y="224" font-size="14" fill="#52606D">Read it with cache blocks of 8 MiB or more</text>
+<rect x="530" y="272" width="400" height="92" fill="#FDF3E1" stroke="#D98200" stroke-width="1.8" rx="6"/>
+<text x="548" y="300" font-size="16" fill="#8A5300" font-weight="600">Paged aggregation with pages of 8 MiB</text>
+<text x="548" y="324" font-size="14" fill="#1F2933" font-family="Menlo, Consolas, monospace">h5repack -S PAGE -G 8388608 in.h5 out.h5</text>
+<text x="548" y="346" font-size="14" fill="#52606D">Read it with a page buffer of eight pages</text>
+<text x="30" y="398" font-size="16" fill="#1F2933" font-weight="600">In every case</text>
+<rect x="30" y="410" width="900" height="90" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.5" rx="6"/>
+<text x="48" y="438" font-size="15" fill="#1F2933" font-weight="600">Newer chunk indexes</text>
+<text x="48" y="460" font-size="14" fill="#1F2933" font-family="Menlo, Consolas, monospace">h5repack --low=2</text>
+<text x="48" y="481" font-size="14" fill="#52606D">Unless HDF5 1.8 must read the file</text>
+<line x1="330" y1="422" x2="330" y2="488" stroke="#CBD2D9" stroke-width="1.2"/>
+<text x="348" y="438" font-size="15" fill="#1F2933" font-weight="600">Fixed-length datatypes</text>
+<text x="348" y="460" font-size="14" fill="#52606D">in place of variable-length strings</text>
+<text x="348" y="481" font-size="14" fill="#52606D">and sequences</text>
+<line x1="630" y1="422" x2="630" y2="488" stroke="#CBD2D9" stroke-width="1.2"/>
+<text x="648" y="438" font-size="15" fill="#1F2933" font-weight="600">Chunks of 1 to 4 MiB</text>
+<text x="648" y="460" font-size="14" fill="#52606D">measured before compression,</text>
+<text x="648" y="481" font-size="14" fill="#52606D">and compressed well</text>
+</svg>

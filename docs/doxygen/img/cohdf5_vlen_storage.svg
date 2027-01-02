@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="328" viewBox="0 0 960 328" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Where the value of a string attribute is stored</title>
+<desc id="desc">Two panels. On the left, a fixed-length string attribute: its name, datatype, dataspace and value are all stored inside the object header, which is internal file metadata. On the right, a variable-length string attribute: the object header stores a heap identifier in place of the value, and an arrow leads to a global heap collection elsewhere in the file, allocated as raw data, which holds the value.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="328" fill="#FFFFFF"/>
+<text x="30" y="28" font-size="17" fill="#1F2933" font-weight="600">Fixed-length string attribute</text>
+<rect x="30" y="42" width="425" height="100" fill="#F5F7FA" stroke="#1F3A63" stroke-width="1.6" rx="6"/>
+<text x="44" y="62" font-size="14" fill="#1F3A63">Object header (internal file metadata)</text>
+<rect x="44" y="78" width="56" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="72" y="94" font-size="13" fill="#52606D" text-anchor="middle">name</text>
+<text x="72" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">units</text>
+<rect x="104" y="78" width="108" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="158" y="94" font-size="13" fill="#52606D" text-anchor="middle">datatype</text>
+<text x="158" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">fixed-length</text>
+<rect x="216" y="78" width="80" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="256" y="94" font-size="13" fill="#52606D" text-anchor="middle">dataspace</text>
+<text x="256" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">scalar</text>
+<rect x="300" y="78" width="126" height="44" fill="#DCE8F7" stroke="#1F3A63" stroke-width="1.4" rx="3"/>
+<text x="363" y="94" font-size="13" fill="#52606D" text-anchor="middle">value</text>
+<text x="363" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">degrees_north</text>
+<text x="30" y="170" font-size="15" fill="#52606D">The value is part of the object header, so it is read</text>
+<text x="30" y="190" font-size="15" fill="#52606D">together with the rest of the metadata.</text>
+<text x="505" y="28" font-size="17" fill="#1F2933" font-weight="600">Variable-length string attribute</text>
+<rect x="505" y="42" width="425" height="100" fill="#F5F7FA" stroke="#1F3A63" stroke-width="1.6" rx="6"/>
+<text x="519" y="62" font-size="14" fill="#1F3A63">Object header (internal file metadata)</text>
+<rect x="519" y="78" width="56" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="547" y="94" font-size="13" fill="#52606D" text-anchor="middle">name</text>
+<text x="547" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">units</text>
+<rect x="579" y="78" width="124" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="641" y="94" font-size="13" fill="#52606D" text-anchor="middle">datatype</text>
+<text x="641" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">variable-length</text>
+<rect x="707" y="78" width="80" height="44" fill="#FFFFFF" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="747" y="94" font-size="13" fill="#52606D" text-anchor="middle">dataspace</text>
+<text x="747" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">scalar</text>
+<rect x="791" y="78" width="126" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="854" y="94" font-size="13" fill="#52606D" text-anchor="middle">value</text>
+<text x="854" y="113" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">heap ID</text>
+<rect x="505" y="190" width="425" height="82" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.6" rx="6" fill-opacity="0.45"/>
+<line x1="854" y1="122" x2="854" y2="200" stroke="#B56E00" stroke-width="2.2" marker-end="url(#arrow-heap)"/>
+<rect x="519" y="202" width="84" height="44" fill="#F1F3F5" stroke="#9AA5B1" stroke-width="1.4" rx="3"/>
+<text x="561" y="218" font-size="13" fill="#52606D" text-anchor="middle">free space</text>
+<text x="561" y="237" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600"></text>
+<rect x="607" y="202" width="180" height="44" fill="#F5F7FA" stroke="#CBD2D9" stroke-width="1.4" rx="3"/>
+<text x="697" y="218" font-size="13" fill="#52606D" text-anchor="middle">other values</text>
+<text x="697" y="237" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">...</text>
+<rect x="791" y="202" width="126" height="44" fill="#FCE9C8" stroke="#B56E00" stroke-width="1.4" rx="3"/>
+<text x="854" y="218" font-size="13" fill="#52606D" text-anchor="middle">value</text>
+<text x="854" y="237" font-size="14" fill="#1F2933" text-anchor="middle" font-weight="600">degrees_north</text>
+<text x="519" y="264" font-size="14" fill="#8A5300">Global heap collection (allocated as raw data)</text>
+<text x="505" y="296" font-size="15" fill="#52606D">The object header keeps only a 16-byte reference.</text>
+<text x="505" y="316" font-size="15" fill="#52606D">The value itself is stored elsewhere in the file.</text>
+</svg>

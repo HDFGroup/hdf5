@@ -19,6 +19,14 @@ Healthy, everyday recipes for every taste and budget...
 \ref Performance
 \li \ref CB_MDCPerf
 
+\ref cloud_optimized_hdf5
+\li \ref sec_cohdf5_quick
+\li \ref subsec_cohdf5_consolidated
+\li \ref subsec_cohdf5_paged
+\li \ref subsec_cohdf5_vlen
+\li \ref sec_cohdf5_readers
+\li \ref sec_cohdf5_recipe
+
 \ref cmake-presets
 \li \ref sec_cmake_presets_build
 \li \ref sec_cmake_presets_files

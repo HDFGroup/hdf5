@@ -7,6 +7,7 @@ Navigate back: \ref index "Main"
 \li \ref APPDBG
 \li \ref FMTDISC
 \li \ref BRANCHEXPL
+\li \ref cloud_optimized_hdf5
 \li \ref CODECONV
 \li \ref CompTS
 \li \ref sec_file_image

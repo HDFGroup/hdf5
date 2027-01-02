@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="392" viewBox="0 0 960 392" role="img" aria-labelledby="title desc" font-family="Helvetica, Arial, sans-serif">
+<title id="title">Consolidating internal file metadata into one metadata block at the start of the file</title>
+<desc id="desc">Two bars. The first shows the default layout with metadata scattered among the data. The second shows the same file written with a metadata block larger than all of its metadata: the metadata forms one contiguous piece at the start of the file. The reader fetches it with requests for two adjacent cache blocks and fetches other cache blocks only when their data is read.</desc>
+<defs>
+<pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#F1F3F5"/><line x1="0" y1="0" x2="0" y2="6" stroke="#9AA5B1" stroke-width="1.6"/></pattern>
+<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#52606D"/></marker>
+<marker id="arrow-heap" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#B56E00"/></marker>
+<marker id="arrow-meta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1F3A63"/></marker>
+</defs>
+<rect width="960" height="392" fill="#FFFFFF"/>
+<rect x="30" y="12" width="14" height="14" fill="#1F3A63" rx="2"/>
+<text x="52" y="24" font-size="15" fill="#52606D">Internal file metadata</text>
+<rect x="247.6" y="12" width="14" height="14" fill="#C7D8EE" stroke="#8FAAD0" stroke-width="1" rx="2"/>
+<text x="269.6" y="24" font-size="15" fill="#52606D">Raw data</text>
+<rect x="356" y="12" width="14" height="14" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2" rx="2" fill-opacity="0.25"/>
+<text x="378" y="24" font-size="15" fill="#52606D">Cache block fetched by the reader</text>
+<rect x="659.4" y="12" width="14" height="14" fill="url(#hatch)" stroke="#9AA5B1" stroke-width="1" rx="2"/>
+<text x="681.4" y="24" font-size="15" fill="#52606D">Unused part of the metadata block</text>
+<text x="30" y="56" font-size="16" fill="#1F2933" font-weight="600">Default layout: metadata scattered among the data</text>
+<rect x="30" y="66" width="900" height="46" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="66" width="12" height="46" fill="#1F3A63"/>
+<rect x="126" y="66" width="7" height="46" fill="#1F3A63"/>
+<rect x="201" y="66" width="9" height="46" fill="#1F3A63"/>
+<rect x="235" y="66" width="6" height="46" fill="#1F3A63"/>
+<rect x="348" y="66" width="10" height="46" fill="#1F3A63"/>
+<rect x="437" y="66" width="7" height="46" fill="#1F3A63"/>
+<rect x="498" y="66" width="8" height="46" fill="#1F3A63"/>
+<rect x="581" y="66" width="6" height="46" fill="#1F3A63"/>
+<rect x="634" y="66" width="11" height="46" fill="#1F3A63"/>
+<rect x="719" y="66" width="7" height="46" fill="#1F3A63"/>
+<rect x="772" y="66" width="8" height="46" fill="#1F3A63"/>
+<rect x="859" y="66" width="6" height="46" fill="#1F3A63"/>
+<rect x="903" y="66" width="9" height="46" fill="#1F3A63"/>
+<line x1="52" y1="122" x2="52" y2="164" stroke="#1F3A63" stroke-width="3" marker-end="url(#arrow-meta)"/>
+<text x="72" y="148" font-size="16" fill="#1F3A63">Write or repack the file with a metadata block larger than all of its metadata</text>
+<text x="30" y="192" font-size="16" fill="#1F2933" font-weight="600">Consolidated layout: all metadata in one metadata block at the start of the file</text>
+<rect x="30" y="206" width="900" height="46" fill="#C7D8EE" rx="3"/>
+<rect x="30" y="206" width="150" height="46" fill="#1F3A63" rx="3"/>
+<rect x="164" y="206" width="16" height="46" fill="url(#hatch)"/>
+<rect x="31.5" y="200" width="72" height="58" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="67.5" y1="260" x2="67.5" y2="298" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="106.5" y="200" width="72" height="58" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="142.5" y1="260" x2="142.5" y2="298" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="556.5" y="200" width="72" height="58" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="592.5" y1="260" x2="592.5" y2="298" stroke="#3F8F1F" stroke-width="2.5"/>
+<rect x="856.5" y="200" width="72" height="58" fill="#6DBE45" stroke="#3F8F1F" stroke-width="2.5" rx="4" fill-opacity="0.14"/>
+<line x1="892.5" y1="260" x2="892.5" y2="298" stroke="#3F8F1F" stroke-width="2.5"/>
+<text x="192" y="284" font-size="15" fill="#2F6B17">all metadata: one or two adjacent requests</text>
+<text x="604.5" y="284" font-size="15" fill="#2F6B17">data: fetched when it is read</text>
+<rect x="30" y="298" width="900" height="44" fill="#EAF5E4" stroke="#3F8F1F" stroke-width="1.5" rx="6" stroke-dasharray="5 4"/>
+<text x="480" y="326" font-size="17" fill="#2F6B17" text-anchor="middle" font-weight="600">Reader's block cache</text>
+<text x="480" y="372" font-size="15" fill="#52606D" text-anchor="middle">Opening the file and reading all of its metadata takes a couple of requests instead of thousands.</text>
+</svg>
