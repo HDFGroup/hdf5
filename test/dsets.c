@@ -6246,8 +6246,14 @@ test_scaleoffset_int_fullprec(hid_t fapl)
     /* Include both the minimum and maximum values of the type so the data
      * spans its full range and must be stored at full precision.
      */
-    int    orig_data[8] = {INT_MIN, INT_MAX, 0, -1, 1, 12345, -54321, 100};
-    int    new_data[8];
+    int orig_data[8] = {INT_MIN, INT_MAX, 0, -1, 1, 12345, -54321, 100};
+    int new_data[8];
+    /* Full-range short data exercises the same check for a type narrower
+     * than int, where integer promotion changes the subtraction result.
+     */
+    short  orig_short_data[8] = {SHRT_MIN, SHRT_MAX, 0, -1, 1, 12345, -12345, 100};
+    short  new_short_data[8];
+    hid_t  short_dataset = H5I_INVALID_HID;
     size_t i;
 
     TESTING("    scaleoffset int full-precision round-trip");
@@ -6275,8 +6281,16 @@ test_scaleoffset_int_fullprec(hid_t fapl)
     if (H5Dwrite(dataset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, orig_data) < 0)
         goto error;
 
-    /* Flush the compressed chunk to disk */
+    if ((short_dataset = H5Dcreate2(file, "scaleoffset_short_fullprec", H5T_NATIVE_SHORT, space, H5P_DEFAULT,
+                                    dc, H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Dwrite(short_dataset, H5T_NATIVE_SHORT, H5S_ALL, H5S_ALL, H5P_DEFAULT, orig_short_data) < 0)
+        goto error;
+
+    /* Flush the compressed chunks to disk */
     if (H5Dclose(dataset) < 0)
+        goto error;
+    if (H5Dclose(short_dataset) < 0)
         goto error;
     if (H5Fclose(file) < 0)
         goto error;
@@ -6291,6 +6305,11 @@ test_scaleoffset_int_fullprec(hid_t fapl)
     if (H5Dread(dataset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, new_data) < 0)
         goto error;
 
+    if ((short_dataset = H5Dopen2(file, "scaleoffset_short_fullprec", H5P_DEFAULT)) < 0)
+        goto error;
+    if (H5Dread(short_dataset, H5T_NATIVE_SHORT, H5S_ALL, H5S_ALL, H5P_DEFAULT, new_short_data) < 0)
+        goto error;
+
     /* Verify the data round-tripped */
     for (i = 0; i < (size_t)size[0]; i++) {
         if (new_data[i] != orig_data[i]) {
@@ -6299,9 +6318,18 @@ test_scaleoffset_int_fullprec(hid_t fapl)
             printf("    At index %lu: read %d, expected %d\n", (unsigned long)i, new_data[i], orig_data[i]);
             goto error;
         }
+        if (new_short_data[i] != orig_short_data[i]) {
+            H5_FAILED();
+            printf("    Read different short values than written.\n");
+            printf("    At index %lu: read %d, expected %d\n", (unsigned long)i, (int)new_short_data[i],
+                   (int)orig_short_data[i]);
+            goto error;
+        }
     }
 
     if (H5Dclose(dataset) < 0)
+        goto error;
+    if (H5Dclose(short_dataset) < 0)
         goto error;
     if (H5Fclose(file) < 0)
         goto error;
@@ -6320,6 +6348,7 @@ error:
     H5E_BEGIN_TRY
     {
         H5Dclose(dataset);
+        H5Dclose(short_dataset);
         H5Tclose(datatype);
         H5Pclose(dc);
         H5Sclose(space);

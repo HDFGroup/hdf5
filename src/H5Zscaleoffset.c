@@ -446,7 +446,8 @@ done:
  */
 #define H5Z_scaleoffset_check_2(type, max, min, minbits)                                                     \
     {                                                                                                        \
-        if (((unsigned type)max - (unsigned type)min) > (unsigned type)(~(unsigned type)0 - 2)) {            \
+        if ((unsigned type)((unsigned type)max - (unsigned type)min) >                                       \
+            (unsigned type)(~(unsigned type)0 - 2)) {                                                        \
             *minbits = sizeof(type) * 8;                                                                     \
             return;                                                                                          \
         }                                                                                                    \
